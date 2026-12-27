@@ -8,7 +8,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P01 | validée |
 | P02 | validée |
 | P03 | validée |
-| P04 à P23 | à faire |
+| P04 | validée |
+| P05 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -121,4 +122,33 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P04, décodeurs ARP et DHCP en mémoire.
+## P04 — Décodeurs ARP et DHCP en mémoire (2026-12-27)
+
+**Plateforme** : identique à P00. Trames synthétiques uniquement.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j2 check build-linux` | Réussi, tests `-race` compris |
+| Tests `internal/decode` | Trames valides, tronquées à chaque longueur possible, options absentes ou malformées, appareil à IP fixe, offre, refus et attribution. Couverture 93,8 % |
+| `go test -run '^$' -fuzz '^FuzzFrame$' -fuzztime 25s ./internal/decode` | 208 988 exécutions, aucun échec |
+
+**Décisions**
+
+- Décodeurs écrits avec la bibliothèque standard, sans dépendance ajoutée.
+- Une attribution DHCP est une information documentaire (`dhcp_lease`), jamais une présence. Une offre n'est pas enregistrée.
+- Classe fournisseur et options demandées sont conservées telles quelles. L'OS en sera déduit par les règles de P06.
+- Une trame incohérente est refusée en entier, par exemple un émetteur ARP différent de l'émetteur Ethernet.
+
+**Limites**
+
+- Messages relayés, trames 802.1Q et DHCP fragmenté ignorés.
+- Sommes de contrôle IP et UDP non vérifiées.
+- Proxy ARP : les adresses relayées sont attribuées au routeur.
+- La durée du bail n'est pas conservée.
+- Un appareil derrière un répéteur Wi-Fi qui réécrit l'émetteur Ethernet sans réécrire l'ARP est refusé, donc invisible par ARP. À observer en laboratoire en P07.
+
+**Tests manquants** : trames réelles (P07), ARM64 et macOS non exécutés.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P05, mDNS/DNS-SD et NDP passif.

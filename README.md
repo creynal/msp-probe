@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P03.** Les commandes `version`, `check-config`, `inventory` et `help` existent. La sonde ne collecte encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
+**État : P04.** Les commandes `version`, `check-config`, `inventory` et `help` existent. Les trames ARP et DHCPv4 sont décodées en mémoire, mais la sonde ne capture encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
 
 ## Développement
 
@@ -61,6 +61,18 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - **`reassigned`** : l'IP a depuis été utilisée par un autre appareil. **`conflict`** : utilisée par un autre dans la même période.
 - **`attributes`** : la valeur la plus fiable, puis la plus récente, avec source, confiance (`low`, `medium`, `high`), règle et date. Les valeurs contradictoires sont dans `conflicts`. Un attribut absent est inconnu.
 - **`first_seen` et `last_seen`** ne concernent que le LAN. `documented_at` date la dernière mention par une source externe, qui ne prouve pas la présence.
+
+### Ce que prouvent ARP et DHCP
+
+| Trame | Information retenue |
+|---|---|
+| ARP, émetteur | Présence et IP. Un test d'adresse (émetteur `0.0.0.0`) ne prouve que la présence |
+| DHCP, client | Présence, nom, classe fournisseur (`dhcp_vendor_class`), options demandées (`dhcp_parameters`). L'IP n'est retenue que si le client l'utilise déjà comme source |
+| DHCP, serveur | Présence, IP et rôle `dhcp_server` |
+| DHCP, attribution (ACK) | `dhcp_lease` sur le client, sans présence ni adresse utilisée |
+| DHCP, offre ou refus | Rien sur le client |
+
+Les messages DHCP relayés et les trames étiquetées 802.1Q sont ignorés : ils concernent un autre segment. Un renouvellement DHCP unicast entre deux autres machines n'est pas visible derrière un switch. Un routeur qui répond en ARP pour d'autres machines (proxy ARP) apparaît avec leurs adresses.
 
 ## Codes de sortie
 

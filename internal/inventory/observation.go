@@ -52,11 +52,19 @@ const (
 	AttrModel     = "model"
 	AttrOS        = "os"
 	AttrOSVersion = "os_version"
+
+	// Raw evidence kept for the classification rules.
+	AttrDHCPVendorClass = "dhcp_vendor_class"
+	AttrDHCPParameters  = "dhcp_parameters"
+	// AttrDHCPLease is an address granted by a server. It proves neither
+	// that the device uses the address nor that it is still present.
+	AttrDHCPLease = "dhcp_lease"
 )
 
 var knownAttributes = map[string]bool{
 	AttrName: true, AttrType: true, AttrRole: true, AttrVendor: true,
 	AttrModel: true, AttrOS: true, AttrOSVersion: true,
+	AttrDHCPVendorClass: true, AttrDHCPParameters: true, AttrDHCPLease: true,
 }
 
 const maxValueBytes = 255
@@ -89,6 +97,12 @@ type Attribute struct {
 	Rule       string
 }
 
+// Validate reports why Apply would reject the observation, if it would.
+func (o Observation) Validate() error {
+	_, err := o.normalize()
+	return err
+}
+
 // normalize validates untrusted input and returns its canonical form.
 func (o Observation) normalize() (Observation, error) {
 	if o.Kind != Presence && o.Kind != Documentary {
@@ -117,7 +131,7 @@ func (o Observation) normalize() (Observation, error) {
 	ips := make([]netip.Addr, 0, len(o.IPs))
 	for _, ip := range o.IPs {
 		ip = ip.Unmap().WithZone("")
-		if !ip.IsValid() || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+		if !AssignableIP(ip) {
 			return o, fmt.Errorf("adresse IP non attribuable %s", ip)
 		}
 		ips = append(ips, ip)
@@ -151,9 +165,20 @@ func (o Observation) normalize() (Observation, error) {
 	return o, nil
 }
 
+// AssignableIP reports whether one device can own the address.
+func AssignableIP(ip netip.Addr) bool {
+	return ip.IsValid() && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast() &&
+		ip != netip.AddrFrom4([4]byte{255, 255, 255, 255})
+}
+
+// ValidText reports whether an untrusted value can be stored and displayed.
+func ValidText(value string) bool {
+	return strings.TrimSpace(value) != "" && len(value) <= maxValueBytes && utf8.ValidString(value) &&
+		!strings.ContainsFunc(value, unicode.IsControl)
+}
+
 func checkText(what, value string) error {
-	if strings.TrimSpace(value) == "" || len(value) > maxValueBytes || !utf8.ValidString(value) ||
-		strings.ContainsFunc(value, unicode.IsControl) {
+	if !ValidText(value) {
 		return fmt.Errorf("%s : texte vide, trop long ou invalide", what)
 	}
 	return nil
