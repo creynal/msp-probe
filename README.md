@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P05.** Les commandes `version`, `check-config`, `inventory` et `help` existent. Les trames ARP, DHCPv4, mDNS/DNS-SD et NDP sont décodées en mémoire, mais la sonde ne capture encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
+**État : P06.** Les commandes `version`, `check-config`, `inventory` et `help` existent. Les trames ARP, DHCPv4, mDNS/DNS-SD et NDP sont décodées en mémoire, mais la sonde ne capture encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
 
 ## Développement
 
@@ -13,6 +13,8 @@ make -j4 check          # format, modules, vet, tests, tests -race
 make -j2 build-linux    # dist/probe-linux-amd64 et dist/probe-linux-arm64
 make build-linux VERSION=0.1.0
 ```
+
+Le scénario de référence « box seule » est dans `testdata/box-seule` : des trames synthétiques et l'inventaire JSON attendu. `go test ./cmd/probe -run TestBoxReplay` le rejoue du décodage jusqu'à la CLI. Après un changement voulu, régénérer avec `-update` et relire le diff du JSON.
 
 ## Utilisation
 
@@ -60,6 +62,8 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - **`shared`** : carte réseau vue sur plusieurs appareils, par exemple une station d'accueil. Une observation par la seule MAC va au dernier appareil identifié dessus et peut donc être mal attribuée.
 - **`reassigned`** : l'IP a depuis été utilisée par un autre appareil. **`conflict`** : utilisée par un autre dans la même période.
 - **`attributes`** : la valeur la plus fiable, puis la plus récente, avec source, confiance (`low`, `medium`, `high`), règle et date. Les valeurs contradictoires sont dans `conflicts`. Un attribut absent est inconnu.
+- **`type`** : conclusion des règles, ou `unknown` si rien n'est concluant ou si deux indices aussi fiables se contredisent. Le détail est dans `attributes.type`.
+- **`state`**, calculé à la date `generated_at` : `recent` (vu sur le LAN depuis moins de `recent_after`), `stale` (vu avant), `external` (seulement mentionné par une autre source, par exemple une attribution DHCP), `undetermined` (dates incohérentes, par exemple une horloge qui a reculé).
 - **`first_seen` et `last_seen`** ne concernent que le LAN. `documented_at` date la dernière mention par une source externe, qui ne prouve pas la présence.
 - **`roles`** : un appareil peut en cumuler, par exemple une box `dhcp_server` et `ipv6_router`.
 - **`services`** : ce que l'appareil annonce, avec quelques propriétés utiles à la classification. Un service d'impression ne prouve pas que l'appareil est une imprimante : un serveur peut partager la sienne.
@@ -74,13 +78,34 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 | DHCP, attribution (ACK) | `dhcp_lease` sur le client, sans présence ni adresse utilisée |
 | DHCP, offre ou refus | Rien sur le client |
 | NDP, émetteur | Présence et IPv6 utilisées. Un test d'adresse (émetteur `::`) ne prouve que la présence |
-| NDP, annonce de routeur | Rôle `ipv6_router` |
+| NDP, annonce de routeur | Rôle `ipv6_router`, seulement si l'émetteur se déclare routeur par défaut |
 | mDNS, tout émetteur | Présence et IP |
 | mDNS, réponse | Nom et services, seulement si le message les relie à l'adresse IP de l'émetteur |
 
 Une passerelle peut répéter les annonces mDNS d'un autre segment : elles ne lui sont pas attribuées. Les annonces sans adresse ne donnent ni nom ni service. Les URL, numéros de série et notes contenus dans les annonces ne sont pas conservés, et aucune URL n'est visitée.
 
 Les messages DHCP relayés et les trames étiquetées 802.1Q sont ignorés : ils concernent un autre segment. Un renouvellement DHCP unicast entre deux autres machines n'est pas visible derrière un switch. Un routeur qui répond en ARP pour d'autres machines (proxy ARP) apparaît avec leurs adresses.
+
+### Règles de classification
+
+Les règles sont appliquées à la lecture : une nouvelle version (`rules_version`) reclasse aussi les appareils déjà connus. Chaque conclusion garde la source et la date du fait utilisé.
+
+| Indice | Conclusion | Confiance |
+|---|---|---|
+| Classe DHCP `MSFT 5.0` | OS Windows, sans version ni type | moyenne |
+| Classe DHCP `android-dhcp-N` | OS Android N, sans type | moyenne |
+| Classe DHCP `Cisco Systems, Inc. IP Phone …` | Téléphone IP, constructeur, modèle | moyenne |
+| Rôles `dhcp_server` et `ipv6_router` réunis | Routeur. Un firewall se comporte de même | faible |
+| IPP avec la file `ipp/print` | Imprimante, constructeur et modèle annoncés | moyenne |
+| Port d'impression brut (`_pdl-datastream`) seul | Imprimante | faible |
+| File `printers/…` ou `classes/…` | Rôle `print_server`, sans type ni modèle | moyenne |
+| Modèle Apple dans `_airplay` | Poste, smartphone, tablette ou IoT, avec OS | moyenne |
+| Modèle Apple dans `_device-info` | Idem, mais un Mac peut y être imité par un NAS | faible pour un Mac |
+| `_googlecast` | IoT et modèle | moyenne |
+
+Le nom d'un appareil et le préfixe de son adresse MAC ne servent jamais à deviner son type.
+
+Un PC Windows reste donc `unknown` avec l'OS Windows : la même annonce vient aussi des serveurs. Une box sans IPv6 n'a que le rôle `dhcp_server`.
 
 ## Codes de sortie
 

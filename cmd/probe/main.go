@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/creynal/msp-probe/internal/config"
 	"github.com/creynal/msp-probe/internal/inventory"
@@ -32,6 +33,9 @@ const defaultConfigPath = "/etc/probe/config.toml"
 
 // version is set at link time with -ldflags "-X main.version=...".
 var version = "dev"
+
+// clock is replaced by tests.
+var clock = time.Now
 
 const usage = `Sonde d'inventaire et de qualité réseau.
 
@@ -129,7 +133,7 @@ func runInventory(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return configError(stderr, *path, err)
 	}
-	text, err := inventoryDocument(context.Background(), cfg.Storage.StateDir)
+	text, err := inventoryDocument(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "probe : inventaire indisponible : %v\n", err)
 		return exitFailure
@@ -137,19 +141,26 @@ func runInventory(args []string, stdout, stderr io.Writer) int {
 	return output(stdout, stderr, text)
 }
 
-func inventoryDocument(ctx context.Context, stateDir string) (string, error) {
-	reader, err := store.OpenReadOnly(ctx, stateDir)
+func inventoryDocument(ctx context.Context, cfg config.Config) (string, error) {
+	reader, err := store.OpenReadOnly(ctx, cfg.Storage.StateDir)
 	if err != nil {
 		return "", err
 	}
 	defer reader.Close()
 	document := struct {
 		SchemaVersion int                `json:"schema_version"`
+		RulesVersion  int                `json:"rules_version"`
 		ProbeUUID     string             `json:"probe_uuid"`
+		GeneratedAt   time.Time          `json:"generated_at"` // reference of the device states
 		Devices       []inventory.Device `json:"devices"`
-	}{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String()}
+	}{SchemaVersion: 1, RulesVersion: inventory.RulesVersion, ProbeUUID: reader.Probe().UUID.String()}
 	if err := reader.View(ctx, func(tx *sql.Tx) (err error) {
-		document.Devices, err = inventory.Read(ctx, tx)
+		// Read inside the snapshot: a sighting cannot be later than the clock.
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM probe_state").Scan(new(int)); err != nil {
+			return err
+		}
+		document.GeneratedAt = clock().UTC().Truncate(time.Millisecond)
+		document.Devices, err = inventory.Read(ctx, tx, inventory.Freshness{Now: document.GeneratedAt, RecentAfter: cfg.Inventory.RecentAfter.Duration})
 		return err
 	}); err != nil {
 		return "", err

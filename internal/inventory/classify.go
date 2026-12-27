@@ -1,0 +1,254 @@
+package inventory
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// RulesVersion changes with every change to the classification rules.
+// Deductions are computed on reading, so new rules apply to known devices.
+const RulesVersion = 1
+
+// Device types. A workstation is a desktop or a laptop.
+const (
+	TypeUnknown     = "unknown"
+	TypeWorkstation = "workstation"
+	TypeServer      = "server"
+	TypeHypervisor  = "hypervisor"
+	TypeSwitch      = "switch"
+	TypeRouter      = "router"
+	TypeFirewall    = "firewall"
+	TypeAccessPoint = "access_point"
+	TypePrinter     = "printer" // multifunction included
+	TypeStorage     = "storage"
+	TypeIPPhone     = "ip_phone"
+	TypePBX         = "pbx"
+	TypeSmartphone  = "smartphone"
+	TypeTablet      = "tablet"
+	TypeCamera      = "camera" // recorder included
+	TypePower       = "power"  // UPS and PDU
+	TypeIoT         = "iot"
+)
+
+// knownTypes are the values a source may report: it stays silent rather
+// than reporting an unknown type.
+var knownTypes = map[string]bool{
+	TypeWorkstation: true, TypeServer: true, TypeHypervisor: true, TypeSwitch: true, TypeRouter: true,
+	TypeFirewall: true, TypeAccessPoint: true, TypePrinter: true, TypeStorage: true, TypeIPPhone: true,
+	TypePBX: true, TypeSmartphone: true, TypeTablet: true, TypeCamera: true, TypePower: true, TypeIoT: true,
+}
+
+const (
+	rolePrintServer = "print_server"
+	roleDHCPServer  = "dhcp_server"
+	roleIPv6Router  = "ipv6_router"
+)
+
+// deductions gathers what the rules conclude, by attribute.
+type deductions map[string][]Evidence
+
+// add records a conclusion dated and sourced like the fact it rests on.
+func (d deductions) add(fact Evidence, attribute, value string, c Confidence, rule string) {
+	if value == "" {
+		return
+	}
+	d[attribute] = append(d[attribute], Evidence{
+		Value: value, Source: fact.Source, Confidence: c, Rule: rule,
+		ObservedAt: fact.ObservedAt, first: fact.first, deduced: true,
+	})
+}
+
+// deduce applies the rules to raw facts. A rule that cannot tell between
+// several types stays silent: a wrong type is worse than an unknown one.
+func deduce(vendorClass Evidence, roles []Evidence, services []SeenService) deductions {
+	d := make(deductions)
+	d.fromVendorClass(vendorClass)
+	d.fromRoles(roles)
+	d.fromPrinting(services)
+	for _, s := range services {
+		d.fromService(s)
+	}
+	return d
+}
+
+var (
+	androidClass = regexp.MustCompile(`^android-dhcp-(\d{1,2}(?:\.\d{1,2}){0,2})$`)
+	appleModel   = regexp.MustCompile(`^([A-Za-z]+)\d{1,3},\d{1,3}$`)
+)
+
+func (d deductions) fromVendorClass(e Evidence) {
+	class := e.Value
+	if class == "MSFT 5.0" {
+		// Every Windows version sends it, servers included.
+		d.add(e, AttrOS, "Windows", Medium, "dhcp-class-windows")
+	} else if m := androidClass.FindStringSubmatch(class); m != nil {
+		// Phones, tablets, televisions and terminals all run Android.
+		d.add(e, AttrOS, "Android", Medium, "dhcp-class-android")
+		d.add(e, AttrOSVersion, m[1], Medium, "dhcp-class-android")
+	} else if model, ok := strings.CutPrefix(class, "Cisco Systems, Inc. IP Phone"); ok {
+		d.add(e, AttrType, TypeIPPhone, Medium, "dhcp-class-cisco-phone")
+		d.add(e, AttrVendor, "Cisco", Medium, "dhcp-class-cisco-phone")
+		d.add(e, AttrModel, strings.TrimSpace(model), Medium, "dhcp-class-cisco-phone")
+	}
+}
+
+func (d deductions) fromRoles(roles []Evidence) {
+	latest := func(value string) (e Evidence, ok bool) {
+		for _, r := range roles {
+			if r.Value == value && (!ok || r.ObservedAt.After(e.ObservedAt)) {
+				e, ok = r, true
+			}
+		}
+		return e, ok
+	}
+	dhcp, isDHCP := latest(roleDHCPServer)
+	router, isRouter := latest(roleIPv6Router)
+	if !isDHCP || !isRouter {
+		return // a DHCP server alone is often a Windows server
+	}
+	// The conclusion holds since both facts are known, and as long as both
+	// are confirmed. A firewall behaves the same, hence the low confidence.
+	fact := Evidence{Source: dhcp.Source + "+" + router.Source, ObservedAt: dhcp.ObservedAt, first: dhcp.first}
+	if router.ObservedAt.Before(fact.ObservedAt) {
+		fact.ObservedAt = router.ObservedAt
+	}
+	if router.first.After(fact.first) {
+		fact.first = router.first
+	}
+	if fact.first.After(fact.ObservedAt) {
+		fact.first = fact.ObservedAt
+	}
+	d.add(fact, AttrType, TypeRouter, Low, "gateway-roles")
+}
+
+// fromPrinting separates printers from hosts sharing one. CUPS publishes
+// shared queues under "printers/" or "classes/".
+func (d deductions) fromPrinting(services []SeenService) {
+	var native, raw []SeenService
+	shared := false
+	for _, s := range services {
+		switch s.Type {
+		case "_ipp._tcp", "_ipps._tcp", "_printer._tcp":
+			queue := strings.TrimPrefix(strings.ToLower(s.Properties["rp"]), "/")
+			if strings.HasPrefix(queue, "printers/") || strings.HasPrefix(queue, "classes/") {
+				shared = true
+				d.add(s.evidence(), AttrRole, rolePrintServer, Medium, "mdns-shared-printer")
+			} else if queue == "ipp/print" && s.Type != "_printer._tcp" {
+				native = append(native, s)
+			}
+		case "_pdl-datastream._tcp":
+			raw = append(raw, s)
+		}
+	}
+	if shared {
+		return // the announced model is not the one of the host
+	}
+	for _, s := range native {
+		d.printer(s, Medium, "mdns-ipp-printer")
+	}
+	if len(native) == 0 {
+		for _, s := range raw {
+			d.printer(s, Low, "mdns-raw-printer")
+		}
+	}
+}
+
+func (d deductions) printer(s SeenService, c Confidence, rule string) {
+	e := s.evidence()
+	model := s.Properties["usb_mdl"]
+	if model == "" {
+		model = s.Properties["ty"]
+	}
+	d.add(e, AttrType, TypePrinter, c, rule)
+	d.add(e, AttrVendor, s.Properties["usb_mfg"], c, rule)
+	d.add(e, AttrModel, model, c, rule)
+}
+
+// appleFamilies maps the letters of an Apple model to a type and an OS.
+// Samba servers announce other values, such as "Xserve" or "MacSamba".
+var appleFamilies = map[string]struct{ kind, os string }{
+	"Mac":            {TypeWorkstation, "macOS"},
+	"MacBook":        {TypeWorkstation, "macOS"},
+	"MacBookAir":     {TypeWorkstation, "macOS"},
+	"MacBookPro":     {TypeWorkstation, "macOS"},
+	"Macmini":        {TypeWorkstation, "macOS"},
+	"MacPro":         {TypeWorkstation, "macOS"},
+	"iMac":           {TypeWorkstation, "macOS"},
+	"iMacPro":        {TypeWorkstation, "macOS"},
+	"iPhone":         {TypeSmartphone, "iOS"},
+	"iPad":           {TypeTablet, "iPadOS"},
+	"AppleTV":        {TypeIoT, "tvOS"},
+	"AudioAccessory": {TypeIoT, ""},
+}
+
+func (d deductions) fromService(s SeenService) {
+	e := s.evidence()
+	switch s.Type {
+	case "_device-info._tcp", "_airplay._tcp":
+		model := s.Properties["model"]
+		m := appleModel.FindStringSubmatch(model)
+		if m == nil {
+			return
+		}
+		family, ok := appleFamilies[m[1]]
+		if !ok {
+			return
+		}
+		// Servers imitate a Mac in _device-info to get an icon in the Finder.
+		c := Medium
+		if s.Type == "_device-info._tcp" && family.kind == TypeWorkstation {
+			c = Low
+		}
+		d.add(e, AttrType, family.kind, c, "mdns-apple-model")
+		d.add(e, AttrOS, family.os, c, "mdns-apple-model")
+		d.add(e, AttrVendor, "Apple", c, "mdns-apple-model")
+		d.add(e, AttrModel, model, c, "mdns-apple-model")
+	case "_googlecast._tcp":
+		d.add(e, AttrType, TypeIoT, Medium, "mdns-googlecast")
+		d.add(e, AttrModel, s.Properties["md"], Medium, "mdns-googlecast")
+	}
+}
+
+func (s SeenService) evidence() Evidence {
+	return Evidence{Source: s.Source, ObservedAt: s.LastSeen, first: s.FirstSeen}
+}
+
+// summarizeType refuses to pick between equally reliable types.
+func summarizeType(v Value) string {
+	if v.Value == "" || slices.ContainsFunc(v.Conflicts, func(e Evidence) bool { return e.Confidence >= v.Confidence }) {
+		return TypeUnknown
+	}
+	return v.Value
+}
+
+// State tells how fresh the knowledge of a device is.
+type State string
+
+const (
+	StateRecent       State = "recent"       // seen on the LAN within the threshold
+	StateStale        State = "stale"        // seen on the LAN before
+	StateExternal     State = "external"     // only mentioned by another source
+	StateUndetermined State = "undetermined" // the dates do not allow a conclusion
+)
+
+// Freshness sets the reference point of device states.
+type Freshness struct {
+	Now         time.Time
+	RecentAfter time.Duration // age at which a sighting stops being recent
+}
+
+func (f Freshness) state(d Device) State {
+	switch {
+	case d.LastSeen == nil && d.DocumentedAt == nil:
+		return StateUndetermined
+	case d.LastSeen == nil:
+		return StateExternal
+	case d.LastSeen.After(f.Now): // the clock went backwards
+		return StateUndetermined
+	case f.Now.Sub(*d.LastSeen) <= f.RecentAfter:
+		return StateRecent
+	}
+	return StateStale
+}

@@ -1,0 +1,555 @@
+{
+  "schema_version": 1,
+  "rules_version": 1,
+  "probe_uuid": "uuid-0",
+  "generated_at": "2026-01-02T09:00:00Z",
+  "devices": [
+    {
+      "uuid": "uuid-1",
+      "type": "router",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:00:00Z",
+      "last_seen": "2026-01-02T08:59:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:01",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:00:00Z",
+          "last_seen": "2026-01-02T08:59:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.1",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:00:00Z",
+          "last_seen": "2026-01-02T08:59:00Z"
+        },
+        {
+          "ip": "fe80::1",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:01:00Z",
+          "last_seen": "2026-01-02T08:01:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "type": {
+          "value": "router",
+          "source": "dhcp+ndp",
+          "confidence": "low",
+          "rule": "gateway-roles",
+          "observed_at": "2026-01-02T08:01:00Z"
+        }
+      },
+      "roles": [
+        {
+          "value": "dhcp_server",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-server-message",
+          "observed_at": "2026-01-02T08:51:00Z"
+        },
+        {
+          "value": "ipv6_router",
+          "source": "ndp",
+          "confidence": "medium",
+          "rule": "ndp-router-advertisement",
+          "observed_at": "2026-01-02T08:01:00Z"
+        }
+      ],
+      "services": []
+    },
+    {
+      "uuid": "uuid-2",
+      "type": "unknown",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:02:00Z",
+      "last_seen": "2026-01-02T08:58:00Z",
+      "documented_at": "2026-01-02T08:02:00Z",
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0a",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:02:00Z",
+          "last_seen": "2026-01-02T08:58:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.50",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:58:00Z",
+          "last_seen": "2026-01-02T08:58:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "dhcp_lease": {
+          "value": "192.168.1.50",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-ack",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "dhcp_parameters": {
+          "value": "1,3,6,15,31,33,43,44,46,47,119,121,249,252",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-option-55",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "dhcp_vendor_class": {
+          "value": "MSFT 5.0",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-option-60",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "name": {
+          "value": "PC-COMPTA",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-option-12",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "os": {
+          "value": "Windows",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-class-windows",
+          "observed_at": "2026-01-02T08:02:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-3",
+      "type": "unknown",
+      "state": "stale",
+      "first_seen": "2026-01-02T08:03:00Z",
+      "last_seen": "2026-01-02T08:03:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0f",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:03:00Z",
+          "last_seen": "2026-01-02T08:03:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.60",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:03:00Z",
+          "last_seen": "2026-01-02T08:03:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {},
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-4",
+      "type": "unknown",
+      "state": "external",
+      "first_seen": null,
+      "last_seen": null,
+      "documented_at": "2026-01-02T08:04:00Z",
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:10",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:04:00Z",
+          "last_seen": "2026-01-02T08:04:00Z"
+        }
+      ],
+      "addresses": [],
+      "external_ids": [],
+      "attributes": {
+        "dhcp_lease": {
+          "value": "192.168.1.61",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-ack",
+          "observed_at": "2026-01-02T08:04:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-5",
+      "type": "printer",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:50:00Z",
+      "last_seen": "2026-01-02T08:50:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0b",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:50:00Z",
+          "last_seen": "2026-01-02T08:50:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.20",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:50:00Z",
+          "last_seen": "2026-01-02T08:50:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "model": {
+          "value": "Laser 4.1",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-ipp-printer",
+          "observed_at": "2026-01-02T08:50:00Z"
+        },
+        "name": {
+          "value": "imp-accueil",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-host",
+          "observed_at": "2026-01-02T08:50:00Z"
+        },
+        "type": {
+          "value": "printer",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-ipp-printer",
+          "observed_at": "2026-01-02T08:50:00Z"
+        },
+        "vendor": {
+          "value": "ACME",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-ipp-printer",
+          "observed_at": "2026-01-02T08:50:00Z"
+        }
+      },
+      "roles": [],
+      "services": [
+        {
+          "type": "_ipp._tcp",
+          "instance": "ACME Laser 4.1",
+          "properties": {
+            "rp": "ipp/print",
+            "ty": "ACME Laser 4.1 Series",
+            "usb_mdl": "Laser 4.1",
+            "usb_mfg": "ACME"
+          },
+          "source": "mdns",
+          "first_seen": "2026-01-02T08:50:00Z",
+          "last_seen": "2026-01-02T08:50:00Z"
+        },
+        {
+          "type": "_pdl-datastream._tcp",
+          "instance": "ACME Laser 4.1",
+          "properties": {},
+          "source": "mdns",
+          "first_seen": "2026-01-02T08:50:00Z",
+          "last_seen": "2026-01-02T08:50:00Z"
+        }
+      ]
+    },
+    {
+      "uuid": "uuid-6",
+      "type": "ip_phone",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:51:00Z",
+      "last_seen": "2026-01-02T08:52:00Z",
+      "documented_at": "2026-01-02T08:51:00Z",
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0c",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:51:00Z",
+          "last_seen": "2026-01-02T08:52:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.51",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:52:00Z",
+          "last_seen": "2026-01-02T08:52:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "dhcp_lease": {
+          "value": "192.168.1.51",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-ack",
+          "observed_at": "2026-01-02T08:51:00Z"
+        },
+        "dhcp_vendor_class": {
+          "value": "Cisco Systems, Inc. IP Phone CP-7965G",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-option-60",
+          "observed_at": "2026-01-02T08:51:00Z"
+        },
+        "model": {
+          "value": "CP-7965G",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-class-cisco-phone",
+          "observed_at": "2026-01-02T08:51:00Z"
+        },
+        "name": {
+          "value": "SEP00112200000C",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-option-12",
+          "observed_at": "2026-01-02T08:51:00Z"
+        },
+        "type": {
+          "value": "ip_phone",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-class-cisco-phone",
+          "observed_at": "2026-01-02T08:51:00Z"
+        },
+        "vendor": {
+          "value": "Cisco",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-class-cisco-phone",
+          "observed_at": "2026-01-02T08:51:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-7",
+      "type": "unknown",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:53:00Z",
+      "last_seen": "2026-01-02T08:54:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "02:11:22:00:00:05",
+          "private": true,
+          "segment": "eth0",
+          "shared": false,
+          "first_seen": "2026-01-02T08:53:00Z",
+          "last_seen": "2026-01-02T08:54:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.52",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:53:00Z",
+          "last_seen": "2026-01-02T08:53:00Z"
+        },
+        {
+          "ip": "2001:db8::5",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:54:00Z",
+          "last_seen": "2026-01-02T08:54:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "dhcp_vendor_class": {
+          "value": "android-dhcp-14",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-option-60",
+          "observed_at": "2026-01-02T08:53:00Z"
+        },
+        "os": {
+          "value": "Android",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-class-android",
+          "observed_at": "2026-01-02T08:53:00Z"
+        },
+        "os_version": {
+          "value": "14",
+          "source": "dhcp",
+          "confidence": "medium",
+          "rule": "dhcp-class-android",
+          "observed_at": "2026-01-02T08:53:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-8",
+      "type": "workstation",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:55:00Z",
+      "last_seen": "2026-01-02T08:55:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0d",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:55:00Z",
+          "last_seen": "2026-01-02T08:55:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.53",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:55:00Z",
+          "last_seen": "2026-01-02T08:55:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "model": {
+          "value": "MacBookPro18,1",
+          "source": "mdns",
+          "confidence": "low",
+          "rule": "mdns-apple-model",
+          "observed_at": "2026-01-02T08:55:00Z"
+        },
+        "name": {
+          "value": "mac-de-test",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-host",
+          "observed_at": "2026-01-02T08:55:00Z"
+        },
+        "os": {
+          "value": "macOS",
+          "source": "mdns",
+          "confidence": "low",
+          "rule": "mdns-apple-model",
+          "observed_at": "2026-01-02T08:55:00Z"
+        },
+        "type": {
+          "value": "workstation",
+          "source": "mdns",
+          "confidence": "low",
+          "rule": "mdns-apple-model",
+          "observed_at": "2026-01-02T08:55:00Z"
+        },
+        "vendor": {
+          "value": "Apple",
+          "source": "mdns",
+          "confidence": "low",
+          "rule": "mdns-apple-model",
+          "observed_at": "2026-01-02T08:55:00Z"
+        }
+      },
+      "roles": [],
+      "services": [
+        {
+          "type": "_device-info._tcp",
+          "instance": "Mac de test",
+          "properties": {
+            "model": "MacBookPro18,1"
+          },
+          "source": "mdns",
+          "first_seen": "2026-01-02T08:55:00Z",
+          "last_seen": "2026-01-02T08:55:00Z"
+        }
+      ]
+    },
+    {
+      "uuid": "uuid-9",
+      "type": "unknown",
+      "state": "recent",
+      "first_seen": "2026-01-02T08:56:00Z",
+      "last_seen": "2026-01-02T08:56:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0e",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:56:00Z",
+          "last_seen": "2026-01-02T08:56:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.10",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:56:00Z",
+          "last_seen": "2026-01-02T08:56:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "name": {
+          "value": "srv",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-host",
+          "observed_at": "2026-01-02T08:56:00Z"
+        }
+      },
+      "roles": [
+        {
+          "value": "print_server",
+          "source": "mdns",
+          "confidence": "medium",
+          "rule": "mdns-shared-printer",
+          "observed_at": "2026-01-02T08:56:00Z"
+        }
+      ],
+      "services": [
+        {
+          "type": "_ipp._tcp",
+          "instance": "ACME Color @ srv",
+          "properties": {
+            "rp": "printers/color",
+            "ty": "ACME Color",
+            "usb_mdl": "Color",
+            "usb_mfg": "ACME"
+          },
+          "source": "mdns",
+          "first_seen": "2026-01-02T08:56:00Z",
+          "last_seen": "2026-01-02T08:56:00Z"
+        }
+      ]
+    }
+  ]
+}

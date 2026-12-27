@@ -83,7 +83,7 @@ func (f *fixture) devices() []Device {
 	f.t.Helper()
 	var d []Device
 	if err := f.s.Update(f.t.Context(), func(tx *sql.Tx) (err error) {
-		d, err = Read(f.t.Context(), tx)
+		d, err = Read(f.t.Context(), tx, Freshness{Now: at(60), RecentAfter: 15 * time.Minute})
 		return err
 	}); err != nil {
 		f.t.Fatal(err)
@@ -362,6 +362,8 @@ func TestApplyRejects(t *testing.T) {
 		"service instance":   service("_ipp._tcp", "a\nb", "ty", "x"),
 		"service key":        service("_ipp._tcp", "Laser", "a b", "x"),
 		"service property":   service("_ipp._tcp", "Laser", "ty", "\x00"),
+		"invented type":      seen(1, macA).attr("ldap", AttrType, "toaster", High),
+		"reported unknown":   seen(1, macA).attr("ldap", AttrType, TypeUnknown, High),
 		"ip only":            seen(1, "", "192.168.1.1"),
 		"name only":          seen(1, "").attr("mdns", AttrName, "pc", High),
 		"malformed mac":      seen(1, "zz"),

@@ -15,6 +15,8 @@ import (
 // when no source has seen it on the LAN.
 type Device struct {
 	UUID         uuid.UUID        `json:"uuid"`
+	Type         string           `json:"type"` // "unknown" without a reliable conclusion
+	State        State            `json:"state"`
 	FirstSeen    *time.Time       `json:"first_seen"`
 	LastSeen     *time.Time       `json:"last_seen"`
 	DocumentedAt *time.Time       `json:"documented_at"`
@@ -69,7 +71,8 @@ type Evidence struct {
 	Rule       string     `json:"rule"`
 	ObservedAt time.Time  `json:"observed_at"`
 
-	first time.Time
+	first   time.Time
+	deduced bool // by a rule, from facts of the same source
 }
 
 type holding struct {
@@ -79,8 +82,8 @@ type holding struct {
 }
 
 // Read returns every device, oldest first. The order and content depend
-// only on the database.
-func Read(ctx context.Context, tx *sql.Tx) ([]Device, error) {
+// only on the database and on the freshness reference.
+func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error) {
 	devices := []Device{}
 	index := make(map[int64]int)
 	err := each(ctx, tx, "SELECT id, uuid, first_seen, last_seen, documented_at FROM devices WHERE merged_into IS NULL ORDER BY id",
@@ -132,38 +135,27 @@ func Read(ctx context.Context, tx *sql.Tx) ([]Device, error) {
 	}
 	flush()
 
-	type key struct {
-		device    int64
-		attribute string
-	}
-	evidence := make(map[key][]Evidence)
+	facts := make([]map[string][]Evidence, len(devices)) // by attribute
 	err = each(ctx, tx, "SELECT device_id, attribute, source, value, confidence, rule, first_observed, last_observed FROM observations ORDER BY id",
 		func(rows *sql.Rows) error {
-			var k key
+			var device int64
+			var attribute string
 			var e Evidence
 			var first, last int64
-			if err := rows.Scan(&k.device, &k.attribute, &e.Source, &e.Value, &e.Confidence, &e.Rule, &first, &last); err != nil {
+			if err := rows.Scan(&device, &attribute, &e.Source, &e.Value, &e.Confidence, &e.Rule, &first, &last); err != nil {
 				return err
 			}
 			e.first, e.ObservedAt = fromMillis(first), fromMillis(last)
-			evidence[k] = append(evidence[k], e)
+			i := index[device]
+			if facts[i] == nil {
+				facts[i] = make(map[string][]Evidence)
+			}
+			facts[i][attribute] = append(facts[i][attribute], e)
 			return nil
 		})
 	if err != nil {
 		return nil, err
 	}
-	for k, list := range evidence {
-		d := &devices[index[k.device]]
-		if k.attribute == AttrRole {
-			slices.SortFunc(list, func(a, b Evidence) int {
-				return cmp.Or(cmp.Compare(a.Value, b.Value), cmp.Compare(a.Source, b.Source))
-			})
-			d.Roles = list
-			continue
-		}
-		d.Attributes[k.attribute] = choose(k.attribute, list)
-	}
-
 	err = each(ctx, tx, `SELECT device_id, type, instance, source, properties, first_observed, last_observed FROM device_services
 		ORDER BY device_id, type, instance, source`,
 		func(rows *sql.Rows) error {
@@ -184,7 +176,33 @@ func Read(ctx context.Context, tx *sql.Tx) ([]Device, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	for i := range devices {
+		devices[i].describe(facts[i])
+		devices[i].State = freshness.state(devices[i])
+	}
 	return devices, nil
+}
+
+// describe consolidates reported facts and what the rules deduce from them.
+func (d *Device) describe(facts map[string][]Evidence) {
+	consolidate := func(attribute string, list []Evidence) {
+		if attribute == AttrRole {
+			slices.SortFunc(list, func(a, b Evidence) int {
+				return cmp.Or(cmp.Compare(a.Value, b.Value), cmp.Compare(a.Source, b.Source), b.ObservedAt.Compare(a.ObservedAt))
+			})
+			d.Roles = slices.CompactFunc(list, func(a, b Evidence) bool { return a.Value == b.Value && a.Source == b.Source })
+			return
+		}
+		d.Attributes[attribute] = choose(attribute, list)
+	}
+	for attribute, list := range facts {
+		consolidate(attribute, list)
+	}
+	for attribute, list := range deduce(d.Attributes[AttrDHCPVendorClass].Evidence, d.Roles, d.Services) {
+		consolidate(attribute, append(list, facts[attribute]...))
+	}
+	d.Type = summarizeType(d.Attributes[AttrType])
 }
 
 func each(ctx context.Context, tx *sql.Tx, query string, scan func(*sql.Rows) error) error {
@@ -231,20 +249,29 @@ func addIdentifier(d *Device, h holding, group []holding, current bool) {
 	}
 }
 
-// choose retains the most reliable value, then the most recent. Each source
-// speaks through its latest value; an older one only counts if the source
+// voice separates what a source reports from what each rule deduces: one
+// rule falling silent does not make another one obsolete.
+func (e Evidence) voice() string {
+	if e.deduced {
+		return e.Source + "\x00" + e.Rule
+	}
+	return e.Source
+}
+
+// choose retains the most reliable value, then the most recent. Each voice
+// speaks through its latest value; an older one only counts if the voice
 // kept alternating between both.
 func choose(attribute string, list []Evidence) Value {
 	slices.SortFunc(list, func(a, b Evidence) int {
-		return cmp.Or(b.ObservedAt.Compare(a.ObservedAt), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Value, b.Value))
+		return cmp.Or(b.ObservedAt.Compare(a.ObservedAt), cmp.Compare(a.Source, b.Source), cmp.Compare(a.Value, b.Value), cmp.Compare(a.Rule, b.Rule))
 	})
 	latest := make(map[string]Evidence)
 	var best Evidence
 	var active []Evidence
 	for _, e := range list {
-		newer, superseded := latest[e.Source]
+		newer, superseded := latest[e.voice()]
 		if !superseded {
-			latest[e.Source] = e
+			latest[e.voice()] = e
 			if e.Confidence > best.Confidence {
 				best = e
 			}

@@ -195,6 +195,9 @@ func (o Observation) normalize() (Observation, error) {
 		if a.Confidence < Low || a.Confidence > High {
 			return o, fmt.Errorf("attribut %s sans niveau de confiance", a.Name)
 		}
+		if a.Name == AttrType && !knownTypes[a.Value] {
+			return o, fmt.Errorf("type d'appareil inconnu %q", a.Value)
+		}
 	}
 	for _, s := range o.Services {
 		if err := s.Validate(); err != nil {

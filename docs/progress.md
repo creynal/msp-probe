@@ -10,7 +10,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P03 | validée |
 | P04 | validée |
 | P05 | validée |
-| P06 à P23 | à faire |
+| P06 | validée |
+| P07 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -181,4 +182,36 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P06, classification, fraîcheur et rejeu complet « box seule ».
+## P06 — Classification, fraîcheur et rejeu « box seule » (2026-12-27)
+
+**Plateforme** : identique à P00. Trames synthétiques uniquement.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : 12,2 Mo (AMD64), 11,7 Mo (ARM64) |
+| `TestBoxReplay` (`cmd/probe`) | 19 trames rejouées jusqu'à la CLI avec un redémarrage au milieu : 9 appareils, JSON identique à la référence. Second rejeu sans effet |
+| Tests `internal/inventory` | 27 cas de règles, indices contradictoires, seuils de fraîcheur. Couverture 91,7 % |
+| Fuzzing `FuzzFrame` puis `FuzzPayloads`, 20 s chacun, en parallèle | 52 323 et 32 553 exécutions, aucun échec |
+
+**Résultat sur le jeu de référence** : 4 types trouvés (box, imprimante, téléphone IP, Mac), 5 `unknown` attendus (PC Windows, mobile Android, serveur d'impression, équipement inconnu, appareil silencieux). Aucun type erroné.
+
+**Décisions**
+
+- Règles appliquées à la lecture, rien de déduit n'est stocké. `rules_version` identifie la version des règles.
+- Un PC Windows reste `unknown` avec l'OS Windows : sa classe DHCP est aussi celle des serveurs.
+- Deux types aussi fiables l'un que l'autre donnent `unknown`, avec les deux indices conservés.
+- Correction de P05 : une annonce de routeur de durée nulle ne donne plus le rôle `ipv6_router`.
+
+**Limites**
+
+- `dhcp_parameters` n'est pas encore exploité : les listes connues doivent être vérifiées sur des trames réelles (P07).
+- Constructeur non déduit du préfixe MAC : aucune table embarquée.
+- Règles présentes pour quelques familles seulement. Les autres types ne viendront que de nouvelles règles ou de sources administrées.
+- `state` ne tient pas compte d'une sonde arrêtée : après une interruption, les appareils passent à `stale`. À traiter en P09.
+
+**Tests manquants** : trames réelles (P07), ARM64 et macOS non exécutés. La démonstration sur Mac prévue par le jalon P06 reste donc à faire.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P07, capture Linux, filtres et `run` local. Les espaces réseau isolés exigent ici root : `unshare -Urn` est refusé et `sudo` demande un mot de passe.

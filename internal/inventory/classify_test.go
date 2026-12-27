@@ -1,0 +1,164 @@
+package inventory
+
+import (
+	"testing"
+	"time"
+)
+
+func offering(o Observation, kind string, properties map[string]string) Observation {
+	o.Source = "mdns"
+	o.Services = append(o.Services, Service{Type: kind, Instance: "Test", Properties: properties})
+	return o
+}
+
+// described consolidates distinct observations of one device without a database.
+func described(t *testing.T, list ...Observation) Device {
+	t.Helper()
+	d := Device{Attributes: map[string]Value{}}
+	facts := make(map[string][]Evidence)
+	for _, o := range list {
+		if err := o.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range o.Attributes {
+			facts[a.Name] = append(facts[a.Name], Evidence{Value: a.Value, Source: o.Source, Confidence: a.Confidence,
+				Rule: a.Rule, ObservedAt: o.ObservedAt, first: o.ObservedAt})
+		}
+		for _, s := range o.Services {
+			d.Services = append(d.Services, SeenService{Service: s, Source: o.Source, FirstSeen: o.ObservedAt, LastSeen: o.ObservedAt})
+		}
+	}
+	d.describe(facts)
+	return d
+}
+
+func TestClassification(t *testing.T) {
+	type props = map[string]string
+	class := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPVendorClass, value, Medium) }
+	service := func(kind string, properties props) Observation { return offering(seen(1, macA), kind, properties) }
+	role := func(source, value string) Observation { return seen(1, macA).attr(source, AttrRole, value, Medium) }
+
+	for _, tt := range []struct {
+		name                        string
+		kind, vendor, model, os, by string // by: rule of the type
+		confidence                  Confidence
+		facts                       []Observation
+	}{
+		{name: "presence only", kind: TypeUnknown, facts: []Observation{seen(1, macA)}},
+		{name: "windows may be a server", kind: TypeUnknown, os: "Windows", facts: []Observation{class("MSFT 5.0")}},
+		{name: "windows variant", kind: TypeUnknown, facts: []Observation{class("MSFT 5.0 XBOX")}},
+		{name: "android may be a television", kind: TypeUnknown, os: "Android", facts: []Observation{class("android-dhcp-14")}},
+		{name: "malformed android", kind: TypeUnknown, facts: []Observation{class("android-dhcp-x")}},
+		{name: "cisco phone", kind: TypeIPPhone, vendor: "Cisco", model: "CP-8841", by: "dhcp-class-cisco-phone", confidence: Medium,
+			facts: []Observation{class("Cisco Systems, Inc. IP Phone CP-8841")}},
+		{name: "cisco phone without model", kind: TypeIPPhone, vendor: "Cisco", by: "dhcp-class-cisco-phone", confidence: Medium,
+			facts: []Observation{class("Cisco Systems, Inc. IP Phone")}},
+
+		{name: "dhcp server alone", kind: TypeUnknown, facts: []Observation{role("dhcp", "dhcp_server")}},
+		{name: "ipv6 router alone", kind: TypeUnknown, facts: []Observation{role("ndp", "ipv6_router")}},
+		{name: "box", kind: TypeRouter, by: "gateway-roles", confidence: Low,
+			facts: []Observation{role("dhcp", "dhcp_server"), role("ndp", "ipv6_router")}},
+
+		{name: "ipp printer", kind: TypePrinter, vendor: "ACME", model: "ACME Laser", by: "mdns-ipp-printer", confidence: Medium,
+			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print", "ty": "ACME Laser", "usb_mfg": "ACME"})}},
+		{name: "raw printer", kind: TypePrinter, model: "Old", by: "mdns-raw-printer", confidence: Low,
+			facts: []Observation{service("_pdl-datastream._tcp", props{"ty": "Old"})}},
+		{name: "printing service without queue", kind: TypeUnknown, facts: []Observation{service("_ipp._tcp", props{"ty": "ACME"})}},
+		{name: "print server with several drivers", kind: TypeUnknown,
+			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print/laser", "ty": "ACME"})}},
+		{name: "shared printer", kind: TypeUnknown,
+			facts: []Observation{service("_ipp._tcp", props{"rp": "printers/laser", "ty": "ACME"})}},
+		{name: "shared printer hides native queues", kind: TypeUnknown,
+			facts: []Observation{service("_ipp._tcp", props{"rp": "/classes/all"}), service("_ipps._tcp", props{"rp": "ipp/print"}), service("_pdl-datastream._tcp", nil)}},
+
+		{name: "mac announced for the finder", kind: TypeWorkstation, vendor: "Apple", model: "Mac14,2", os: "macOS", by: "mdns-apple-model", confidence: Low,
+			facts: []Observation{service("_device-info._tcp", props{"model": "Mac14,2"})}},
+		{name: "mac announced by airplay", kind: TypeWorkstation, vendor: "Apple", model: "iMac21,1", os: "macOS", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{service("_airplay._tcp", props{"model": "iMac21,1"})}},
+		{name: "ipad", kind: TypeTablet, vendor: "Apple", model: "iPad13,4", os: "iPadOS", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{service("_airplay._tcp", props{"model": "iPad13,4"})}},
+		{name: "speaker without known os", kind: TypeIoT, vendor: "Apple", model: "AudioAccessory5,1", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{service("_airplay._tcp", props{"model": "AudioAccessory5,1"})}},
+		{name: "samba server", kind: TypeUnknown, facts: []Observation{service("_device-info._tcp", props{"model": "Xserve"})}},
+		{name: "samba server with a colour", kind: TypeUnknown, facts: []Observation{service("_device-info._tcp", props{"model": "MacPro7,1@ECOLOR=226,226,224"})}},
+		{name: "unknown family", kind: TypeUnknown, facts: []Observation{service("_airplay._tcp", props{"model": "ACME1,1"})}},
+		{name: "model of another service", kind: TypeUnknown, facts: []Observation{service("_smb._tcp", props{"model": "Mac14,2"})}},
+		{name: "cast", kind: TypeIoT, model: "TV", by: "mdns-googlecast", confidence: Medium,
+			facts: []Observation{service("_googlecast._tcp", props{"md": "TV"})}},
+
+		{name: "a managed source wins", kind: TypeServer, os: "Windows Server 2025", by: "test", confidence: High,
+			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print"}), class("MSFT 5.0"),
+				seen(1, macA).attr("ldap", AttrType, TypeServer, High), seen(1, macA).attr("ldap", AttrOS, "Windows Server 2025", High)}},
+		{name: "a better hint wins", kind: TypePrinter, by: "mdns-ipp-printer", confidence: Medium,
+			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print"}), role("dhcp", "dhcp_server"), role("ndp", "ipv6_router")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := described(t, tt.facts...)
+			kind := d.Attributes[AttrType]
+			if d.Type != tt.kind || kind.Rule != tt.by || kind.Confidence != tt.confidence {
+				t.Errorf("type = %q, evidence %+v", d.Type, kind)
+			}
+			for name, want := range map[string]string{AttrVendor: tt.vendor, AttrModel: tt.model, AttrOS: tt.os} {
+				if got := d.Attributes[name].Value; got != want {
+					t.Errorf("%s = %q, want %q", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestEquallyReliableTypesStayUnknown(t *testing.T) {
+	f := newFixture(t)
+	f.apply(offering(seen(1, macA), "_ipp._tcp", map[string]string{"rp": "ipp/print"}))
+	f.apply(offering(seen(2, macA), "_googlecast._tcp", nil))
+	d := f.want(1)[0]
+	if v := d.Attributes[AttrType]; d.Type != TypeUnknown || len(v.Conflicts) != 1 || v.Value == v.Conflicts[0].Value {
+		t.Errorf("type = %q, evidence %+v", d.Type, v)
+	}
+}
+
+func TestDeductionsKeepTheirDate(t *testing.T) {
+	f := newFixture(t)
+	f.apply(seen(1, macA).attr("dhcp", AttrRole, "dhcp_server", Medium))
+	f.apply(seen(3, macA).attr("ndp", AttrRole, "ipv6_router", Medium))
+	f.apply(seen(9, macA).attr("dhcp", AttrRole, "dhcp_server", Medium))
+	v := f.want(1)[0].Attributes[AttrType]
+	if v.Source != "dhcp+ndp" || !v.ObservedAt.Equal(at(3)) {
+		t.Errorf("type = %+v, want the date of the oldest confirmation", v)
+	}
+}
+
+func TestPrintServerRole(t *testing.T) {
+	f := newFixture(t)
+	for i, queue := range []string{"printers/a", "printers/b"} {
+		o := offering(seen(i, macA), "_ipp._tcp", map[string]string{"rp": queue})
+		o.Services[0].Instance = queue
+		f.apply(o)
+	}
+	roles := f.want(1)[0].Roles
+	if len(roles) != 1 || roles[0].Value != "print_server" || !roles[0].ObservedAt.Equal(at(1)) {
+		t.Errorf("roles = %+v", roles)
+	}
+}
+
+func TestState(t *testing.T) {
+	when := func(minute int) *time.Time { v := at(minute); return &v }
+	f := Freshness{Now: at(60), RecentAfter: 15 * time.Minute}
+	for _, tt := range []struct {
+		name             string
+		seen, documented *time.Time
+		want             State
+	}{
+		{"just seen", when(60), nil, StateRecent},
+		{"at the threshold", when(45), nil, StateRecent},
+		{"past the threshold", when(44), nil, StateStale},
+		{"a recent mention is not presence", when(1), when(60), StateStale},
+		{"never seen", nil, when(60), StateExternal},
+		{"seen in the future", when(61), nil, StateUndetermined},
+		{"no date", nil, nil, StateUndetermined},
+	} {
+		if got := f.state(Device{LastSeen: tt.seen, DocumentedAt: tt.documented}); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

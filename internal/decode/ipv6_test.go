@@ -39,7 +39,8 @@ func (n ndp) frame() []byte {
 	case 133:
 		b = append(b, make([]byte, 4)...)
 	case 134:
-		b = append(b, make([]byte, 12)...)
+		b = append(b, 64, 0, 7, 8) // default router for 1800 s
+		b = append(b, make([]byte, 8)...)
 	default:
 		b = append(append(b, make([]byte, 4)...), netip.MustParseAddr(n.target).AsSlice()...)
 	}
@@ -55,6 +56,8 @@ func TestNDP(t *testing.T) {
 		return []inventory.Observation{present("ndp", phoneMAC, ips...)}
 	}
 	mld := ethernet("33:33:00:00:00:16", phoneMAC, 0x86dd, ip6(phoneLocal, "ff02::16", 0, 1, make([]byte, 16)))
+	notDefault := ndp{134, 0, 255, phoneLocal, "", 1, phoneMAC}.frame()
+	copy(notDefault[14+40+6:], []byte{0, 0}) // e.g. a Thread border router
 	echo := ethernet("33:33:00:00:00:01", phoneMAC, 0x86dd, ip6(phoneLocal, "ff02::1", 58, 64, []byte{128, 0, 0, 0, 0, 0, 0, 0}))
 	for _, tt := range []struct {
 		name  string
@@ -68,6 +71,7 @@ func TestNDP(t *testing.T) {
 		{"advertisement without proof of the target", ndp{136, 0, 255, phoneLocal, phoneIP, 0, ""}.frame(), seen(phoneLocal)},
 		{"router solicitation", ndp{133, 0, 255, "::", "", 0, ""}.frame(), seen()},
 		{"router advertisement", ndp{134, 0, 255, phoneLocal, "", 1, phoneMAC}.frame(), []inventory.Observation{router}},
+		{"router advertisement without default route", notDefault, seen(phoneLocal)},
 		{"multicast listener report", mld, nil},
 		{"echo request", echo, nil},
 	} {

@@ -328,7 +328,7 @@ func TestDecodedFramesInInventory(t *testing.T) {
 					}
 				}
 			}
-			all, err := inventory.Read(t.Context(), tx)
+			all, err := inventory.Read(t.Context(), tx, inventory.Freshness{Now: when})
 			for _, d := range all {
 				devices[d.Interfaces[0].MAC] = d
 			}

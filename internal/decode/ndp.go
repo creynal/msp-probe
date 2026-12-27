@@ -63,6 +63,11 @@ func (p packet) ndp(src netip.Addr, hopLimit byte, b []byte) ([]inventory.Observ
 	}
 	switch b[0] {
 	case ndpRouterAdvertisement:
+		// A zero lifetime means "not a default router": a router going away
+		// or, for instance, a Thread border router.
+		if b[6] == 0 && b[7] == 0 {
+			break
+		}
 		o.Attributes = []inventory.Attribute{{
 			Name: inventory.AttrRole, Value: "ipv6_router", Confidence: inventory.Medium, Rule: "ndp-router-advertisement",
 		}}

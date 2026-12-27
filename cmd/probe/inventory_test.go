@@ -41,6 +41,7 @@ func TestInventoryJSON(t *testing.T) {
 	}
 
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	setClock(t, now)
 	s, err := store.Open(t.Context(), state, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
