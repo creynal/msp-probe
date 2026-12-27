@@ -6,7 +6,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 |---|---|
 | P00 | validée |
 | P01 | validée |
-| P02 à P23 | à faire |
+| P02 | validée |
+| P03 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -62,4 +63,31 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P02, SQLite, migrations et état de sonde.
+## P02 — SQLite, migrations et état de sonde (2026-12-27)
+
+**Plateforme** : identique à P00.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j2 check build-linux` | Réussi, tests `-race` compris |
+| `go test -count=1 -v ./internal/store` | 9 tests réussis : création, réouverture, UUID stable, migration rejouée, migration en échec puis reprise, transaction annulée (erreur, contexte annulé, panique), second écrivain refusé, base endommagée ou plus récente refusée |
+| `go test -c ./internal/store` avec `CGO_ENABLED=0` | Édition de liens réussie pour Linux AMD64, Linux ARM64 et macOS ARM64 |
+
+**Décisions**
+
+- `modernc.org/sqlite` v1.64.0 (BSD-3-Clause), dépendances sous licences permissives. UUID v4 par la bibliothèque standard.
+- Version de schéma dans `PRAGMA user_version`, validée dans la même transaction que la migration.
+- Seule la table `probe_state` existe. Les autres seront créées par la phase qui les utilise.
+- `synchronous=NORMAL`. L'identité est forcée sur disque dès sa création, avant tout usage.
+
+**Limites**
+
+- Aucune commande n'ouvre encore la base. Les binaires livrés n'embarquent donc pas SQLite : leur taille augmentera en P03.
+- La sauvegarde avant migration incompatible sera ajoutée avec la première migration de ce type.
+- Arrêt brutal et coupure de courant non testés : prévus en P16 et sur Raspberry Pi 4.
+
+**Tests manquants** : ARM64 et macOS compilés mais non exécutés.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P03, observations, rapprochement et `inventory --json`.

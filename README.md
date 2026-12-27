@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P01.** Seules les commandes `version`, `check-config` et `help` existent. La sonde ne collecte encore rien.
+**État : P02.** Seules les commandes `version`, `check-config` et `help` existent. Le stockage SQLite est prêt mais aucune commande ne l'utilise encore. La sonde ne collecte encore rien.
 
 ## Développement
 
@@ -38,6 +38,17 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
 
 Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globales, ne peut pas les déclarer comme segment. `check-config` ne vérifie pas que les interfaces existent sur la machine.
+
+## État local
+
+Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec `probe.db-wal` et `probe.db-shm`) et `probe.lock`.
+
+- Le répertoire est créé en mode 0700 et les fichiers en 0600. Un répertoire existant accessible à d'autres comptes est refusé, sans modification.
+- Une seule instance peut écrire à la fois. Le noyau libère le verrou si le processus meurt.
+- L'UUID de la sonde est créé une seule fois. Ne jamais copier ce répertoire d'une sonde à l'autre.
+- Une base écrite par une version plus récente est refusée. Un retour arrière peut donc exiger de restaurer la sauvegarde de la base.
+- Ne pas copier `probe.db` seul pendant que la sonde fonctionne : les dernières écritures peuvent être dans le WAL.
+- Une coupure de courant peut faire perdre les toutes dernières écritures, sans corrompre la base (`synchronous=NORMAL`, choisi pour ménager les cartes SD).
 
 ## Codes de sortie
 
