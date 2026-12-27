@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -21,6 +22,16 @@ type Device struct {
 	Addresses    []Address        `json:"addresses"`
 	ExternalIDs  []ExternalID     `json:"external_ids"`
 	Attributes   map[string]Value `json:"attributes"`
+	Roles        []Evidence       `json:"roles"` // a device may have several
+	Services     []SeenService    `json:"services"`
+}
+
+// SeenService is an announced service and its provenance.
+type SeenService struct {
+	Service
+	Source    string    `json:"source"`
+	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
 }
 
 // Interface is a network card. A shared one was seen on several devices,
@@ -85,6 +96,7 @@ func Read(ctx context.Context, tx *sql.Tx) ([]Device, error) {
 			devices = append(devices, Device{
 				UUID: u, FirstSeen: optional(first), LastSeen: optional(last), DocumentedAt: optional(documented),
 				Interfaces: []Interface{}, Addresses: []Address{}, ExternalIDs: []ExternalID{}, Attributes: map[string]Value{},
+				Roles: []Evidence{}, Services: []SeenService{},
 			})
 			return err
 		})
@@ -125,7 +137,7 @@ func Read(ctx context.Context, tx *sql.Tx) ([]Device, error) {
 		attribute string
 	}
 	evidence := make(map[key][]Evidence)
-	err = each(ctx, tx, "SELECT device_id, attribute, source, value, confidence, rule, first_observed, last_observed FROM observations",
+	err = each(ctx, tx, "SELECT device_id, attribute, source, value, confidence, rule, first_observed, last_observed FROM observations ORDER BY id",
 		func(rows *sql.Rows) error {
 			var k key
 			var e Evidence
@@ -141,7 +153,36 @@ func Read(ctx context.Context, tx *sql.Tx) ([]Device, error) {
 		return nil, err
 	}
 	for k, list := range evidence {
-		devices[index[k.device]].Attributes[k.attribute] = choose(k.attribute, list)
+		d := &devices[index[k.device]]
+		if k.attribute == AttrRole {
+			slices.SortFunc(list, func(a, b Evidence) int {
+				return cmp.Or(cmp.Compare(a.Value, b.Value), cmp.Compare(a.Source, b.Source))
+			})
+			d.Roles = list
+			continue
+		}
+		d.Attributes[k.attribute] = choose(k.attribute, list)
+	}
+
+	err = each(ctx, tx, `SELECT device_id, type, instance, source, properties, first_observed, last_observed FROM device_services
+		ORDER BY device_id, type, instance, source`,
+		func(rows *sql.Rows) error {
+			var device, first, last int64
+			var properties string
+			var s SeenService
+			if err := rows.Scan(&device, &s.Type, &s.Instance, &s.Source, &properties, &first, &last); err != nil {
+				return err
+			}
+			s.FirstSeen, s.LastSeen = fromMillis(first), fromMillis(last)
+			d := &devices[index[device]]
+			if err := json.Unmarshal([]byte(properties), &s.Properties); err != nil {
+				return err
+			}
+			d.Services = append(d.Services, s)
+			return nil
+		})
+	if err != nil {
+		return nil, err
 	}
 	return devices, nil
 }

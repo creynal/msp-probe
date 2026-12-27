@@ -9,7 +9,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P02 | validée |
 | P03 | validée |
 | P04 | validée |
-| P05 à P23 | à faire |
+| P05 | validée |
+| P06 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -151,4 +152,33 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P05, mDNS/DNS-SD et NDP passif.
+## P05 — mDNS/DNS-SD et NDP passif (2026-12-27)
+
+**Plateforme** : identique à P00. Trames synthétiques uniquement.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j2 check build-linux` | Réussi, tests `-race` compris |
+| Tests `internal/decode` | Imprimante, imprimantes partagées par un serveur, mobile IPv6 à MAC privée, noms malformés, compression DNS piégée, limites de taille, troncature à chaque longueur. Couverture 93,8 % |
+| Fuzzing `FuzzFrame`, 20 s | 185 512 exécutions, aucun échec |
+| Fuzzing `FuzzPayloads`, 20 s | 218 593 exécutions, aucun échec |
+
+**Décisions**
+
+- Analyseur DNS interne : les noms DNS-SD contiennent des points, que les bibliothèques courantes ne distinguent pas des séparateurs. Limites : 256 enregistrements par message, 255 octets par nom.
+- Nom et services attribués seulement si un enregistrement d'adresse correspond à l'IP source.
+- Table `device_services` ajoutée (migration 3). Les rôles deviennent une liste, car une box en cumule plusieurs.
+- Propriétés conservées : `ty`, `usb_mfg`, `usb_mdl`, `rp`, `model`, `md`.
+
+**Limites**
+
+- Une réponse mDNS sans enregistrement d'adresse ne donne que la présence.
+- mDNS unicast, en-têtes d'extension IPv6 et fragments ignorés.
+- Les adresses IPv6 temporaires s'accumulent jusqu'à la purge prévue en P16.
+- Somme de contrôle ICMPv6 non vérifiée.
+
+**Tests manquants** : trames réelles (P07), ARM64 et macOS non exécutés.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P06, classification, fraîcheur et rejeu complet « box seule ».

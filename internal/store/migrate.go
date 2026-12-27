@@ -54,6 +54,18 @@ var migrations = []string{
 		last_observed  INTEGER NOT NULL,
 		UNIQUE (device_id, attribute, source, value)
 	) STRICT;`,
+
+	`CREATE TABLE device_services (
+		id             INTEGER PRIMARY KEY,
+		device_id      INTEGER NOT NULL REFERENCES devices (id),
+		type           TEXT    NOT NULL,
+		instance       TEXT    NOT NULL,
+		source         TEXT    NOT NULL,
+		properties     TEXT    NOT NULL, -- JSON object
+		first_observed INTEGER NOT NULL,
+		last_observed  INTEGER NOT NULL,
+		UNIQUE (device_id, type, instance, source)
+	) STRICT;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

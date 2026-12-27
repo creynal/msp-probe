@@ -16,7 +16,10 @@ import (
 const (
 	etherTypeIPv4 = 0x0800
 	etherTypeARP  = 0x0806
-	protocolUDP   = 17
+	etherTypeIPv6 = 0x86dd
+
+	protocolUDP    = 17
+	protocolICMPv6 = 58
 )
 
 var errTruncated = errors.New("trame tronquée")
@@ -57,6 +60,8 @@ func decodeFrame(frame []byte, at time.Time, segment string) ([]inventory.Observ
 		return p.arp(payload)
 	case etherTypeIPv4:
 		return p.ipv4(payload)
+	case etherTypeIPv6:
+		return p.ipv6(payload)
 	}
 	return nil, nil
 }
@@ -82,18 +87,52 @@ func (p packet) ipv4(b []byte) ([]inventory.Observation, error) {
 	if len(b) < total {
 		return nil, errTruncated
 	}
-	src := netip.AddrFrom4([4]byte(b[12:16]))
-	udp := b[header:total] // drops the Ethernet padding
-	if len(udp) < 8 {
+	// Cutting at the total length drops the Ethernet padding.
+	return p.udp(netip.AddrFrom4([4]byte(b[12:16])), netip.AddrFrom4([4]byte(b[16:20])), b[header:total])
+}
+
+func (p packet) ipv6(b []byte) ([]inventory.Observation, error) {
+	if len(b) < 40 {
 		return nil, errTruncated
 	}
-	length := int(binary.BigEndian.Uint16(udp[4:]))
-	if length < 8 || length > len(udp) {
+	if b[0]>>4 != 6 {
+		return nil, errors.New("en-tête IPv6 invalide")
+	}
+	// No supported protocol uses extension headers.
+	next := b[6]
+	if next != protocolUDP && next != protocolICMPv6 {
+		return nil, nil
+	}
+	end := 40 + int(binary.BigEndian.Uint16(b[4:]))
+	if len(b) < end {
+		return nil, errTruncated
+	}
+	src, dst := netip.AddrFrom16([16]byte(b[8:24])), netip.AddrFrom16([16]byte(b[24:40]))
+	if next == protocolICMPv6 {
+		return p.ndp(src, b[7], b[40:end])
+	}
+	return p.udp(src, dst, b[40:end])
+}
+
+func (p packet) udp(src, dst netip.Addr, b []byte) ([]inventory.Observation, error) {
+	if len(b) < 8 {
+		return nil, errTruncated
+	}
+	length := int(binary.BigEndian.Uint16(b[4:]))
+	if length < 8 || length > len(b) {
 		return nil, fmt.Errorf("longueur UDP invalide %d", length)
 	}
-	srcPort, dstPort := binary.BigEndian.Uint16(udp), binary.BigEndian.Uint16(udp[2:])
-	if srcPort == dhcpClientPort && dstPort == dhcpServerPort || srcPort == dhcpServerPort && dstPort == dhcpClientPort {
-		return p.dhcp(src, dstPort == dhcpServerPort, udp[8:length])
+	payload := b[8:length]
+	srcPort, dstPort := binary.BigEndian.Uint16(b), binary.BigEndian.Uint16(b[2:])
+	switch {
+	case src.Is4() && srcPort == dhcpClientPort && dstPort == dhcpServerPort:
+		return p.dhcp(src, true, payload)
+	case src.Is4() && srcPort == dhcpServerPort && dstPort == dhcpClientPort:
+		return p.dhcp(src, false, payload)
+	// Multicast stays on the link. A unicast message may come from a router
+	// on behalf of another segment.
+	case dstPort == mdnsPort && (dst == mdnsGroup4 || dst == mdnsGroup6):
+		return p.mdns(src, payload)
 	}
 	return nil, nil
 }

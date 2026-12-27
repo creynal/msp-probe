@@ -290,6 +290,48 @@ func TestAttributeSelectionAndConflicts(t *testing.T) {
 	}
 }
 
+func TestRolesAccumulate(t *testing.T) {
+	f := newFixture(t)
+	f.apply(seen(1, macA).attr("ndp", AttrRole, "ipv6_router", Medium))
+	f.apply(seen(2, macA).attr("dhcp", AttrRole, "dhcp_server", Medium))
+	d := f.want(1)[0]
+	if len(d.Roles) != 2 || d.Roles[0].Value != "dhcp_server" || d.Roles[1].Value != "ipv6_router" {
+		t.Errorf("roles = %+v", d.Roles)
+	}
+	if _, ok := d.Attributes[AttrRole]; ok {
+		t.Error("a role was also exposed as a single value")
+	}
+}
+
+func TestServices(t *testing.T) {
+	f := newFixture(t)
+	offer := func(minute int, mac, instance string, properties map[string]string) Observation {
+		o := seen(minute, mac)
+		o.Source = "mdns"
+		o.Services = []Service{{Type: "_ipp._tcp", Instance: instance, Properties: properties}}
+		return o
+	}
+	f.apply(offer(1, macA, "Laser", map[string]string{"ty": "old"}))
+	f.apply(offer(5, macA, "Laser", map[string]string{"ty": "new"}))
+	f.apply(offer(6, macA, "Laser", nil))                            // announced without details
+	f.apply(offer(2, macA, "Laser", map[string]string{"ty": "old"})) // late
+	f.apply(offer(3, macA, "Color", nil))
+	services := f.want(1)[0].Services
+	if len(services) != 2 || services[0].Instance != "Color" || services[1].Properties["ty"] != "new" ||
+		services[1].Source != "mdns" || !services[1].FirstSeen.Equal(at(1)) || !services[1].LastSeen.Equal(at(6)) {
+		t.Fatalf("services = %+v", services)
+	}
+
+	// Services follow a merge.
+	f.apply(offer(7, macB, "Color", map[string]string{"ty": "color"}))
+	f.apply(seen(8, macA).id("serial", "S1"))
+	f.apply(seen(9, macB).id("serial", "S1"))
+	services = f.want(1)[0].Services
+	if len(services) != 2 || services[0].Properties["ty"] != "color" || !services[0].FirstSeen.Equal(at(3)) {
+		t.Errorf("services after merge = %+v", services)
+	}
+}
+
 func TestDocumentarySourceIsNotPresence(t *testing.T) {
 	f := newFixture(t)
 	o := Observation{Source: "ldap", Kind: Documentary, ObservedAt: at(1)}.id("ad_object_guid", "X")
@@ -310,7 +352,16 @@ func TestApplyRejects(t *testing.T) {
 	documentedIP.Kind = Documentary
 	noSource := seen(1, macA)
 	noSource.Source = ""
+	service := func(kind, instance, key, value string) Observation {
+		o := seen(1, macA)
+		o.Services = []Service{{Type: kind, Instance: instance, Properties: map[string]string{key: value}}}
+		return o
+	}
 	for name, o := range map[string]Observation{
+		"service type":       service("ipp", "Laser", "ty", "x"),
+		"service instance":   service("_ipp._tcp", "a\nb", "ty", "x"),
+		"service key":        service("_ipp._tcp", "Laser", "a b", "x"),
+		"service property":   service("_ipp._tcp", "Laser", "ty", "\x00"),
 		"ip only":            seen(1, "", "192.168.1.1"),
 		"name only":          seen(1, "").attr("mdns", AttrName, "pc", High),
 		"malformed mac":      seen(1, "zz"),

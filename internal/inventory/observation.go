@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -81,6 +82,7 @@ type Observation struct {
 	IPs         []netip.Addr // current addresses, presence only
 	ExternalIDs []ExternalID
 	Attributes  []Attribute
+	Services    []Service
 }
 
 // ExternalID is a strong identifier: unique to a device and stable.
@@ -88,6 +90,38 @@ type ExternalID struct {
 	Kind  string `json:"kind"`
 	Value string `json:"value"`
 }
+
+// Service is what a device announces, e.g. through DNS-SD. It says what the
+// device offers, not what it is: a server may share a printer.
+type Service struct {
+	Type       string            `json:"type"` // e.g. "_ipp._tcp"
+	Instance   string            `json:"instance"`
+	Properties map[string]string `json:"properties"`
+}
+
+// Validate reports why Apply would reject the service, if it would.
+func (s Service) Validate() error {
+	if !serviceType.MatchString(s.Type) {
+		return errors.New("type de service invalide")
+	}
+	if err := checkText("instance de service", s.Instance); err != nil {
+		return err
+	}
+	for key, value := range s.Properties {
+		if !propertyKey.MatchString(key) {
+			return errors.New("propriété de service invalide")
+		}
+		if err := checkText("propriété "+key, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var (
+	serviceType = regexp.MustCompile(`^_[a-z0-9_-]{1,62}\._(tcp|udp)$`)
+	propertyKey = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+)
 
 // Attribute is one reported property and the rule that produced it.
 type Attribute struct {
@@ -160,6 +194,11 @@ func (o Observation) normalize() (Observation, error) {
 		}
 		if a.Confidence < Low || a.Confidence > High {
 			return o, fmt.Errorf("attribut %s sans niveau de confiance", a.Name)
+		}
+	}
+	for _, s := range o.Services {
+		if err := s.Validate(); err != nil {
+			return o, err
 		}
 	}
 	return o, nil

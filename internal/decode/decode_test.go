@@ -365,6 +365,8 @@ func FuzzFrame(f *testing.F) {
 	f.Add(arp(1, clientMAC, clientMAC, clientIP, serverIP))
 	f.Add(fromClient(1, text(12, "PC-1"), text(60, "MSFT 5.0"), option{55, []byte{1, 3}}, text(81, "\x04\x00\x00\x04PC-1\x00"), option{52, []byte{3}}).frame())
 	f.Add(fromServer(5, clientIP).frame())
+	f.Add(ndp{136, 0, 255, phoneLocal, phoneIP, 2, phoneMAC}.frame())
+	f.Add(mdnsFrame(phoneLocal, mdns6, response(srv("Laser", "_ipp", "phone"), txt("Laser", "_ipp", "ty=ACME"), address("phone", phoneLocal))))
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		before := bytes.Clone(frame)
 		list, err := Frame(frame, when, "eth0")

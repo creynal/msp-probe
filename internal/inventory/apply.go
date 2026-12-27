@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 	"uuid"
@@ -192,6 +193,10 @@ func (a applier) merge(x, y int64) (int64, error) {
 			SELECT ?, attribute, source, value, confidence, rule, first_observed, last_observed FROM observations WHERE device_id = ? ORDER BY id
 			` + upsertObservation, []any{kept, gone}},
 		{"DELETE FROM observations WHERE device_id = ?", []any{gone}},
+		{`INSERT INTO device_services (device_id, type, instance, source, properties, first_observed, last_observed)
+			SELECT ?, type, instance, source, properties, first_observed, last_observed FROM device_services WHERE device_id = ? ORDER BY id
+			` + upsertService, []any{kept, gone}},
+		{"DELETE FROM device_services WHERE device_id = ?", []any{gone}},
 		{`UPDATE devices SET
 			first_seen    = coalesce(min(devices.first_seen, g.first_seen), devices.first_seen, g.first_seen),
 			last_seen     = coalesce(max(devices.last_seen, g.last_seen), devices.last_seen, g.last_seen),
@@ -215,6 +220,12 @@ const (
 	upsertObservation = `ON CONFLICT (device_id, attribute, source, value) DO UPDATE SET
 		confidence     = iif(excluded.last_observed >= last_observed, excluded.confidence, confidence),
 		rule           = iif(excluded.last_observed >= last_observed, excluded.rule, rule),
+		first_observed = min(first_observed, excluded.first_observed),
+		last_observed  = max(last_observed, excluded.last_observed)`
+	// An announcement without details does not erase known ones.
+	upsertService = `ON CONFLICT (device_id, type, instance, source) DO UPDATE SET
+		properties     = iif(excluded.properties <> '{}' AND (properties = '{}' OR excluded.last_observed >= last_observed),
+			excluded.properties, properties),
 		first_observed = min(first_observed, excluded.first_observed),
 		last_observed  = max(last_observed, excluded.last_observed)`
 )
@@ -241,6 +252,20 @@ func (a applier) record(device int64) error {
 		if err := a.exec(`INSERT INTO observations (device_id, attribute, source, value, confidence, rule, first_observed, last_observed)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?) `+upsertObservation,
 			device, attr.Name, a.o.Source, attr.Value, int(attr.Confidence), attr.Rule, now, now); err != nil {
+			return err
+		}
+	}
+	for _, s := range a.o.Services {
+		properties := []byte("{}")
+		if len(s.Properties) > 0 {
+			var err error
+			if properties, err = json.Marshal(s.Properties); err != nil {
+				return err
+			}
+		}
+		if err := a.exec(`INSERT INTO device_services (device_id, type, instance, source, properties, first_observed, last_observed)
+			VALUES (?, ?, ?, ?, ?, ?, ?) `+upsertService,
+			device, s.Type, s.Instance, a.o.Source, string(properties), now, now); err != nil {
 			return err
 		}
 	}

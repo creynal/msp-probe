@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P04.** Les commandes `version`, `check-config`, `inventory` et `help` existent. Les trames ARP et DHCPv4 sont décodées en mémoire, mais la sonde ne capture encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
+**État : P05.** Les commandes `version`, `check-config`, `inventory` et `help` existent. Les trames ARP, DHCPv4, mDNS/DNS-SD et NDP sont décodées en mémoire, mais la sonde ne capture encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
 
 ## Développement
 
@@ -61,8 +61,10 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - **`reassigned`** : l'IP a depuis été utilisée par un autre appareil. **`conflict`** : utilisée par un autre dans la même période.
 - **`attributes`** : la valeur la plus fiable, puis la plus récente, avec source, confiance (`low`, `medium`, `high`), règle et date. Les valeurs contradictoires sont dans `conflicts`. Un attribut absent est inconnu.
 - **`first_seen` et `last_seen`** ne concernent que le LAN. `documented_at` date la dernière mention par une source externe, qui ne prouve pas la présence.
+- **`roles`** : un appareil peut en cumuler, par exemple une box `dhcp_server` et `ipv6_router`.
+- **`services`** : ce que l'appareil annonce, avec quelques propriétés utiles à la classification. Un service d'impression ne prouve pas que l'appareil est une imprimante : un serveur peut partager la sienne.
 
-### Ce que prouvent ARP et DHCP
+### Ce que prouvent les trames
 
 | Trame | Information retenue |
 |---|---|
@@ -71,6 +73,12 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 | DHCP, serveur | Présence, IP et rôle `dhcp_server` |
 | DHCP, attribution (ACK) | `dhcp_lease` sur le client, sans présence ni adresse utilisée |
 | DHCP, offre ou refus | Rien sur le client |
+| NDP, émetteur | Présence et IPv6 utilisées. Un test d'adresse (émetteur `::`) ne prouve que la présence |
+| NDP, annonce de routeur | Rôle `ipv6_router` |
+| mDNS, tout émetteur | Présence et IP |
+| mDNS, réponse | Nom et services, seulement si le message les relie à l'adresse IP de l'émetteur |
+
+Une passerelle peut répéter les annonces mDNS d'un autre segment : elles ne lui sont pas attribuées. Les annonces sans adresse ne donnent ni nom ni service. Les URL, numéros de série et notes contenus dans les annonces ne sont pas conservés, et aucune URL n'est visitée.
 
 Les messages DHCP relayés et les trames étiquetées 802.1Q sont ignorés : ils concernent un autre segment. Un renouvellement DHCP unicast entre deux autres machines n'est pas visible derrière un switch. Un routeur qui répond en ARP pour d'autres machines (proxy ARP) apparaît avec leurs adresses.
 
