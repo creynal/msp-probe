@@ -2,12 +2,16 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/creynal/msp-probe/internal/config"
 )
 
 // Exit codes are a stable contract used by the RMM; see README.md.
@@ -15,6 +19,7 @@ const (
 	exitOK      = 0
 	exitFailure = 1
 	exitUsage   = 2
+	exitConfig  = 3
 )
 
 // version is set at link time with -ldflags "-X main.version=...".
@@ -25,13 +30,19 @@ const usage = `Sonde d'inventaire et de qualité réseau.
 Usage : probe <commande> [options]
 
 Commandes :
-  version    Afficher la version, la révision, l'OS et l'architecture
-  help       Afficher cette aide
+  version       Afficher la version, la révision, l'OS et l'architecture
+  check-config  Valider un fichier de configuration
+  help          Afficher cette aide
 `
 
 const versionUsage = `Usage : probe version
 
 Affiche la version, la révision, l'OS et l'architecture, sans accès réseau.
+`
+
+const checkConfigUsage = `Usage : probe check-config --config <fichier>
+
+Valide strictement la configuration, sans accès réseau ni modification.
 `
 
 func main() {
@@ -52,6 +63,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return output(stdout, stderr, usage)
 	case command == "version":
 		return runVersion(rest, stdout, stderr)
+	case command == "check-config":
+		return runCheckConfig(rest, stdout, stderr)
 	case strings.HasPrefix(command, "-"):
 		return usageError(stderr, "option inconnue : %q", command)
 	default:
@@ -68,6 +81,28 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 	}
 	return output(stdout, stderr, fmt.Sprintf("probe %s\nrevision: %s\nos/arch: %s/%s\n",
 		version, revision(), runtime.GOOS, runtime.GOARCH))
+}
+
+func runCheckConfig(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("check-config", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	path := flags.String("config", "", "")
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return output(stdout, stderr, checkConfigUsage)
+	} else if err != nil {
+		return usageError(stderr, "check-config : %v", err)
+	}
+	if flags.NArg() > 0 {
+		return usageError(stderr, "check-config : argument inattendu : %q", flags.Arg(0))
+	}
+	if *path == "" {
+		return usageError(stderr, "check-config : --config <fichier> est obligatoire")
+	}
+	if _, err := config.Load(*path); err != nil {
+		fmt.Fprintf(stderr, "probe : configuration invalide : %s\n%v\n", *path, err)
+		return exitConfig
+	}
+	return output(stdout, stderr, fmt.Sprintf("Configuration valide : %s\n", *path))
 }
 
 // revision returns the VCS revision embedded by the Go toolchain, if any.

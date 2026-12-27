@@ -3,12 +3,19 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestRun(t *testing.T) {
+	const example = "../../examples/box-seule.toml"
+	invalid := filepath.Join(t.TempDir(), "invalid.toml")
+	if err := os.WriteFile(invalid, []byte("bogus = 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name       string
 		args       []string
@@ -26,6 +33,15 @@ func TestRun(t *testing.T) {
 		{"unknown version option", []string{"version", "--bogus"}, exitUsage, nil, []string{"bogus"}},
 		{"unexpected version argument", []string{"version", "extra"}, exitUsage, nil, []string{"extra"}},
 		{"unexpected help argument", []string{"help", "extra"}, exitUsage, nil, []string{"extra"}},
+		{"check-config valid", []string{"check-config", "--config", example}, exitOK, []string{"valide"}, nil},
+		{"check-config equals form", []string{"check-config", "--config=" + example}, exitOK, []string{"valide"}, nil},
+		{"check-config help", []string{"check-config", "--help"}, exitOK, []string{"Usage", "--config"}, nil},
+		{"check-config invalid", []string{"check-config", "--config", invalid}, exitConfig, nil, []string{invalid, "bogus"}},
+		{"check-config missing file", []string{"check-config", "--config", invalid + ".absent"}, exitConfig, nil, []string{"absent"}},
+		{"check-config without file", []string{"check-config"}, exitUsage, nil, []string{"--config"}},
+		{"check-config without value", []string{"check-config", "--config"}, exitUsage, nil, []string{"config"}},
+		{"check-config unknown option", []string{"check-config", "--bogus"}, exitUsage, nil, []string{"bogus"}},
+		{"check-config extra argument", []string{"check-config", "--config", example, "extra"}, exitUsage, nil, []string{"extra"}},
 		{"unknown command", []string{"bogus"}, exitUsage, nil, []string{"bogus"}},
 	}
 	for _, tt := range tests {

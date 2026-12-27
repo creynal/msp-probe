@@ -1,0 +1,21 @@
+# Site avec une simple box Internet et un switch non administrable.
+# Aucun compte, annuaire, SNMP ni API n'est nécessaire.
+
+# "local" : aucun enrôlement, aucune transmission. Obligatoire et explicite.
+mode = "local"
+
+[inventory]
+# Interfaces Ethernet à écouter, à adapter (voir « ip -br link »).
+interfaces = ["eth0"]
+
+# Réseaux privés du site, à adapter (voir « ip -br addr »).
+segments = ["192.168.1.0/24"]
+
+# Facultatif : adresses ou sous-réseaux des segments à ne jamais interroger.
+# exclusions = ["192.168.1.250", "192.168.1.128/28"]
+
+# Facultatif : délai pendant lequel un appareil reste « observé récemment ».
+# recent_after = "15m"
+
+# [storage]
+# state_dir = "/var/lib/probe"
