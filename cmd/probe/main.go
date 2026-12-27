@@ -10,12 +10,17 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
+	"os/signal"
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/creynal/msp-probe/internal/capture"
+	"github.com/creynal/msp-probe/internal/collect"
 	"github.com/creynal/msp-probe/internal/config"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/store"
@@ -44,6 +49,7 @@ Usage : probe <commande> [options]
 Commandes :
   version       Afficher la version, la révision, l'OS et l'architecture
   check-config  Valider un fichier de configuration
+  run           Observer le réseau au premier plan jusqu'à SIGTERM
   inventory     Afficher l'inventaire local
   help          Afficher cette aide
 `
@@ -56,6 +62,13 @@ Affiche la version, la révision, l'OS et l'architecture, sans accès réseau.
 const checkConfigUsage = `Usage : probe check-config --config <fichier>
 
 Valide strictement la configuration, sans accès réseau ni modification.
+`
+
+const runUsage = `Usage : probe run [--config <fichier>]
+
+Observe les interfaces configurées sans rien émettre, jusqu'à SIGTERM ou
+SIGINT. Exige Linux et le droit CAP_NET_RAW, sans être root.
+Configuration par défaut : ` + defaultConfigPath + `
 `
 
 const inventoryUsage = `Usage : probe inventory --json [--config <fichier>]
@@ -84,6 +97,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runVersion(rest, stdout, stderr)
 	case command == "check-config":
 		return runCheckConfig(rest, stdout, stderr)
+	case command == "run":
+		return runService(rest, stdout, stderr)
 	case command == "inventory":
 		return runInventory(rest, stdout, stderr)
 	case strings.HasPrefix(command, "-"):
@@ -117,6 +132,50 @@ func runCheckConfig(args []string, stdout, stderr io.Writer) int {
 		return configError(stderr, *path, err)
 	}
 	return output(stdout, stderr, fmt.Sprintf("Configuration valide : %s\n", *path))
+}
+
+func runService(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("run", flag.ContinueOnError)
+	path := flags.String("config", defaultConfigPath, "")
+	if code, done := parseFlags(flags, args, runUsage, stdout, stderr); done {
+		return code
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return configError(stderr, *path, err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
+	context.AfterFunc(ctx, stop) // a second signal ends the process at once
+	if err := observe(ctx, cfg, slog.New(slog.NewTextHandler(stderr, nil)), capture.Open); err != nil {
+		fmt.Fprintf(stderr, "probe : arrêt sur erreur : %v\n", err)
+		return exitFailure
+	}
+	return exitOK
+}
+
+// observe runs the collectors until ctx ends, then closes the database.
+func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func(string) (capture.Handle, error)) (err error) {
+	s, err := store.Open(ctx, cfg.Storage.StateDir, clock)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	listener := collect.Listener{
+		Interfaces: cfg.Inventory.Interfaces, RecentAfter: cfg.Inventory.RecentAfter.Duration,
+		Open: open, Now: clock, Log: log,
+		Write: func(ctx context.Context, list []inventory.Observation) error {
+			return s.Update(ctx, func(tx *sql.Tx) error {
+				for _, o := range list {
+					if _, err := inventory.Apply(ctx, tx, o); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		},
+	}
+	return listener.Run(ctx)
 }
 
 func runInventory(args []string, stdout, stderr io.Writer) int {

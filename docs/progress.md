@@ -11,7 +11,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P04 | validée |
 | P05 | validée |
 | P06 | validée |
-| P07 à P23 | à faire |
+| P07 | validée |
+| P08 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -214,4 +215,36 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P07, capture Linux, filtres et `run` local. Les espaces réseau isolés exigent ici root : `unshare -Urn` est refusé et `sudo` demande un mot de passe.
+## P07 — Capture Linux et `probe run` (2026-12-27)
+
+**Plateforme** : identique à P00, noyau 6.8.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : 12,8 Mo (AMD64), 12,2 Mo (ARM64) |
+| `go build ./internal/capture` pour macOS AMD64 et ARM64 | Réussi, adaptateur « capture indisponible » |
+| Tests `internal/collect`, 30 répétitions avec `-race` | Réussis : regroupement, reprise d'interface, écriture en échec, pertes, arrêt. Couverture 97,8 % |
+| Tests `internal/capture` | Filtre exécuté en mémoire : 19 trames de référence acceptées, trafic étranger écarté |
+| `probe run` sans `CAP_NET_RAW` (AMD64) | Refus explicite, code 1 |
+| `sudo scripts/lab-p07.sh` (AMD64, espaces réseau isolés) | Réussi, 13 contrôles sur 13 : compte non root avec `CAP_NET_RAW` seul, 9 appareils conformes à la référence, autre interface et VLAN étiqueté invisibles, reprise après coupure en 5 s, arrêt propre, aucune trame émise |
+| Mémoire pendant ce laboratoire | 9,0 Mo de RSS, 20 trames reçues, aucune perte. Non représentatif d'un site réel |
+
+**Décisions**
+
+- `golang.org/x/net/bpf` v0.65.0 et `golang.org/x/sys` v0.51.0 (BSD-3-Clause) : assemblage du filtre, testable en mémoire, et appels AF_PACKET.
+- Réception de tout le multicast plutôt que mode promiscuous : les sollicitations NDP utilisent une adresse par cible.
+- Les étiquettes VLAN sont testées dans le noyau, qui les retire de la trame avant de la remettre.
+- Un fait nouveau est écrit en 10 s au plus, un fait connu est confirmé toutes les 5 min au plus, pour ménager les cartes SD.
+
+**Limites**
+
+- Derrière un switch qui filtre le multicast IPv6 (MLD snooping), une partie de NDP et de mDNS peut manquer.
+- Les compteurs ne sont visibles que dans le journal. État de santé et `status` : P09.
+- La réception de tout le multicast peut coûter cher avec un flux IPTV sur le LAN : à mesurer sur Raspberry Pi 4.
+
+**Tests manquants** : LAN physique de laboratoire, ARM64.
+
+**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+
+**Prochaine action** : P08, vérifications locales facultatives et DNS inverse.

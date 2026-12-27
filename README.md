@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P06.** Les commandes `version`, `check-config`, `inventory` et `help` existent. Les trames ARP, DHCPv4, mDNS/DNS-SD et NDP sont décodées en mémoire, mais la sonde ne capture encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
+**État : P07.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni vérification active, ni synchronisation.
 
 ## Développement
 
@@ -16,11 +16,18 @@ make build-linux VERSION=0.1.0
 
 Le scénario de référence « box seule » est dans `testdata/box-seule` : des trames synthétiques et l'inventaire JSON attendu. `go test ./cmd/probe -run TestBoxReplay` le rejoue du décodage jusqu'à la CLI. Après un changement voulu, régénérer avec `-update` et relire le diff du JSON.
 
+La capture réelle se valide dans un réseau virtuel isolé, sans toucher aux interfaces de la machine :
+
+```sh
+make lab-build && sudo scripts/lab-p07.sh
+```
+
 ## Utilisation
 
 ```sh
 probe version
 probe check-config --config examples/box-seule.toml
+probe run --config /etc/probe/config.toml                # chemin par défaut
 probe inventory --json --config /etc/probe/config.toml   # chemin par défaut
 probe help
 ```
@@ -41,6 +48,18 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
 
 Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globales, ne peut pas les déclarer comme segment. `check-config` ne vérifie pas que les interfaces existent sur la machine.
+
+## Écoute
+
+`probe run` reste au premier plan jusqu'à SIGTERM ou SIGINT et écrit son journal sur la sortie d'erreur, sans nom ni adresse d'appareil.
+
+- **Droits** : Linux et `CAP_NET_RAW`, sans être root. Sans ce droit, la commande s'arrête avec le code 1.
+- **Passif** : rien n'est émis. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
+- **Interfaces** : seules celles de `inventory.interfaces`, Ethernet ou Wi-Fi. Une interface absente ou coupée est réessayée toutes les 5 s sans gêner les autres.
+- **VLAN** : les trames étiquetées sont ignorées. Un VLAN s'observe par sa propre interface, préparée par l'administrateur.
+- **Écritures** : un appareil nouveau est enregistré en 10 s au plus. Un appareil déjà connu est confirmé toutes les 5 min au plus, ou plus souvent si `recent_after` est inférieur à 15 min. `last_seen` peut donc retarder d'autant. Les dernières observations sont enregistrées à l'arrêt.
+- **Pertes** : comptées et signalées dans le journal, au plus une fois par minute.
+- La machine qui héberge la sonde n'apparaît pas dans l'inventaire.
 
 ## État local
 

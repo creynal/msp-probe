@@ -2,7 +2,7 @@
 VERSION ?= dev
 LDFLAGS := -X main.version=$(VERSION)
 
-.PHONY: check fmt-check mod-check vet test test-race build-linux build-linux-amd64 build-linux-arm64 clean
+.PHONY: check fmt-check mod-check vet test test-race lab-build build-linux build-linux-amd64 build-linux-arm64 clean
 
 check: fmt-check mod-check vet test test-race
 
@@ -37,6 +37,11 @@ build-linux-arm64:
 	@mkdir -p dist
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o dist/probe-linux-arm64 ./cmd/probe
 	file dist/probe-linux-arm64 | grep 'ELF 64-bit.*ARM aarch64.*statically linked'
+
+# Binaires du laboratoire isolé, lancé ensuite par « sudo scripts/lab-p07.sh ».
+lab-build:
+	@mkdir -p dist/lab
+	CGO_ENABLED=0 GOOS=linux go build -trimpath -o dist/lab/ ./cmd/probe ./test/labtool
 
 clean:
 	rm -rf dist
