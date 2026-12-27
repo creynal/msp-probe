@@ -1,0 +1,171 @@
+// Package inventory reconciles normalized observations into devices.
+package inventory
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Kind tells whether an observation proves presence on the LAN.
+type Kind int
+
+const (
+	Presence    Kind = iota + 1 // the device itself was seen on the LAN
+	Documentary                 // a directory or a table mentions the device
+)
+
+// Confidence ranks the reliability of an attribute.
+type Confidence int
+
+const (
+	Low Confidence = iota + 1
+	Medium
+	High
+)
+
+// MarshalText implements encoding.TextMarshaler.
+func (c Confidence) MarshalText() ([]byte, error) {
+	switch c {
+	case Low:
+		return []byte("low"), nil
+	case Medium:
+		return []byte("medium"), nil
+	case High:
+		return []byte("high"), nil
+	}
+	return nil, fmt.Errorf("niveau de confiance inconnu %d", int(c))
+}
+
+// Attribute names. Type, role, vendor, model and OS stay separate.
+const (
+	AttrName      = "name"
+	AttrType      = "type"
+	AttrRole      = "role"
+	AttrVendor    = "vendor"
+	AttrModel     = "model"
+	AttrOS        = "os"
+	AttrOSVersion = "os_version"
+)
+
+var knownAttributes = map[string]bool{
+	AttrName: true, AttrType: true, AttrRole: true, AttrVendor: true,
+	AttrModel: true, AttrOS: true, AttrOSVersion: true,
+}
+
+const maxValueBytes = 255
+
+// Observation is what one source reported about one device at one time.
+// It needs a MAC address or a strong identifier: an IP address or a name
+// does not identify a device.
+type Observation struct {
+	Source      string
+	Kind        Kind
+	ObservedAt  time.Time
+	Segment     string // where MAC and IP addresses are meaningful, e.g. "eth0"
+	MAC         string
+	IPs         []netip.Addr // current addresses, presence only
+	ExternalIDs []ExternalID
+	Attributes  []Attribute
+}
+
+// ExternalID is a strong identifier: unique to a device and stable.
+type ExternalID struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// Attribute is one reported property and the rule that produced it.
+type Attribute struct {
+	Name       string
+	Value      string
+	Confidence Confidence
+	Rule       string
+}
+
+// normalize validates untrusted input and returns its canonical form.
+func (o Observation) normalize() (Observation, error) {
+	if o.Kind != Presence && o.Kind != Documentary {
+		return o, errors.New("nature d'observation inconnue")
+	}
+	if o.ObservedAt.IsZero() {
+		return o, errors.New("observation sans date")
+	}
+	if err := checkText("source", o.Source); err != nil {
+		return o, err
+	}
+	if o.MAC == "" && len(o.ExternalIDs) == 0 {
+		return o, errors.New("observation sans adresse MAC ni identifiant fort")
+	}
+	if o.MAC != "" {
+		mac, err := parseMAC(o.MAC)
+		if err != nil {
+			return o, err
+		}
+		o.MAC = mac.String()
+		if isPrivate(mac) && o.Segment == "" {
+			return o, errors.New("adresse MAC privée sans segment")
+		}
+	}
+
+	ips := make([]netip.Addr, 0, len(o.IPs))
+	for _, ip := range o.IPs {
+		ip = ip.Unmap().WithZone("")
+		if !ip.IsValid() || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+			return o, fmt.Errorf("adresse IP non attribuable %s", ip)
+		}
+		ips = append(ips, ip)
+	}
+	if len(ips) > 0 && (o.Segment == "" || o.Kind != Presence) {
+		return o, errors.New("adresse IP sans segment ou sans preuve de présence")
+	}
+	o.IPs = ips
+
+	kinds := make(map[string]bool)
+	for _, id := range o.ExternalIDs {
+		if err := errors.Join(checkText("type d'identifiant", id.Kind), checkText("identifiant", id.Value)); err != nil {
+			return o, err
+		}
+		if kinds[id.Kind] {
+			return o, fmt.Errorf("plusieurs identifiants de type %q", id.Kind)
+		}
+		kinds[id.Kind] = true
+	}
+	for _, a := range o.Attributes {
+		if !knownAttributes[a.Name] {
+			return o, fmt.Errorf("attribut inconnu %q", a.Name)
+		}
+		if err := errors.Join(checkText(a.Name, a.Value), checkText("règle", a.Rule)); err != nil {
+			return o, err
+		}
+		if a.Confidence < Low || a.Confidence > High {
+			return o, fmt.Errorf("attribut %s sans niveau de confiance", a.Name)
+		}
+	}
+	return o, nil
+}
+
+func checkText(what, value string) error {
+	if strings.TrimSpace(value) == "" || len(value) > maxValueBytes || !utf8.ValidString(value) ||
+		strings.ContainsFunc(value, unicode.IsControl) {
+		return fmt.Errorf("%s : texte vide, trop long ou invalide", what)
+	}
+	return nil
+}
+
+func parseMAC(text string) (net.HardwareAddr, error) {
+	mac, err := net.ParseMAC(text)
+	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || bytes.Equal(mac, make([]byte, 6)) {
+		return nil, fmt.Errorf("adresse MAC invalide %q", text)
+	}
+	return mac, nil
+}
+
+// isPrivate reports a locally administered address, often random.
+func isPrivate(mac net.HardwareAddr) bool { return mac[0]&2 != 0 }

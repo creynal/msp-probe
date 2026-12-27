@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P02.** Seules les commandes `version`, `check-config` et `help` existent. Le stockage SQLite est prêt mais aucune commande ne l'utilise encore. La sonde ne collecte encore rien.
+**État : P03.** Les commandes `version`, `check-config`, `inventory` et `help` existent. La sonde ne collecte encore rien : l'inventaire reste vide jusqu'à la capture réseau (P07).
 
 ## Développement
 
@@ -19,6 +19,7 @@ make build-linux VERSION=0.1.0
 ```sh
 probe version
 probe check-config --config examples/box-seule.toml
+probe inventory --json --config /etc/probe/config.toml   # chemin par défaut
 probe help
 ```
 
@@ -49,6 +50,17 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - Une base écrite par une version plus récente est refusée. Un retour arrière peut donc exiger de restaurer la sauvegarde de la base.
 - Ne pas copier `probe.db` seul pendant que la sonde fonctionne : les dernières écritures peuvent être dans le WAL.
 - Une coupure de courant peut faire perdre les toutes dernières écritures, sans corrompre la base (`synchronous=NORMAL`, choisi pour ménager les cartes SD).
+
+## Inventaire
+
+`probe inventory --json` lit la base sans la modifier, même pendant que le service tourne. Il échoue avec le code 1 si la sonde n'a jamais démarré.
+
+- **Rapprochement** : un appareil est reconnu par un identifiant fort (par exemple un GUID AD), sinon par son adresse MAC. Une IP ou un nom ne suffit jamais. Deux appareils connus ne fusionnent que si une observation portant un identifiant fort les relie.
+- **`private`** : adresse MAC locale, souvent aléatoire. Après rotation, l'appareil apparaît comme nouveau.
+- **`shared`** : carte réseau vue sur plusieurs appareils, par exemple une station d'accueil. Une observation par la seule MAC va au dernier appareil identifié dessus et peut donc être mal attribuée.
+- **`reassigned`** : l'IP a depuis été utilisée par un autre appareil. **`conflict`** : utilisée par un autre dans la même période.
+- **`attributes`** : la valeur la plus fiable, puis la plus récente, avec source, confiance (`low`, `medium`, `high`), règle et date. Les valeurs contradictoires sont dans `conflicts`. Un attribut absent est inconnu.
+- **`first_seen` et `last_seen`** ne concernent que le LAN. `documented_at` date la dernière mention par une source externe, qui ne prouve pas la présence.
 
 ## Codes de sortie
 

@@ -42,6 +42,11 @@ func TestRun(t *testing.T) {
 		{"check-config without value", []string{"check-config", "--config"}, exitUsage, nil, []string{"config"}},
 		{"check-config unknown option", []string{"check-config", "--bogus"}, exitUsage, nil, []string{"bogus"}},
 		{"check-config extra argument", []string{"check-config", "--config", example, "extra"}, exitUsage, nil, []string{"extra"}},
+		{"inventory help", []string{"inventory", "--help"}, exitOK, []string{"Usage", "--json", defaultConfigPath}, nil},
+		{"inventory without format", []string{"inventory", "--config", example}, exitUsage, nil, []string{"--json"}},
+		{"inventory unknown option", []string{"inventory", "--json", "--bogus"}, exitUsage, nil, []string{"bogus"}},
+		{"inventory extra argument", []string{"inventory", "--json", "extra"}, exitUsage, nil, []string{"extra"}},
+		{"inventory invalid config", []string{"inventory", "--json", "--config", invalid}, exitConfig, nil, []string{"bogus"}},
 		{"unknown command", []string{"bogus"}, exitUsage, nil, []string{"bogus"}},
 	}
 	for _, tt := range tests {

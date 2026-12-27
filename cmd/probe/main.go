@@ -2,6 +2,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +16,8 @@ import (
 	"strings"
 
 	"github.com/creynal/msp-probe/internal/config"
+	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/store"
 )
 
 // Exit codes are a stable contract used by the RMM; see README.md.
@@ -21,6 +27,8 @@ const (
 	exitUsage   = 2
 	exitConfig  = 3
 )
+
+const defaultConfigPath = "/etc/probe/config.toml"
 
 // version is set at link time with -ldflags "-X main.version=...".
 var version = "dev"
@@ -32,6 +40,7 @@ Usage : probe <commande> [options]
 Commandes :
   version       Afficher la version, la révision, l'OS et l'architecture
   check-config  Valider un fichier de configuration
+  inventory     Afficher l'inventaire local
   help          Afficher cette aide
 `
 
@@ -43,6 +52,12 @@ Affiche la version, la révision, l'OS et l'architecture, sans accès réseau.
 const checkConfigUsage = `Usage : probe check-config --config <fichier>
 
 Valide strictement la configuration, sans accès réseau ni modification.
+`
+
+const inventoryUsage = `Usage : probe inventory --json [--config <fichier>]
+
+Affiche l'inventaire local avec provenance et confiance, en lecture seule.
+Configuration par défaut : ` + defaultConfigPath + `
 `
 
 func main() {
@@ -65,6 +80,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runVersion(rest, stdout, stderr)
 	case command == "check-config":
 		return runCheckConfig(rest, stdout, stderr)
+	case command == "inventory":
+		return runInventory(rest, stdout, stderr)
 	case strings.HasPrefix(command, "-"):
 		return usageError(stderr, "option inconnue : %q", command)
 	default:
@@ -85,24 +102,82 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 
 func runCheckConfig(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("check-config", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	path := flags.String("config", "", "")
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
-		return output(stdout, stderr, checkConfigUsage)
-	} else if err != nil {
-		return usageError(stderr, "check-config : %v", err)
-	}
-	if flags.NArg() > 0 {
-		return usageError(stderr, "check-config : argument inattendu : %q", flags.Arg(0))
+	if code, done := parseFlags(flags, args, checkConfigUsage, stdout, stderr); done {
+		return code
 	}
 	if *path == "" {
 		return usageError(stderr, "check-config : --config <fichier> est obligatoire")
 	}
 	if _, err := config.Load(*path); err != nil {
-		fmt.Fprintf(stderr, "probe : configuration invalide : %s\n%v\n", *path, err)
-		return exitConfig
+		return configError(stderr, *path, err)
 	}
 	return output(stdout, stderr, fmt.Sprintf("Configuration valide : %s\n", *path))
+}
+
+func runInventory(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("inventory", flag.ContinueOnError)
+	path := flags.String("config", defaultConfigPath, "")
+	asJSON := flags.Bool("json", false, "")
+	if code, done := parseFlags(flags, args, inventoryUsage, stdout, stderr); done {
+		return code
+	}
+	if !*asJSON {
+		return usageError(stderr, "inventory : --json est obligatoire, seul format disponible")
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return configError(stderr, *path, err)
+	}
+	text, err := inventoryDocument(context.Background(), cfg.Storage.StateDir)
+	if err != nil {
+		fmt.Fprintf(stderr, "probe : inventaire indisponible : %v\n", err)
+		return exitFailure
+	}
+	return output(stdout, stderr, text)
+}
+
+func inventoryDocument(ctx context.Context, stateDir string) (string, error) {
+	reader, err := store.OpenReadOnly(ctx, stateDir)
+	if err != nil {
+		return "", err
+	}
+	defer reader.Close()
+	document := struct {
+		SchemaVersion int                `json:"schema_version"`
+		ProbeUUID     string             `json:"probe_uuid"`
+		Devices       []inventory.Device `json:"devices"`
+	}{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String()}
+	if err := reader.View(ctx, func(tx *sql.Tx) (err error) {
+		document.Devices, err = inventory.Read(ctx, tx)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetIndent("", "  ")
+	err = encoder.Encode(document)
+	return text.String(), err
+}
+
+// parseFlags reports whether the command is already finished, and its code.
+func parseFlags(flags *flag.FlagSet, args []string, usage string, stdout, stderr io.Writer) (code int, done bool) {
+	flags.SetOutput(io.Discard)
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return output(stdout, stderr, usage), true
+	} else if err != nil {
+		return usageError(stderr, "%s : %v", flags.Name(), err), true
+	}
+	if flags.NArg() > 0 {
+		return usageError(stderr, "%s : argument inattendu : %q", flags.Name(), flags.Arg(0)), true
+	}
+	return exitOK, false
+}
+
+func configError(stderr io.Writer, path string, err error) int {
+	fmt.Fprintf(stderr, "probe : configuration invalide : %s\n%v\n", path, err)
+	return exitConfig
 }
 
 // revision returns the VCS revision embedded by the Go toolchain, if any.

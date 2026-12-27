@@ -7,7 +7,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P00 | validée |
 | P01 | validée |
 | P02 | validée |
-| P03 à P23 | à faire |
+| P03 | validée |
+| P04 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -90,4 +91,34 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P03, observations, rapprochement et `inventory --json`.
+## P03 — Observations, rapprochement et inventaire JSON (2026-12-27)
+
+**Plateforme** : identique à P00.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j2 check build-linux` | Réussi, tests `-race` compris |
+| Tests `internal/inventory` | IP réattribuée ou dupliquée, même IP sur deux segments, MAC privée, double interface, station d'accueil, nom dupliqué, conflits d'attributs, entrées invalides, redémarrage à l'identique |
+| `probe inventory --json` (AMD64, jeu synthétique) | JSON attendu, service ouvert ou arrêté, aucun appel réseau selon `strace` |
+| Même commande, 1 000 appareils synthétiques (AMD64) | 0,06 s, 20 Mo de RSS. 2 000 observations écrites en 0,87 s dans une transaction |
+| Taille des livrables avec SQLite | 12,1 Mo (AMD64), 11,6 Mo (ARM64) |
+
+**Décisions**
+
+- Une observation sans MAC ni identifiant fort est refusée.
+- La fusion conserve l'appareil le plus ancien. L'autre UUID reste en base avec `merged_into`, utile à la synchronisation.
+- Une ligne par valeur et par source, avec première et dernière dates. Aucune ligne par paquet.
+- Portée d'une MAC universelle : le site. Portée d'une MAC privée et d'une IP : le segment.
+
+**Limites**
+
+- Station d'accueil : une observation par la seule MAC est attribuée au dernier appareil identifié. `shared` le signale.
+- Un nom qui revient à son ancienne valeur (A, B, puis A) reste signalé comme conflit.
+- Une fusion ne peut pas être annulée.
+- `unknown` explicite, type d'appareil et états de fraîcheur : P06 et P09.
+
+**Tests manquants** : ARM64 et macOS non exécutés. Mesures à refaire sur Raspberry Pi 4.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P04, décodeurs ARP et DHCP en mémoire.

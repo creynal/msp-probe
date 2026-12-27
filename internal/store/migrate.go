@@ -18,6 +18,42 @@ var migrations = []string{
 		probe_uuid TEXT    NOT NULL,
 		created_at INTEGER NOT NULL -- Unix milliseconds, UTC
 	) STRICT;`,
+
+	// All dates are Unix milliseconds, UTC.
+	`CREATE TABLE devices (
+		id            INTEGER PRIMARY KEY,
+		uuid          TEXT    NOT NULL UNIQUE,
+		first_seen    INTEGER, -- on the LAN
+		last_seen     INTEGER, -- on the LAN
+		documented_at INTEGER, -- by a source that does not prove presence
+		merged_into   INTEGER REFERENCES devices (id)
+	) STRICT;
+	CREATE INDEX devices_merged_into ON devices (merged_into) WHERE merged_into IS NOT NULL;
+
+	CREATE TABLE device_identifiers (
+		id         INTEGER PRIMARY KEY,
+		device_id  INTEGER NOT NULL REFERENCES devices (id),
+		kind       TEXT    NOT NULL, -- 'mac', 'ip' or 'ext:<kind>'
+		scope      TEXT    NOT NULL, -- segment, empty when site-wide
+		value      TEXT    NOT NULL,
+		first_seen INTEGER NOT NULL,
+		last_seen  INTEGER NOT NULL,
+		UNIQUE (kind, scope, value, device_id)
+	) STRICT;
+	CREATE INDEX device_identifiers_device ON device_identifiers (device_id);
+
+	CREATE TABLE observations (
+		id             INTEGER PRIMARY KEY,
+		device_id      INTEGER NOT NULL REFERENCES devices (id),
+		attribute      TEXT    NOT NULL,
+		source         TEXT    NOT NULL,
+		value          TEXT    NOT NULL,
+		confidence     INTEGER NOT NULL,
+		rule           TEXT    NOT NULL,
+		first_observed INTEGER NOT NULL,
+		last_observed  INTEGER NOT NULL,
+		UNIQUE (device_id, attribute, source, value)
+	) STRICT;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

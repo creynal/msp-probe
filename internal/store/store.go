@@ -139,7 +139,7 @@ func loadIdentity(ctx context.Context, db *sql.DB) (Identity, error) {
 }
 
 func dataSource(path string) string {
-	query := url.Values{
+	return sourceURL(path, url.Values{
 		"_pragma": {
 			"busy_timeout(5000)",
 			"foreign_keys(1)",
@@ -147,7 +147,10 @@ func dataSource(path string) string {
 			"synchronous(NORMAL)", // fewer syncs, to spare SD cards
 		},
 		"_txlock": {"immediate"},
-	}
+	})
+}
+
+func sourceURL(path string, query url.Values) string {
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: query.Encode()}).String()
 }
 
