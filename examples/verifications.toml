@@ -1,0 +1,27 @@
+# Site simple avec vérifications actives, toutes facultatives.
+# Sans les sections [verification] et [reverse_dns], la sonde n'émet rien.
+
+mode = "local"
+
+[inventory]
+interfaces = ["eth0"]
+segments = ["192.168.1.0/24"]
+
+# Adresses à ne jamais interroger.
+exclusions = ["192.168.1.250"]
+
+[verification]
+# Redemander en ARP les appareils connus devenus silencieux.
+known_every = "10m"
+
+# Chercher les appareils muets en demandant chaque adresse, une fois par jour.
+discovery_segments = ["192.168.1.0/24"]
+discovery_every = "24h"
+
+# Plafond commun à toutes les requêtes ARP.
+max_per_second = 5
+
+[reverse_dns]
+# Serveur DNS du site, souvent la box. Adresse privée obligatoire.
+server = "192.168.1.1"
+every = "24h"

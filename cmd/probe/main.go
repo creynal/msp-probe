@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"os"
 	"os/signal"
 	"runtime"
@@ -66,8 +67,9 @@ Valide strictement la configuration, sans accès réseau ni modification.
 
 const runUsage = `Usage : probe run [--config <fichier>]
 
-Observe les interfaces configurées sans rien émettre, jusqu'à SIGTERM ou
-SIGINT. Exige Linux et le droit CAP_NET_RAW, sans être root.
+Observe les interfaces configurées jusqu'à SIGTERM ou SIGINT. N'émet rien
+sans section [verification] ou [reverse_dns] dans la configuration.
+Exige Linux et le droit CAP_NET_RAW, sans être root.
 Configuration par défaut : ` + defaultConfigPath + `
 `
 
@@ -175,7 +177,42 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 			})
 		},
 	}
+	known := func(ctx context.Context) (list []inventory.Location, err error) {
+		err = s.Update(ctx, func(tx *sql.Tx) error {
+			list, err = inventory.Locations(ctx, tx)
+			return err
+		})
+		return list, err
+	}
+	scope := collect.Scope{
+		Interfaces: cfg.Inventory.Interfaces,
+		Segments:   prefixes(cfg.Inventory.Segments),
+		Exclusions: prefixes(cfg.Inventory.Exclusions),
+	}
+	if v := cfg.Verification; v.Enabled() {
+		verifier := collect.Verifier{
+			Scope: scope, KnownEvery: v.KnownEvery.Duration, Discovery: prefixes(v.DiscoverySegments),
+			DiscoveryEvery: v.DiscoveryEvery.Duration, PerSecond: v.PerSecond,
+			Known: known, Open: capture.OpenSender, Addresses: capture.Addresses, Now: clock, Log: log,
+		}
+		listener.Tasks = append(listener.Tasks, verifier.Run)
+	}
+	if r := cfg.ReverseDNS; r.Server.IsValid() {
+		resolver := collect.Resolver{
+			Scope: scope, Every: r.Every.Duration, Known: known, Now: clock, Log: log,
+			Lookup: collect.DNSServer(netip.AddrPortFrom(r.Server.Addr, 53)).Lookup,
+		}
+		listener.Tasks = append(listener.Tasks, resolver.Run)
+	}
 	return listener.Run(ctx)
+}
+
+func prefixes[T interface{ Masked() netip.Prefix }](list []T) []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range list {
+		out = append(out, p.Masked())
+	}
+	return out
 }
 
 func runInventory(args []string, stdout, stderr io.Writer) int {

@@ -1,10 +1,11 @@
 // Package capture receives the Ethernet frames that the decoders understand.
-// It never sends anything.
+// Sending needs a separate Sender, never opened in passive operation.
 package capture
 
 import (
 	"errors"
 	"net"
+	"net/netip"
 )
 
 // ErrPermission means that the process lacks CAP_NET_RAW.
@@ -23,4 +24,30 @@ type Handle interface {
 	// MAC is the address of the interface itself.
 	MAC() net.HardwareAddr
 	Close() error
+}
+
+// Sender emits frames on one interface. It receives nothing.
+type Sender interface {
+	Send(frame []byte) error
+	MAC() net.HardwareAddr
+	Close() error
+}
+
+// Addresses returns the current addresses of a local interface.
+func Addresses(name string) ([]netip.Prefix, error) {
+	iface, err := net.InterfaceByName(name)
+	if err != nil {
+		return nil, errors.New("interface introuvable")
+	}
+	list, err := iface.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	var prefixes []netip.Prefix
+	for _, a := range list {
+		if p, err := netip.ParsePrefix(a.String()); err == nil {
+			prefixes = append(prefixes, p)
+		}
+	}
+	return prefixes, nil
 }

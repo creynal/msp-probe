@@ -22,7 +22,11 @@ import (
 const usage = `Usage :
   labtool replay <interface> <frames.txt>   émettre les trames d'un fichier
   labtool arp <interface> <mac> <ip> [vlan] émettre une annonce ARP
-  labtool sniff <interface>                 afficher chaque trame reçue
+  labtool sniff <interface>                 afficher la date et le contenu des trames reçues
+  labtool respond <interface> <ip=mac>...   simuler des appareils qui répondent en ARP
+  labtool dns <ip> <ip=nom>...              simuler un serveur DNS inverse
+  labtool audit <trames> <ip sonde> <segment> <exclusions> <ip dns> <max/s>
+                                            vérifier tout ce que la sonde a émis
   labtool compare <obtenu.json> <attendu.json>  comparer sans dates ni UUID
 `
 
@@ -38,6 +42,12 @@ func main() {
 		err = sniff(args[1])
 	case len(args) == 3 && args[0] == "compare":
 		err = compare(args[1], args[2])
+	case len(args) > 2 && args[0] == "respond":
+		err = respond(args[1], args[2:])
+	case len(args) > 2 && args[0] == "dns":
+		err = serveDNS(args[1], args[2:])
+	case len(args) == 7 && args[0] == "audit":
+		err = audit(args[1], args[2:])
 	default:
 		err = errors.New(usage)
 	}
@@ -130,7 +140,7 @@ func sniff(name string) error {
 			return err
 		}
 		if link, ok := from.(*unix.SockaddrLinklayer); ok && link.Pkttype != unix.PACKET_OUTGOING {
-			fmt.Println(hex.EncodeToString(buffer[:n]))
+			fmt.Println(time.Now().UTC().Format(time.RFC3339Nano), hex.EncodeToString(buffer[:n]))
 		}
 	}
 }

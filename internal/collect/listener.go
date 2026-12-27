@@ -33,6 +33,9 @@ type Listener struct {
 	Write       func(ctx context.Context, list []inventory.Observation) error
 	Now         func() time.Time
 	Log         *slog.Logger
+	// Tasks are optional active collectors. They must return once their
+	// context ends; emit never blocks.
+	Tasks []func(ctx context.Context, emit func(inventory.Observation))
 }
 
 // counters never include names or addresses.
@@ -68,9 +71,12 @@ func (l *Listener) Run(ctx context.Context) error {
 		}
 	}
 
-	var readers sync.WaitGroup
+	var readers sync.WaitGroup // every sender to the queue
 	for i, name := range l.Interfaces {
 		readers.Go(func() { s.listen(ctx, name, handles[i], failures[i]) })
+	}
+	for _, task := range l.Tasks {
+		readers.Go(func() { task(ctx, s.emit) })
 	}
 	go func() {
 		readers.Wait()
@@ -140,12 +146,16 @@ func (s *session) read(ctx context.Context, name string, h capture.Handle) error
 			if o.MAC == own {
 				continue // e.g. the lease granted to this host
 			}
-			select {
-			case s.queue <- o:
-			default:
-				s.queueLost.Add(1)
-			}
+			s.emit(o)
 		}
+	}
+}
+
+func (s *session) emit(o inventory.Observation) {
+	select {
+	case s.queue <- o:
+	default:
+		s.queueLost.Add(1)
 	}
 }
 

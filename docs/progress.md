@@ -12,7 +12,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P05 | validée |
 | P06 | validée |
 | P07 | validée |
-| P08 à P23 | à faire |
+| P08 | validée |
+| P09 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -247,4 +248,36 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
 
-**Prochaine action** : P08, vérifications locales facultatives et DNS inverse.
+## P08 — Vérifications ARP et DNS inverse (2026-12-27)
+
+**Plateforme** : identique à P07.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : 13,5 Mo (AMD64), 12,8 Mo (ARM64) |
+| Tests `internal/collect` avec simulateur, `-race` | Réussis : 236 adresses par découverte sur un `/24` avec 17 exclusions, budget par seconde, cibles hostiles refusées, panne DNS limitée à 3 questions par période, réponses DNS falsifiées ignorées. Couverture 94 % |
+| `labtool audit` sur 8 enregistrements synthétiques | L'enregistrement correct est accepté, les 7 fautifs sont refusés |
+| `sudo scripts/lab-p07.sh` (scripts réorganisés, AMD64) | Réussi, 13 contrôles sur 13 |
+| `sudo scripts/lab-p08.sh` (AMD64, espaces réseau isolés) | Réussi, 14 contrôles sur 14 : appareils muets découverts, nommés et revérifiés, exclusion et adresse hors périmètre jamais interrogées, panne DNS sans effet sur l'écoute |
+| Émissions relevées pendant ce laboratoire, noyau compris | 236 adresses, 239 requêtes ARP, 21 au plus par seconde pour un plafond de 20, 9 requêtes DNS |
+
+**Décisions**
+
+- ARP plutôt que l'ICMP : reste sur le segment, fonctionne malgré un pare-feu Windows, n'exige que `CAP_NET_RAW`.
+- Le contrôle du périmètre est au seul endroit qui émet. Les adresses des appareils connus viennent du réseau et ne sont donc pas fiables.
+- Serveur DNS explicite et en adresse privée : interroger un résolveur public divulguerait les adresses internes.
+- Aucune dépendance ajoutée : `dnsmessage` fait partie de `golang.org/x/net`.
+
+**Limites**
+
+- IPv6 non vérifié activement.
+- Le plafond ARP peut être dépassé d'une requête sur une seconde glissante, sans compter les résolutions du noyau.
+- Un redémarrage relance une découverte après 30 s.
+- Proxy ARP : les adresses relayées sont attribuées au routeur ou au répéteur.
+
+**Tests manquants** : LAN physique de laboratoire, avis de l'équipe sécurité sur l'effet EDR, ARM64.
+
+**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+
+**Prochaine action** : P09, présence, état de santé et `status`.

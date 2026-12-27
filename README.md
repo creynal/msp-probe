@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P07.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni vérification active, ni synchronisation.
+**État : P08.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni synchronisation.
 
 ## Développement
 
@@ -19,7 +19,9 @@ Le scénario de référence « box seule » est dans `testdata/box-seule` : des 
 La capture réelle se valide dans un réseau virtuel isolé, sans toucher aux interfaces de la machine :
 
 ```sh
-make lab-build && sudo scripts/lab-p07.sh
+make lab-build
+sudo scripts/lab-p07.sh    # écoute passive, 40 s
+sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
 ```
 
 ## Utilisation
@@ -45,6 +47,12 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `inventory.segments` | oui | Réseaux RFC 1918 (`/16` au plus large) ou `fc00::/7` (`/48` au plus large), sans chevauchement |
 | `inventory.exclusions` | non | Adresses ou réseaux inclus dans un segment |
 | `inventory.recent_after` | non | Durée de `1m` à `168h`, par défaut `15m` |
+| `verification.known_every` | non | Durée de `1m` à `24h`. Absente : appareils connus non vérifiés |
+| `verification.discovery_segments` | non | Réseaux IPv4 inclus dans un segment, `/22` au plus large. Absente : aucune découverte |
+| `verification.discovery_every` | non | Durée de `1h` à `168h`, par défaut `24h` |
+| `verification.max_per_second` | non | De 1 à 20 requêtes ARP par seconde, par défaut 5 |
+| `reverse_dns.server` | non | Adresse privée du serveur. Absente : aucune requête DNS |
+| `reverse_dns.every` | non | Durée de `1h` à `168h` avant de redemander un nom, par défaut `24h` |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
 
 Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globales, ne peut pas les déclarer comme segment. `check-config` ne vérifie pas que les interfaces existent sur la machine.
@@ -54,12 +62,24 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 `probe run` reste au premier plan jusqu'à SIGTERM ou SIGINT et écrit son journal sur la sortie d'erreur, sans nom ni adresse d'appareil.
 
 - **Droits** : Linux et `CAP_NET_RAW`, sans être root. Sans ce droit, la commande s'arrête avec le code 1.
-- **Passif** : rien n'est émis. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
+- **Passif par défaut** : rien n'est émis sans section `[verification]` ou `[reverse_dns]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
 - **Interfaces** : seules celles de `inventory.interfaces`, Ethernet ou Wi-Fi. Une interface absente ou coupée est réessayée toutes les 5 s sans gêner les autres.
 - **VLAN** : les trames étiquetées sont ignorées. Un VLAN s'observe par sa propre interface, préparée par l'administrateur.
 - **Écritures** : un appareil nouveau est enregistré en 10 s au plus. Un appareil déjà connu est confirmé toutes les 5 min au plus, ou plus souvent si `recent_after` est inférieur à 15 min. `last_seen` peut donc retarder d'autant. Les dernières observations sont enregistrées à l'arrêt.
 - **Pertes** : comptées et signalées dans le journal, au plus une fois par minute.
 - La machine qui héberge la sonde n'apparaît pas dans l'inventaire.
+
+## Vérifications actives
+
+Facultatives, voir [examples/verifications.toml](examples/verifications.toml). Valider leur impact avec l'équipe sécurité avant de les activer chez un client.
+
+- **ARP seulement** : ni ICMP, ni balayage de ports. ARP ne franchit pas un routeur, et un PC qui bloque le ping y répond.
+- **Appareils connus** (`known_every`) : seuls ceux restés silencieux pendant la moitié de cette durée sont redemandés, et plus du tout après 24 h de silence.
+- **Découverte** (`discovery_segments`) : chaque adresse est demandée une fois par période. Un premier passage a lieu 30 s après chaque démarrage.
+- **Périmètre** : juste avant l'envoi, chaque adresse doit être dans un segment déclaré, hors exclusions et dans le réseau de l'interface. L'interface doit donc avoir une adresse IPv4 dans ce segment.
+- **DNS inverse** : une question à la fois, au seul serveur configuré, pour les adresses observées dans les segments. Le nom obtenu a une confiance faible, car un enregistrement peut être périmé. Une panne DNS est signalée dans le journal, réessayée toutes les 5 min et ne gêne pas l'écoute.
+
+Limites : IPv6 n'est pas vérifié activement. Un routeur ou un répéteur qui répond en ARP pour d'autres machines (proxy ARP) se verra attribuer leurs adresses, surtout pendant une découverte.
 
 ## État local
 

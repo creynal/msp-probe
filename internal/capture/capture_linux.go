@@ -17,33 +17,65 @@ type handle struct {
 	mac  net.HardwareAddr
 }
 
-// Open starts listening on an Ethernet interface that is up.
-func Open(name string) (_ Handle, err error) {
-	// Protocol 0 receives nothing until the filter is in place.
+// open creates a socket that receives nothing yet: its protocol is 0.
+func open(name string) (int, *os.File, *net.Interface, error) {
 	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, 0)
 	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
-		return nil, ErrPermission
+		return 0, nil, nil, ErrPermission
 	}
 	if err != nil {
-		return nil, fmt.Errorf("socket de capture : %w", err)
+		return 0, nil, nil, fmt.Errorf("socket : %w", err)
 	}
-	file := os.NewFile(uintptr(fd), "capture:"+name)
+	file := os.NewFile(uintptr(fd), "packet:"+name)
+	iface, err := net.InterfaceByName(name)
+	switch {
+	case err != nil:
+		err = errors.New("interface introuvable")
+	case iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) != 6:
+		err = errors.New("interface non Ethernet")
+	case iface.Flags&net.FlagUp == 0:
+		err = errors.New("interface inactive")
+	}
+	if err != nil {
+		file.Close()
+		return 0, nil, nil, err
+	}
+	return fd, file, iface, nil
+}
+
+type sender struct {
+	file *os.File
+	mac  net.HardwareAddr
+}
+
+// OpenSender prepares to emit on an Ethernet interface that is up.
+func OpenSender(name string) (Sender, error) {
+	fd, file, iface, err := open(name)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Ifindex: iface.Index}); err != nil {
+		file.Close()
+		return nil, fmt.Errorf("liaison à l'interface : %w", err)
+	}
+	return &sender{file, iface.HardwareAddr}, nil
+}
+
+func (s *sender) Send(frame []byte) error { _, err := s.file.Write(frame); return err }
+func (s *sender) MAC() net.HardwareAddr   { return s.mac }
+func (s *sender) Close() error            { return s.file.Close() }
+
+// Open starts listening on an Ethernet interface that is up.
+func Open(name string) (_ Handle, err error) {
+	fd, file, iface, err := open(name)
+	if err != nil {
+		return nil, err
+	}
 	defer func() {
 		if err != nil {
 			file.Close()
 		}
 	}()
-
-	iface, err := net.InterfaceByName(name)
-	if err != nil {
-		return nil, errors.New("interface introuvable")
-	}
-	if iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) != 6 {
-		return nil, errors.New("interface non Ethernet")
-	}
-	if iface.Flags&net.FlagUp == 0 {
-		return nil, errors.New("interface inactive")
-	}
 
 	program, err := bpf.Assemble(kernelFilter())
 	if err != nil {
