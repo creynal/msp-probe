@@ -1,0 +1,161 @@
+package service
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const local = "mode = \"local\"\n[inventory]\ninterfaces = [\"eth0\"]\nsegments = [\"192.168.1.0/24\"]\n"
+
+type system struct {
+	Installer
+	t        *testing.T
+	created  bool
+	commands []string
+	owners   map[string][2]int
+}
+
+func newSystem(t *testing.T) *system {
+	s := &system{t: t, owners: make(map[string][2]int)}
+	root := t.TempDir()
+	for _, dir := range []string{"etc/systemd/system", "usr/local/bin", "var/lib"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Installer = Installer{Root: root,
+		Run: func(name string, args ...string) error {
+			s.commands = append(s.commands, name+" "+strings.Join(args, " "))
+			s.created = s.created || name == "systemd-sysusers"
+			return nil
+		},
+		Lookup: func(string) (int, int, error) {
+			if !s.created {
+				return 0, 0, errors.New("unknown account")
+			}
+			return 990, 991, nil
+		},
+		Chown: func(path string, uid, gid int) error {
+			// The temporary file takes the name of its target.
+			dir, name := filepath.Split(path)
+			if strings.HasPrefix(name, ".") {
+				name, _, _ = strings.Cut(name[1:], "-")
+			}
+			s.owners[dir+name] = [2]int{uid, gid}
+			return nil
+		},
+		Owner: func(path string, _ fs.FileInfo) (int, int) { o := s.owners[path]; return o[0], o[1] },
+	}
+	return s
+}
+
+func (s *system) source(name, text string) string {
+	s.t.Helper()
+	path := filepath.Join(s.t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+	return path
+}
+
+func (s *system) want(name string, mode fs.FileMode, uid, gid int, content string) {
+	s.t.Helper()
+	info, err := os.Stat(s.path(name))
+	if err != nil {
+		s.t.Error(err)
+		return
+	}
+	if u, g := s.Owner(s.path(name), info); info.Mode().Perm() != mode || u != uid || g != gid {
+		s.t.Errorf("%s: %v %d:%d, want %v %d:%d", name, info.Mode().Perm(), u, g, mode, uid, gid)
+	}
+	if content != "" {
+		if text, _ := os.ReadFile(s.path(name)); string(text) != content {
+			s.t.Errorf("%s = %q", name, text)
+		}
+	}
+}
+
+func TestInstall(t *testing.T) {
+	s := newSystem(t)
+	binary, cfg := s.source("new-probe", "v1"), s.source("site.toml", local)
+	changes, err := s.Install(binary, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"compte probe", ConfigDir, StateDir, ConfigFile, Binary, unitFile}; !slices.Equal(changes, want) {
+		t.Errorf("changes = %q", changes)
+	}
+	s.want(ConfigDir, 0o750, 0, 991, "")
+	s.want(StateDir, 0o700, 990, 991, "")
+	s.want(ConfigFile, 0o640, 0, 991, local)
+	s.want(Binary, 0o755, 0, 0, "v1")
+	s.want(unitFile, 0o644, 0, 0, string(unit))
+	if last := s.commands[len(s.commands)-1]; last != "systemctl enable --quiet probe.service" {
+		t.Errorf("commands = %q", s.commands)
+	}
+
+	// Again, from the installed files: nothing changes.
+	s.commands = nil
+	changes, err = s.Install(s.path(Binary), s.path(ConfigFile))
+	if err != nil || len(changes) != 0 || len(s.commands) != 1 {
+		t.Errorf("second time: %q, %q, %v", changes, s.commands, err)
+	}
+
+	// An upgrade only replaces the binary, and repairs the rights.
+	if err := os.Chmod(s.path(ConfigFile), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = s.Install(s.source("p", "v2"), s.path(ConfigFile))
+	if want := []string{ConfigFile, Binary}; err != nil || !slices.Equal(changes, want) {
+		t.Errorf("upgrade: %q, %v", changes, err)
+	}
+	s.want(Binary, 0o755, 0, 0, "v2")
+	s.want(ConfigFile, 0o640, 0, 991, local)
+	if left, _ := filepath.Glob(s.path("/usr/local/bin/.*")); len(left) != 0 {
+		t.Errorf("left behind: %q", left)
+	}
+}
+
+func TestInstallSecrets(t *testing.T) {
+	s := newSystem(t)
+	cfg := s.source("c", strings.Replace(local, "local", "sync", 1)+
+		"[sync]\nhost = \"ingest.example.test\"\nclient_cert = \"/etc/probe/client.pem\"\nclient_key = \"/etc/probe/client.key\"\nca_file = \"/srv/ca.pem\"\n")
+	if err := os.Mkdir(s.path(ConfigDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"client.pem", "client.key"} {
+		if err := os.WriteFile(s.path(ConfigDir+"/"+name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Install(s.source("p", "v1"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.want(ConfigDir+"/client.key", 0o600, 990, 991, "x")
+	s.want(ConfigDir+"/client.pem", 0o640, 0, 991, "x")
+
+	// A link is not followed.
+	if err := errors.Join(os.Remove(s.path(ConfigDir+"/client.key")), os.Symlink("/etc/shadow", s.path(ConfigDir+"/client.key"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Install(s.source("p", "v1"), cfg); err == nil {
+		t.Error("a link was accepted")
+	}
+}
+
+func TestInstallRefusesBeforeChanging(t *testing.T) {
+	for name, text := range map[string]string{
+		"invalid": "mode = \"local\"\n", "other state": local + "[storage]\nstate_dir = \"/srv/probe\"\n",
+	} {
+		s := newSystem(t)
+		changes, err := s.Install(s.source("p", "v1"), s.source("c", text))
+		if _, statErr := os.Stat(s.path(ConfigDir)); err == nil || len(changes)+len(s.commands) != 0 || statErr == nil {
+			t.Errorf("%s: %q, %q, %v", name, changes, s.commands, err)
+		}
+	}
+}

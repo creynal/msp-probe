@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P14.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a pas encore de service systemd. La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P15.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -27,6 +27,7 @@ sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
 sudo scripts/lab-p09.sh    # santé et interruptions de l'écoute, 4 min
 sudo scripts/lab-p11.sh    # mesures ICMP, DNS, HTTPS et chute d'un VPN, 2 à 4 min
 scripts/lab-p14.sh         # transport privé, sans sudo, dans un vrai tailnet de test
+scripts/lab-p15.sh         # installation et mise à niveau, sans sudo, dans une VM jetable (après make build-linux)
 ```
 
 ## Utilisation
@@ -37,6 +38,8 @@ probe check-config --config examples/box-seule.toml
 probe run --config /etc/probe/config.toml                # chemin par défaut
 probe status --config /etc/probe/config.toml             # --json pour le RMM
 probe inventory --json --config /etc/probe/config.toml   # chemin par défaut
+probe diagnostics                                        # droits, compteurs, limites de visibilité
+probe install --config site.toml                         # service systemd, en root
 probe help
 ```
 
@@ -212,7 +215,7 @@ Un PC Windows reste donc `unknown` avec l'OS Windows : la même annonce vient au
 | Code | Signification |
 |---|---|
 | 0 | Succès |
-| 1 | Échec d'exécution, par exemple une sortie impossible à écrire |
+| 1 | Échec d'exécution ou d'installation, par exemple une sortie impossible à écrire |
 | 2 | Erreur d'usage : commande, option ou argument inconnu, ou commande absente |
 | 3 | Configuration illisible ou invalide |
-| 4 | `status` a réussi et signale un problème |
+| 4 | `status` ou `diagnostics` a réussi et signale un problème |

@@ -1,0 +1,104 @@
+#!/bin/bash
+# Installation systemd, redémarrage de l'OS, mise à niveau et retour arrière,
+# dans une VM Debian jetable.
+#
+#   make build-linux && scripts/lab-p15.sh [amd64|arm64]
+#
+# Sans sudo, et sans rien installer ni modifier sur cette machine. La VM n'a
+# accès ni au LAN ni à Internet. Prérequis : qemu-system, qemu-img, ssh, et
+# pour ARM64 le micrologiciel qemu-efi-aarch64. QEMU_ROOT peut désigner un
+# répertoire où ces paquets ont été extraits. Avec /dev/kvm accessible, 5 min
+# environ ; sinon tout est émulé, 15 à 40 min.
+#
+# L'image Debian est téléchargée une fois dans LAB_CACHE et vérifiée.
+set -euo pipefail
+
+arch=${1:-amd64} old=b80d5fc # dernière version sans file d'envoi : base plus ancienne
+root=$(cd "$(dirname "$0")/.." && pwd)
+cache=${LAB_CACHE:-$HOME/.cache/probe-lab}
+case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+for a in amd64 arm64; do [[ -x $root/dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a manquant : lancer « make build-linux »." >&2; exit 2; }; done
+
+prefix=${QEMU_ROOT:-}
+[[ -z $prefix ]] || export LD_LIBRARY_PATH=$prefix/usr/lib/$(uname -m)-linux-gnu PATH=$prefix/usr/bin:$PATH QEMU_MODULE_DIR=$prefix/usr/lib/$(uname -m)-linux-gnu/qemu
+command -v "qemu-system-$cpu" qemu-img ssh scp ssh-keygen >/dev/null || { echo "qemu-system-$cpu, qemu-img ou ssh manquant." >&2; exit 2; }
+
+image=debian-13-genericcloud-$arch.qcow2 url=https://cloud.debian.org/images/cloud/trixie/latest
+mkdir -p "$cache"
+if [[ ! -f $cache/$image ]]; then
+	echo "Téléchargement de $image"
+	curl -fsSL --proto '=https' -o "$cache/$image.part" "$url/$image"
+	(cd "$cache" && curl -fsSL --proto '=https' "$url/SHA512SUMS" | sed -n "s/  $image\$/  $image.part/p" | sha512sum -c --quiet --strict -)
+	mv "$cache/$image.part" "$cache/$image"
+fi
+
+work=$(mktemp -d /tmp/probe-lab.XXXXXX) vm=
+trap '[[ -z $vm ]] || kill "$vm" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "$work"' EXIT
+trap 'exit 130' INT TERM HUP
+
+# Fichiers copiés dans la VM.
+mkdir "$work/lab" "$work/old" "$work/seed"
+cp "$root/dist/probe-linux-$arch" "$work/lab/probe"
+cp "$root/dist/probe-linux-$other" "$work/lab/probe-foreign"
+cp "$root/deploy/probe-rmm.sh" "$root/test/vm/guest.sh" "$work/lab/"
+git -C "$root" archive "$old" | tar -x -C "$work/old"
+(cd "$work/old" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-X main.version=ancienne" -o "$work/lab/probe-old" ./cmd/probe)
+cat >"$work/lab/config.toml" <<TOML
+mode = "local"
+[inventory]
+interfaces = ["eth0"]
+segments = ["10.0.2.0/24"]
+TOML
+
+# La clé SSH ne sert qu'à cette VM.
+ssh-keygen -q -t ed25519 -N '' -f "$work/key"
+printf 'instance-id: probe-lab\nlocal-hostname: probe-lab\n' >"$work/seed/meta-data"
+cat >"$work/seed/user-data" <<YAML
+#cloud-config
+disable_root: false
+users:
+  - name: root
+    ssh_authorized_keys: ["$(cat "$work/key.pub")"]
+package_update: false
+write_files:
+  - {path: /etc/probe-lab-vm, content: "jetable"}
+YAML
+qemu-img create -q -f qcow2 -F qcow2 -b "$cache/$image" "$work/disk.qcow2" 8G
+
+port=$((20000 + RANDOM % 20000))
+args=(-m 1024 -smp 2 -display none -serial "file:$work/console" -monitor none
+	-drive "file=$work/disk.qcow2,if=virtio,cache=unsafe"
+	-drive "driver=vvfat,dir=$work/seed,label=cidata,read-only=on,if=virtio"
+	-netdev "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n0,romfile=
+	-device virtio-rng-pci)
+accel=émulation
+if [[ $cpu == "$(uname -m)" && -r /dev/kvm && -w /dev/kvm ]]; then args+=(-accel kvm -cpu host); accel=kvm; else args+=(-accel tcg,thread=multi -cpu max); fi
+if [[ $arch == arm64 ]]; then args+=(-M virt -bios "$prefix/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"); else args+=(-M q35); fi
+[[ -z $prefix ]] || args+=(-L "$prefix/usr/share/qemu" -L "$prefix/usr/share/seabios")
+echo "Démarrage de la VM $arch ($accel)"
+"qemu-system-$cpu" "${args[@]}" &
+vm=$!
+
+options=(-q -i "$work/key" -o UserKnownHostsFile="$work/known" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=20 -F none)
+guest() { ssh "${options[@]}" -p "$port" root@127.0.0.1 "$@"; }
+wait_guest() { # wait_guest <commande qui doit réussir>
+	local end=$((SECONDS + 900))
+	until guest "$1" 2>/dev/null; do
+		kill -0 "$vm" 2>/dev/null || { echo "la VM s'est arrêtée" >&2; tail -5 "$work/console" >&2; exit 1; }
+		((SECONDS < end)) || { echo "la VM ne répond pas" >&2; tail -20 "$work/console" >&2; exit 1; }
+		sleep 5
+	done
+}
+wait_guest 'cloud-init status --wait >/dev/null; test -e /etc/probe-lab-vm'
+scp "${options[@]}" -P "$port" -r "$work/lab" root@127.0.0.1:/root/lab
+# Le nom de l'interface dépend de l'image.
+guest 'command -v ip ss ping nsenter setpriv >/dev/null && dev=$(ip -o route get 10.0.2.2 | sed "s/.* dev \([^ ]*\).*/\1/") && sed -i "s/eth0/$dev/" /root/lab/config.toml && grep interfaces /root/lab/config.toml'
+
+status=0
+guest 'bash /root/lab/guest.sh first' || status=1
+boot=$(guest 'cat /proc/sys/kernel/random/boot_id')
+guest 'systemctl reboot' || true
+wait_guest "test \$(cat /proc/sys/kernel/random/boot_id) != $boot && systemctl is-system-running --wait >/dev/null; test \$(cat /proc/sys/kernel/random/boot_id) != $boot"
+guest 'bash /root/lab/guest.sh second' || status=1
+[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $accel)." || echo "Des contrôles ont échoué." >&2
+exit $status

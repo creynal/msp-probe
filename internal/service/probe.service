@@ -1,0 +1,53 @@
+# Installé par « probe install », qui remplace ce fichier à chaque mise à
+# niveau. Adapter par « systemctl edit probe.service » plutôt qu'ici.
+[Unit]
+Description=Sonde d'inventaire et de qualité réseau
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=probe
+Group=probe
+ExecStart=/usr/local/bin/probe run --config /etc/probe/config.toml
+Restart=always
+RestartSec=10s
+# Erreur d'usage ou de configuration : une nouvelle tentative n'y changerait rien.
+RestartPreventExitStatus=2 3
+TimeoutStopSec=30s
+StateDirectory=probe
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=256M
+
+# Seul droit accordé : lire et émettre des trames.
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+
+# Seul /var/lib/probe est accessible en écriture.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RemoveIPC=yes
+
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

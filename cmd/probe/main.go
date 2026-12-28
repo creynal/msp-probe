@@ -29,6 +29,7 @@ import (
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/outbox"
+	"github.com/creynal/msp-probe/internal/service"
 	"github.com/creynal/msp-probe/internal/store"
 	"github.com/creynal/msp-probe/internal/syncer"
 	"github.com/creynal/msp-probe/internal/tailnet"
@@ -59,9 +60,11 @@ Usage : probe <commande> [options]
 Commandes :
   version       Afficher la version, la révision, l'OS et l'architecture
   check-config  Valider un fichier de configuration
+  install       Installer le service systemd (root)
   run           Observer le réseau au premier plan jusqu'à SIGTERM
   status        Afficher la santé et la couverture
   inventory     Afficher l'inventaire local
+  diagnostics   Afficher les droits, les compteurs et les limites
   help          Afficher cette aide
 `
 
@@ -73,6 +76,13 @@ Affiche la version, la révision, l'OS et l'architecture, sans accès réseau.
 const checkConfigUsage = `Usage : probe check-config --config <fichier>
 
 Valide strictement la configuration, sans accès réseau ni modification.
+`
+
+const installUsage = `Usage : probe install --config <fichier>
+
+Prépare le compte, les répertoires, la configuration et l'unité systemd, et
+copie ce programme dans ` + service.Binary + `. Sans effet si tout est
+déjà en place. Ne démarre et ne redémarre pas le service. Exige root.
 `
 
 const runUsage = `Usage : probe run [--config <fichier>]
@@ -109,6 +119,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runVersion(rest, stdout, stderr)
 	case command == "check-config":
 		return runCheckConfig(rest, stdout, stderr)
+	case command == "install":
+		return runInstall(rest, stdout, stderr)
+	case command == "diagnostics":
+		return runDiagnostics(rest, stdout, stderr)
 	case command == "run":
 		return runService(rest, stdout, stderr)
 	case command == "status":
@@ -146,6 +160,47 @@ func runCheckConfig(args []string, stdout, stderr io.Writer) int {
 		return configError(stderr, *path, err)
 	}
 	return output(stdout, stderr, fmt.Sprintf("Configuration valide : %s\n", *path))
+}
+
+func runInstall(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("install", flag.ContinueOnError)
+	path := flags.String("config", "", "")
+	if code, done := parseFlags(flags, args, installUsage, stdout, stderr); done {
+		return code
+	}
+	if *path == "" {
+		return usageError(stderr, "install : --config <fichier> est obligatoire")
+	}
+	if _, err := config.Load(*path); err != nil {
+		return configError(stderr, *path, err)
+	}
+	fail := func(err error) int {
+		fmt.Fprintf(stderr, "probe : installation impossible : %v\n", err)
+		return exitFailure
+	}
+	installer, err := service.System()
+	if err != nil {
+		return fail(err)
+	}
+	binary, err := os.Executable()
+	if err != nil {
+		return fail(err)
+	}
+	changes, err := installer.Install(binary, *path)
+	text := ""
+	for _, c := range changes {
+		text += "Mis en place : " + c + "\n"
+	}
+	if err != nil {
+		output(stdout, stderr, text)
+		return fail(err)
+	}
+	if text == "" {
+		text = "Déjà installé, aucun changement.\n"
+	} else {
+		text += "Pour appliquer : systemctl restart " + service.UnitName + "\n"
+	}
+	return output(stdout, stderr, text)
 }
 
 func runService(args []string, stdout, stderr io.Writer) int {

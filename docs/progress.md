@@ -19,7 +19,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P12 | validée |
 | P13 | validée |
 | P14 | validée |
-| P15 à P23 | à faire |
+| P15 | validée |
+| P16 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -524,3 +525,39 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P15, installation systemd, diagnostics et RMM. Une VM Linux jetable est nécessaire.
+
+## P15 — Installation systemd, diagnostics et RMM (2026-12-28)
+
+**Plateforme** : développement identique à P09. Validation dans une VM Debian 13 jetable (systemd 257, noyau 6.12), sans accès au LAN ni à Internet, processeur émulé par QEMU 8.2.2.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make fmt-check mod-check vet`, `make -j2 test test-race` | Réussis |
+| `make -j2 build-linux` | Réussi |
+| `scripts/lab-p15.sh amd64` | Tous les contrôles réussis |
+| Installation | Double installation sans effet ni perturbation du service. Refusée sans root |
+| Isolation du service | Compte `probe`, seule capacité `CAP_NET_RAW`, `NoNewPrivileges` et seccomp actifs, aucun port TCP en écoute, tsnet compris. `systemd-analyze security` : 1,9 |
+| Redémarrages | Après `SIGKILL` et après redémarrage de l'OS : service relancé, même UUID, arrêt propre |
+| Mise à niveau depuis P11 (schéma plus ancien) | UUID et appareils conservés. Mauvaise somme et mauvaise architecture refusées sans arrêt du service. Version défectueuse : retour automatique |
+| Retour arrière vers P11 | Base illisible par l'ancienne version, sauvegarde restaurée, même UUID |
+| Mode `sync` sans réseau privé | Service en marche, défaut signalé, secrets absents du journal et des diagnostics |
+| Mémoire en mode `sync`, sans réseau privé (AMD64) | 36 Mo |
+
+**Décisions**
+
+- `probe install` met en place compte, fichiers et unité, mais ne démarre pas le service : le RMM choisit le moment.
+- Mise à niveau et retour arrière dans `deploy/probe-rmm.sh`, hors du binaire. Deux sauvegardes conservées.
+- Un état dégradé n'annule pas une mise à niveau. Seule l'absence de signe de vie le fait.
+- Procédure dans `docs/exploitation.md`.
+
+**Tests manquants**
+
+- Ubuntu, Raspberry Pi OS et systemd plus ancien : seule Debian 13 a été essayée.
+- `scripts/lab-p15.sh arm64` : essai émulé lancé, résultat pas encore obtenu. Machine ARM64 réelle et processeur non émulé : à faire.
+- Contrôle renforcé du système de fichiers en lecture seule, ajouté après l'essai AMD64 : à rejouer.
+- Conservation de l'identité Tailscale pendant une mise à niveau : le répertoire est sauvegardé, mais l'essai n'a utilisé aucun nœud enrôlé.
+- Archive RMM, sommes publiées et signature : P23.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P16, rétention, saturation et reprise.
