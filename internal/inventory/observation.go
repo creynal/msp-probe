@@ -53,6 +53,7 @@ const (
 	AttrModel     = "model"
 	AttrOS        = "os"
 	AttrOSVersion = "os_version"
+	AttrSerial    = "serial_number"
 
 	// Raw evidence kept for the classification rules.
 	AttrDHCPVendorClass = "dhcp_vendor_class"
@@ -67,11 +68,16 @@ const (
 	// AttrManagementIP is declared by the device. It does not prove that it
 	// is used on the segment.
 	AttrManagementIP = "management_address"
+	// What a managed device says of itself through SNMP.
+	AttrSNMPDescription = "snmp_description"
+	AttrSNMPObject      = "snmp_object_id" // names the product, by manufacturer
+	AttrSNMPServices    = "snmp_services"  // bit field of the layers
 )
 
 var knownAttributes = map[string]bool{
 	AttrName: true, AttrType: true, AttrRole: true, AttrVendor: true,
-	AttrModel: true, AttrOS: true, AttrOSVersion: true,
+	AttrModel: true, AttrOS: true, AttrOSVersion: true, AttrSerial: true,
+	AttrSNMPDescription: true, AttrSNMPObject: true, AttrSNMPServices: true,
 	AttrDHCPVendorClass: true, AttrDHCPParameters: true, AttrDHCPLease: true,
 	AttrNetBIOSServer: true, AttrLLDPCapabilities: true, AttrLLDPDescription: true, AttrManagementIP: true,
 }

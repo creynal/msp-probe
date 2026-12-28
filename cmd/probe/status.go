@@ -47,6 +47,7 @@ type status struct {
 	Collectors []health.Collector `json:"collectors"`
 	Coverage   []coverage         `json:"coverage"`
 	Links      []linkStatus       `json:"links"`
+	SNMP       []sampleStatus     `json:"snmp"`
 
 	Devices         map[inventory.State]int `json:"devices"`
 	NewLastDay      int                     `json:"new_devices_24h"`
@@ -67,6 +68,11 @@ type coverage struct {
 type linkStatus struct {
 	Name string          `json:"name"`
 	Last *measure.Record `json:"last_window"` // absent before the first one
+}
+
+type sampleStatus struct {
+	Name string          `json:"name"`
+	Last *measure.Sample `json:"last_sample"` // absent before the first one
 }
 
 type syncStatus struct {
@@ -114,7 +120,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 		return nil, err
 	}
 	defer reader.Close()
-	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Links: []linkStatus{}, Devices: map[inventory.State]int{
+	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Links: []linkStatus{}, SNMP: []sampleStatus{}, Devices: map[inventory.State]int{
 		inventory.StateRecent: 0, inventory.StateStale: 0, inventory.StateExternal: 0, inventory.StateUndetermined: 0,
 	}}
 	err = reader.View(ctx, func(tx *sql.Tx) error {
@@ -145,6 +151,17 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 				status.Last = &r
 			}
 			s.Links = append(s.Links, status)
+		}
+		samples, err := measure.LatestSamples(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, t := range cfg.SNMP {
+			status := sampleStatus{Name: t.Name}
+			if v, ok := samples[t.Name]; ok && v.Address == t.Address.String() {
+				status.Last = &v
+			}
+			s.SNMP = append(s.SNMP, status)
 		}
 		if s.Sync.Queue, err = outbox.Count(ctx, tx); err != nil {
 			return err
@@ -223,6 +240,9 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	add(health.Discovery, len(cfg.Verification.DiscoverySegments) > 0)
 	add(health.ReverseDNS, cfg.ReverseDNS.Server.IsValid())
 	add(health.Directory, cfg.Directory.Enabled())
+	for _, t := range cfg.SNMP {
+		add(health.SNMPPrefix+t.Name, true)
+	}
 	for _, l := range cfg.Links {
 		add(health.LinkPrefix+l.Name, true)
 	}
@@ -250,7 +270,7 @@ func (s *status) judgeStorage() {
 }
 
 var lossLabels = map[string]string{
-	health.LossLinkWindow: "mesures de liens perdues", health.LossHealth: "états de santé non transmis",
+	health.LossLinkWindow: "mesures de liens perdues", health.LossSample: "relevés SNMP perdus", health.LossHealth: "états de santé non transmis",
 	health.LossDeviceState: "états d'appareils remplacés par un inventaire complet", health.LossLocalMeasure: "mesures locales effacées avant sept jours",
 	health.LossObservation: "observations refusées ou réduites", health.LossPrecision: "mesures regroupées par heure",
 }
@@ -324,6 +344,9 @@ func label(collector string) string {
 	if name, ok := strings.CutPrefix(collector, health.LinkPrefix); ok {
 		return "mesure " + name
 	}
+	if name, ok := strings.CutPrefix(collector, health.SNMPPrefix); ok {
+		return "SNMP " + name
+	}
 	return map[string]string{
 		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
 		health.Directory: "annuaire AD", health.Sync: "transmission",
@@ -356,6 +379,29 @@ func (s *status) text() string {
 	line("Couverture :")
 	for _, c := range s.Coverage {
 		line("  %s : %s (%d récents)", c.Segment, coverageLabels[c.State], c.Recent)
+	}
+	if len(s.SNMP) > 0 {
+		line("Équipements SNMP :")
+	}
+	for _, t := range s.SNMP {
+		switch v := t.Last; {
+		case v == nil:
+			line("  %s : pas encore de résultat", t.Name)
+		case !v.Answered:
+			line("  %s : aucune lecture possible (%s), il y a %s", t.Name, v.Cause, age(s.GeneratedAt, v.At))
+		default:
+			up, faulty := 0, 0
+			for _, p := range v.Interfaces {
+				if p.Status == "up" {
+					up++
+				}
+				if p.InErrors != nil && *p.InErrors > 0 || p.OutErrors != nil && *p.OutErrors > 0 {
+					faulty++
+				}
+			}
+			line("  %s : %d interfaces actives, %d avec erreurs, en marche depuis %s, il y a %s", t.Name, up, faulty,
+				age(v.At, v.At.Add(-time.Duration(v.Uptime)*time.Second)), age(s.GeneratedAt, v.At))
+		}
 	}
 	if len(s.Links) > 0 {
 		line("Liens, dernière période mesurée :")

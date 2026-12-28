@@ -20,7 +20,7 @@ import (
 func TestSaveFeedsTheQueue(t *testing.T) {
 	now := time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
 	setClock(t, now)
-	for mode, want := range map[string]outbox.Counts{config.ModeLocal: {}, config.ModeSync: {Pending: 4}} { // novelty, link, health, snapshot
+	for mode, want := range map[string]outbox.Counts{config.ModeLocal: {}, config.ModeSync: {Pending: 5}} { // novelty, link, reading, health, snapshot
 		cfg := config.Config{Mode: mode, Storage: config.Storage{StateDir: filepath.Join(t.TempDir(), "state"), MaxMegabytes: 500},
 			Inventory: config.Inventory{Interfaces: []string{"eth0"}, RecentAfter: config.Duration{Duration: 15 * time.Minute}}}
 		s, err := store.Open(t.Context(), cfg.Storage.StateDir, clock)
@@ -32,6 +32,7 @@ func TestSaveFeedsTheQueue(t *testing.T) {
 			return save(t.Context(), tx, cfg, collect.Batch{
 				Observations: []inventory.Observation{arpFrom(now, "00:11:22:00:00:0a", "192.168.1.10")},
 				Links:        []measure.Record{{Link: "box"}},
+				Samples:      []measure.Sample{{Target: "sw", At: now}},
 				Health:       health.Snapshot{Service: health.Service{StartedAt: now, Heartbeat: now}},
 			}, health.Storage{})
 		}); err != nil {

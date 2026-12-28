@@ -98,11 +98,14 @@ func TestExpired(t *testing.T) {
 			{Link: "old", Aggregate: measure.Aggregate{Start: start, End: start.Add(measure.Window)}},
 			{Link: "new", Aggregate: measure.Aggregate{Start: start.Add(3 * day), End: start.Add(3*day + measure.Window)}}})
 	})
+	f.update(func(tx *sql.Tx) error {
+		return measure.SaveSamples(t.Context(), tx, []measure.Sample{{Target: "sw", At: start}, {Target: "sw", At: start.Add(3 * day)}})
+	})
 	f.exec("INSERT INTO outbox (uuid, type, at, data, rejected) VALUES ('a', 'health', ?1, '{}', 'invalid'), ('b', 'health', ?1, '{}', NULL)", start.UnixMilli())
 
 	f.now = start.Add(6 * day)
 	f.purge()
-	if n := f.count("observations"); n != 3 || f.count("link_metrics") != 2 || f.count("outbox") != 2 {
+	if n := f.count("observations"); n != 3 || f.count("link_metrics") != 2 || f.count("snmp_metrics") != 2 || f.count("outbox") != 2 {
 		t.Errorf("erased before seven days: %d observations", n)
 	}
 	f.now = start.Add(9 * day)
@@ -113,6 +116,7 @@ func TestExpired(t *testing.T) {
 		"device_identifiers WHERE kind = 'ip'":            2,
 		"device_identifiers WHERE value = '192.168.1.10'": 0,
 		"link_metrics":                                    1,
+		"snmp_metrics":                                    1,
 		"outbox":                                          1, // never an event still waiting
 		"losses":                                          0,
 	} {

@@ -157,14 +157,20 @@ func (d *diagnostics) files(cfg config.Config) {
 			d.DatabaseBytes += info.Size()
 		}
 	}
-	for _, f := range []struct {
+	type file struct {
 		role, path string
 		secret     bool
-	}{
+	}
+	files := []file{
 		{"certificat de la sonde", cfg.Sync.ClientCert, false}, {"clé de la sonde", cfg.Sync.ClientKey, true},
 		{"jeton de la sonde", cfg.Sync.TokenFile, true}, {"autorité de l'API", cfg.Sync.CAFile, false},
 		{"mot de passe de l'annuaire", cfg.Directory.PasswordFile, true}, {"autorité de l'annuaire", cfg.Directory.CAFile, false},
-	} {
+	}
+	for _, s := range cfg.SNMP {
+		files = append(files, file{"authentification SNMP " + s.Name, s.AuthFile, true}, file{"chiffrement SNMP " + s.Name, s.PrivFile, true},
+			file{"communauté SNMP " + s.Name, s.CommunityFile, true})
+	}
+	for _, f := range files {
 		if f.path == "" {
 			continue
 		}
@@ -225,6 +231,11 @@ func limits(cfg config.Config) []string {
 	}
 	if cfg.Directory.Enabled() {
 		list = append(list, "L'annuaire AD ne prouve aucune présence. Un ordinateur n'est relié à un appareil vu que si son nom annoncé et le DNS du domaine concordent.")
+	}
+	for _, s := range cfg.SNMP {
+		if s.Version == config.SNMPVersion2c {
+			list = append(list, "SNMPv2c ("+s.Name+") : la communauté circule en clair sur le réseau.")
+		}
 	}
 	return list
 }

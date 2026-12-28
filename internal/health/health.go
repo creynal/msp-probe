@@ -31,7 +31,8 @@ const (
 	Discovery     = "discovery"
 	ReverseDNS    = "reverse_dns"
 	Directory     = "directory"
-	Sync          = "sync"  // transmission to the API
+	Sync          = "sync" // transmission to the API
+	SNMPPrefix    = "snmp:"
 	LinkPrefix    = "link:" // healthy when probes leave, whatever the target answers
 )
 

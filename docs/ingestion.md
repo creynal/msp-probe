@@ -37,6 +37,7 @@ Un récepteur de référence et un faux serveur HTTPS, utilisés par les tests, 
 | `device_new` | Première présence d'un appareil sur le LAN | Une fois par appareil |
 | `device_merged` | `device` et `into` étaient le même appareil | À la fusion |
 | `link_window` | Mesures d'un lien sur une période, voir [mesures.md](mesures.md) | Toutes les 5 min par lien |
+| `snmp_sample` | Lecture d'un équipement SNMP configuré, voir [mesures.md](mesures.md#relevés-snmp) | Toutes les 5 min par équipement, par défaut |
 | `health` | État de la sonde et de ses collecteurs | Toutes les 5 min et à l'arrêt |
 | `snapshot_page` | Page de l'inventaire complet | Une fois par jour |
 
@@ -128,8 +129,39 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
       }
     },
     {
-      "id": "55555555-5555-4555-8555-555555555555",
+      "id": "77777777-7777-4777-8777-777777777777",
       "seq": 45,
+      "type": "snmp_sample",
+      "at": "2026-01-02T08:05:02Z",
+      "data": {
+        "target": "switch-etage-1",
+        "address": "192.168.1.2",
+        "mac": "00:11:22:00:00:0c",
+        "at": "2026-01-02T08:04:58Z",
+        "answered": true,
+        "uptime_s": 864000,
+        "restarted": false,
+        "elapsed_ms": 300020,
+        "interfaces": [
+          {
+            "index": 1,
+            "name": "Gi0/1",
+            "status": "up",
+            "speed_bps": 1000000000,
+            "in_octets": 48213377,
+            "out_octets": 9120045,
+            "in_errors": 0,
+            "out_errors": 0,
+            "in_discards": 0,
+            "out_discards": 12
+          }
+        ],
+        "truncated": false
+      }
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "seq": 46,
       "type": "health",
       "at": "2026-01-02T08:05:02Z",
       "data": {
@@ -164,7 +196,14 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 
 - Un `link_window` qui porte `merged` regroupe ce nombre de périodes successives, faute de place sur la sonde. Compteurs, minimum et maximum sont exacts. `median_ns` est la médiane des médianes, `p95_ns` le plus élevé des p95, et `variation_ns` est absent.
 - **Il remplace les périodes du même lien, du même chemin, du même protocole et de la même cible comprises entre `start` et `end`** : certaines ont pu être reçues sans que l'acquittement parvienne à la sonde.
-- `storage.losses` compte ce que la sonde a sacrifié depuis son installation : `link_window`, `health`, `device_state` (suivi d'un inventaire complet), `local_measure`, `observation`, `precision`. `level` vaut `normal`, `high` ou `critical`.
+- `storage.losses` compte ce que la sonde a sacrifié depuis son installation : `link_window`, `snmp_sample`, `health`, `device_state` (suivi d'un inventaire complet), `local_measure`, `observation`, `precision`. `level` vaut `normal`, `high` ou `critical`.
+
+### Relevé SNMP
+
+- `snmp_sample` : une lecture d'un équipement configuré. Champs et causes : voir [mesures.md](mesures.md#relevés-snmp). `mac` permet de retrouver l'appareil dans l'inventaire ; elle est absente tant que rien de sûr ne l'identifie.
+- Les compteurs sont des **différences** sur `elapsed_ms`, pas des valeurs cumulées. Un compteur absent est inconnu, jamais nul.
+- Une interface absente de la liste ne fonctionnait pas au moment du relevé, sauf si `truncated` vaut `true`.
+- 256 interfaces au plus par relevé.
 
 ### État d'un appareil
 
@@ -187,7 +226,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
   "events": [
     {
       "id": "66666666-6666-4666-8666-666666666666",
-      "seq": 46,
+      "seq": 47,
       "type": "snapshot_page",
       "at": "2026-01-02T08:10:01Z",
       "data": {

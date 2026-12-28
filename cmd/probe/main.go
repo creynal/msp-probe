@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -32,6 +33,7 @@ import (
 	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/retention"
 	"github.com/creynal/msp-probe/internal/service"
+	"github.com/creynal/msp-probe/internal/snmp"
 	"github.com/creynal/msp-probe/internal/store"
 	"github.com/creynal/msp-probe/internal/syncer"
 	"github.com/creynal/msp-probe/internal/tailnet"
@@ -90,7 +92,7 @@ déjà en place. Ne démarre et ne redémarre pas le service. Exige root.
 const runUsage = `Usage : probe run [--config <fichier>]
 
 Observe les interfaces configurées jusqu'à SIGTERM ou SIGINT. N'émet rien
-sans section [verification], [reverse_dns], [directory] ou [[links]].
+sans section [verification], [reverse_dns], [directory], [[snmp]] ou [[links]].
 Exige Linux et le droit CAP_NET_RAW, sans être root.
 Configuration par défaut : ` + defaultConfigPath + `
 `
@@ -280,6 +282,15 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		}
 		listener.Tasks = append(listener.Tasks, collector.Run)
 	}
+	if len(cfg.SNMP) > 0 {
+		collector := snmp.Collector{
+			Targets: targets(cfg), Known: known, RecentAfter: cfg.Inventory.RecentAfter.Duration, Now: clock, Log: log,
+			Local: func(t snmp.Target) bool {
+				return slices.ContainsFunc(cfg.Inventory.Segments, func(p config.Prefix) bool { return p.Contains(t.Address.Addr()) })
+			},
+		}
+		listener.Tasks = append(listener.Tasks, collector.Run)
+	}
 	if len(cfg.Links) > 0 {
 		prober := measure.Prober{Allow: func(l measure.Link, ip netip.Addr) bool { return cfg.CheckDestination(l.Path, ip) == nil }}
 		runner := measure.Runner{Links: links(cfg), Probe: prober.Probe, Now: clock, Log: log}
@@ -308,7 +319,10 @@ func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batc
 		if err := health.AddLoss(ctx, tx, health.LossLinkWindow, int64(len(batch.Links)), at); err != nil {
 			return err
 		}
-		batch.Links = nil
+		if err := health.AddLoss(ctx, tx, health.LossSample, int64(len(batch.Samples)), at); err != nil {
+			return err
+		}
+		batch.Links, batch.Samples = nil, nil
 		var err error
 		if batch.Observations, err = presences(ctx, tx, batch.Observations, at); err != nil {
 			return err
@@ -325,13 +339,16 @@ func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batc
 	if err := measure.Save(ctx, tx, batch.Links); err != nil {
 		return err
 	}
+	if err := measure.SaveSamples(ctx, tx, batch.Samples); err != nil {
+		return err
+	}
 	if err := health.Record(ctx, tx, batch.Health); err != nil {
 		return err
 	}
 	if cfg.Mode == config.ModeLocal {
 		return nil
 	}
-	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Health: batch.Health, Storage: storage,
+	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Samples: batch.Samples, Health: batch.Health, Storage: storage,
 		RecentAfter: cfg.Inventory.RecentAfter.Duration, Reduced: reduced})
 }
 
@@ -353,6 +370,17 @@ func presences(ctx context.Context, tx *sql.Tx, list []inventory.Observation, at
 		}
 	}
 	return kept, health.AddLoss(ctx, tx, health.LossObservation, lost, at)
+}
+
+func targets(cfg config.Config) []snmp.Target {
+	var out []snmp.Target
+	for _, s := range cfg.SNMP {
+		out = append(out, snmp.Target{
+			Name: s.Name, Address: netip.AddrPortFrom(s.Address.Addr, 161), Version: s.Version, User: s.User, AuthProtocol: s.AuthProtocol,
+			AuthFile: s.AuthFile, PrivProtocol: s.PrivProtocol, PrivFile: s.PrivFile, CommunityFile: s.CommunityFile, Every: s.Every.Duration,
+		})
+	}
+	return out
 }
 
 func links(cfg config.Config) []measure.Link {

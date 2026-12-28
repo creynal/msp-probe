@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/go-asn1-ber/asn1-ber v1.5.8
 	github.com/go-ldap/ldap/v3 v3.4.15
+	github.com/gosnmp/gosnmp v1.47.0
 	github.com/pelletier/go-toml/v2 v2.4.3
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0

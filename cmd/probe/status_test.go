@@ -27,6 +27,9 @@ func TestStatusLinks(t *testing.T) {
 	for i, name := range []string{"box", "filtered", "vpn", "renamed", "young"} {
 		document += fmt.Sprintf("[[links]]\nname = %q\npath = \"lan\"\nprotocol = \"icmp\"\ntarget = \"192.168.1.%d\"\n", name, i+1)
 	}
+	for i, name := range []string{"sw", "off", "moved", "new"} {
+		document += fmt.Sprintf("[[snmp]]\nname = %q\naddress = \"192.168.1.%d\"\nversion = \"2c\"\ncommunity_file = \"/c\"\n", name, i+20)
+	}
 	if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +53,15 @@ func TestStatusLinks(t *testing.T) {
 		t.Helper()
 		if err := s.Update(t.Context(), func(tx *sql.Tx) error {
 			if err := measure.Save(t.Context(), tx, records); err != nil {
+				return err
+			}
+			errors := uint64(3)
+			if err := measure.SaveSamples(t.Context(), tx, []measure.Sample{
+				{Target: "sw", Address: "192.168.1.20", At: now.Add(-time.Minute), Answered: true, Uptime: 7200, Interfaces: []measure.Port{
+					{Index: 1, Status: "up", InErrors: &errors}, {Index: 2, Status: "up"}, {Index: 3, Status: "down"}}},
+				{Target: "off", Address: "192.168.1.21", At: now, Cause: "timeout"},
+				{Target: "moved", Address: "192.168.1.99", At: now, Answered: true},
+			}); err != nil {
 				return err
 			}
 			return health.Record(t.Context(), tx, health.Snapshot{Service: health.Service{StartedAt: now, Heartbeat: now}, Collectors: collectors})
@@ -77,7 +89,9 @@ func TestStatusLinks(t *testing.T) {
 	// A silent target is a result, not a failure of the probe.
 	show(exitOK, "box (lan, icmp) : réponses partielles, 9 réponses sur 10, médiane 1.5 ms, timeout × 1, il y a 1 min",
 		"filtered (lan, icmp) : aucune réponse, 0 réponses sur 10", "vpn (lan, icmp) : bon",
-		"renamed : pas encore de résultat", "young : pas encore de résultat", "mesure young : en attente")
+		"renamed : pas encore de résultat", "young : pas encore de résultat", "mesure young : en attente",
+		"sw : 2 interfaces actives, 1 avec erreurs, en marche depuis 2 h 00 min, il y a 1 min", "off : aucune lecture possible (timeout)",
+		"moved : pas encore de résultat", "new : pas encore de résultat", "SNMP new : en attente")
 	save(links(health.Unreachable, measure.CauseInterface))
 	show(exitDegraded, "mesure vpn : inaccessible (interface absente ou coupée)")
 }

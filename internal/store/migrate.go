@@ -164,6 +164,15 @@ var migrations = []string{
 		last_at INTEGER NOT NULL
 	) STRICT;
 	CREATE INDEX outbox_type ON outbox (type, seq);`,
+
+	`CREATE TABLE snmp_metrics (
+		id     INTEGER PRIMARY KEY,
+		target TEXT    NOT NULL,
+		at     INTEGER NOT NULL,
+		data   TEXT    NOT NULL -- JSON object, see docs/mesures.md
+	) STRICT;
+	CREATE INDEX snmp_metrics_target ON snmp_metrics (target, id);
+	CREATE INDEX snmp_metrics_at ON snmp_metrics (at);`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

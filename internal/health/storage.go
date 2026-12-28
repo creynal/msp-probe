@@ -27,6 +27,7 @@ type Storage struct {
 // Kinds of losses.
 const (
 	LossLinkWindow   = "link_window"   // results never transmitted
+	LossSample       = "snmp_sample"   // readings never transmitted
 	LossHealth       = "health"        // states of the probe never transmitted
 	LossDeviceState  = "device_state"  // made up for by a whole inventory
 	LossLocalMeasure = "local_measure" // local copy erased early

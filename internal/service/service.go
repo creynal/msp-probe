@@ -96,12 +96,19 @@ func (i Installer) Install(binary, configPath string) (changes []string, err err
 	dir(ConfigDir, 0o750, 0, gid)
 	dir(StateDir, 0o700, uid, gid)
 	// The secrets put there by the RMM: readable by the service only.
-	for _, s := range []struct {
+	type protected struct {
 		path string
 		mode fs.FileMode
 		uid  int
-	}{{cfg.Sync.ClientKey, 0o600, uid}, {cfg.Sync.TokenFile, 0o600, uid}, {cfg.Sync.ClientCert, 0o640, 0}, {cfg.Sync.CAFile, 0o640, 0},
-		{cfg.Directory.PasswordFile, 0o600, uid}, {cfg.Directory.CAFile, 0o640, 0}} {
+	}
+	files := []protected{{cfg.Sync.ClientKey, 0o600, uid}, {cfg.Sync.TokenFile, 0o600, uid}, {cfg.Sync.ClientCert, 0o640, 0}, {cfg.Sync.CAFile, 0o640, 0},
+		{cfg.Directory.PasswordFile, 0o600, uid}, {cfg.Directory.CAFile, 0o640, 0}}
+	for _, s := range cfg.SNMP {
+		for _, path := range []string{s.AuthFile, s.PrivFile, s.CommunityFile} {
+			files = append(files, protected{path, 0o600, uid})
+		}
+	}
+	for _, s := range files {
 		if err != nil || filepath.Dir(s.path) != ConfigDir {
 			continue // elsewhere, the administrator decides
 		}

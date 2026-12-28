@@ -735,6 +735,8 @@ func TestContractExamples(t *testing.T) {
 				v = new(outbox.DeviceMerged)
 			case outbox.TypeLinkWindow:
 				v = new(measure.Record)
+			case outbox.TypeSample:
+				v = new(measure.Sample)
 			case outbox.TypeHealth:
 				v = new(outbox.Health)
 			case outbox.TypeSnapshotPage:
@@ -753,7 +755,7 @@ func TestContractExamples(t *testing.T) {
 			}
 		}
 	}
-	if len(kinds) != 6 {
+	if len(kinds) != 7 {
 		t.Errorf("types shown: %v", kinds)
 	}
 }

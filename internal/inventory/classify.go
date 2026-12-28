@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 4
+const RulesVersion = 5
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -71,6 +71,7 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 	d.fromBrowser(attributes[AttrNetBIOSServer].Evidence)
 	d.fromLLDP(attributes[AttrLLDPCapabilities].Evidence, attributes[AttrLLDPDescription].Value)
 	d.fromDirectory(attributes[AttrOS].Evidence, roles)
+	d.fromSNMP(attributes[AttrSNMPObject].Evidence, attributes[AttrSNMPServices].Value)
 	d.fromRoles(roles)
 	d.fromPrinting(services)
 	d.fromHome(services)
@@ -185,6 +186,49 @@ func (d deductions) fromLLDP(e Evidence, description string) {
 		d.add(e, AttrType, TypeSwitch, Low, "lldp-bridge")
 	case has("router"):
 		d.add(e, AttrType, TypeRouter, Low, "lldp-router")
+	}
+}
+
+// SourceSNMP reports what a managed device says of itself.
+const SourceSNMP = "snmp"
+
+// enterprises are numbers assigned by IANA to manufacturers. Those of the
+// makers of generic agents, such as Net-SNMP, say nothing of the device.
+var enterprises = map[string]string{
+	"9": "Cisco", "11": "HP", "171": "D-Link", "253": "Xerox", "318": "APC", "367": "Ricoh", "534": "Eaton",
+	"641": "Lexmark", "674": "Dell", "890": "Zyxel", "1248": "Epson", "1347": "Kyocera", "1602": "Canon",
+	"1916": "Extreme Networks", "2011": "Huawei", "2435": "Brother", "2636": "Juniper", "4526": "Netgear",
+	"6574": "Synology", "8741": "SonicWall", "11863": "TP-Link", "12356": "Fortinet", "14823": "Aruba",
+	"14988": "MikroTik", "24681": "QNAP", "25506": "H3C", "41112": "Ubiquiti", "47196": "Aruba",
+}
+
+// products are the identifiers that name a kind of device by themselves.
+var products = []struct{ prefix, kind, os, rule string }{
+	{"1.3.6.1.4.1.311.1.1.3.1.1", TypeWorkstation, "Windows", "snmp-windows-workstation"},
+	{"1.3.6.1.4.1.311.1.1.3.1.2", TypeServer, "Windows", "snmp-windows-server"},
+	{"1.3.6.1.4.1.311.1.1.3.1.3", TypeServer, "Windows", "snmp-windows-domain-controller"},
+	{"1.3.6.1.4.1.12356.101.1", TypeFirewall, "", "snmp-fortigate"},
+	{"1.3.6.1.4.1.6876.4.1", TypeHypervisor, "VMware ESXi", "snmp-esxi"},
+}
+
+func (d deductions) fromSNMP(object Evidence, services string) {
+	id, ok := strings.CutPrefix(object.Value, "1.3.6.1.4.1.")
+	if !ok {
+		return
+	}
+	number, _, _ := strings.Cut(id, ".")
+	d.add(object, AttrVendor, enterprises[number], Medium, "snmp-enterprise")
+	for _, p := range products {
+		if object.Value == p.prefix || strings.HasPrefix(object.Value, p.prefix+".") {
+			d.add(object, AttrType, p.kind, Medium, p.rule)
+			d.add(object, AttrOS, p.os, Medium, p.rule)
+			return
+		}
+	}
+	// Only the link layer, repeaters included. A switch that also routes or
+	// has applications cannot be told from a router or a host.
+	if services == "2" || services == "3" {
+		d.add(object, AttrType, TypeSwitch, Low, "snmp-link-layer")
 	}
 }
 

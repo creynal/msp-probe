@@ -107,6 +107,7 @@ func (s *site) Emit(o inventory.Observation) {
 	}
 }
 func (s *site) Measure(measure.Record) {}
+func (s *site) Sample(measure.Sample)  {}
 func (s *site) Report(name string, state health.State, err error) {
 	s.pass()
 	if name != health.Directory {

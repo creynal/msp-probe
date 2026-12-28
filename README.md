@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P18.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P19.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -30,6 +30,8 @@ sudo scripts/lab-p17.sh    # LLMNR, NetBIOS, SSDP et LLDP passifs, 30 s
 scripts/lab-p14.sh         # transport privé, sans sudo, dans un vrai tailnet de test
 scripts/lab-p15.sh         # installation et mise à niveau, sans sudo, dans une VM jetable (après make build-linux)
 scripts/lab-p15.sh amd64 p16   # disque plein et coupure de courant, même VM
+LAB_DEBS=<dossier> scripts/lab-p15.sh amd64 p18   # vrai contrôleur Samba AD, même VM (voir l'en-tête du script)
+LAB_DEBS=<dossier> scripts/lab-p15.sh amd64 p19   # vrai agent Net-SNMP, même VM
 ```
 
 ## Utilisation
@@ -49,7 +51,7 @@ probe help
 
 ## Configuration
 
-Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnue est refusée, y compris celles des modules pas encore développés (AD, SNMP).
+Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnue est refusée, y compris celles des modules pas encore développés.
 
 | Clé | Obligatoire | Règle |
 |---|---|---|
@@ -65,6 +67,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `reverse_dns.server` | non | Adresse privée du serveur. Absente : aucune requête DNS |
 | `reverse_dns.every` | non | Durée de `1h` à `168h` avant de redemander un nom, par défaut `24h` |
 | `[directory]` | non | Lecture d'Active Directory, voir « Annuaire » |
+| `[[snmp]]` | non | Équipements réseau à lire, voir « SNMP » |
 | `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
 | `[sync]` | si `mode = "sync"` | Voir « Transmission ». Refusée en mode `local` |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
@@ -77,7 +80,7 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 `probe run` reste au premier plan jusqu'à SIGTERM ou SIGINT et écrit son journal sur la sortie d'erreur, sans nom ni adresse d'appareil.
 
 - **Droits** : Linux et `CAP_NET_RAW`, sans être root. Sans ce droit, la commande s'arrête avec le code 1.
-- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]`, `[directory]` ou `[[links]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
+- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]`, `[directory]`, `[[snmp]]` ou `[[links]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
 - **Interfaces** : seules celles de `inventory.interfaces`, Ethernet ou Wi-Fi. Une interface absente ou coupée est réessayée toutes les 5 s sans gêner les autres.
 - **VLAN** : les trames étiquetées sont ignorées. Un VLAN s'observe par sa propre interface, préparée par l'administrateur.
 - **Écritures** : un appareil nouveau est enregistré en 10 s au plus. Un appareil déjà connu est confirmé toutes les 5 min au plus, ou plus souvent si `recent_after` est inférieur à 15 min. `last_seen` peut donc retarder d'autant. Les dernières observations sont enregistrées à l'arrêt.
@@ -130,6 +133,30 @@ Facultatif, voir [examples/annuaire.toml](examples/annuaire.toml). La sonde lit 
 - **Limite** : 5000 ordinateurs. Au-delà, restreindre `base_dn`.
 
 Une machine du LAN qui usurpe à la fois le nom et l'adresse d'un ordinateur du domaine serait prise pour lui : la sonde n'authentifie pas les appareils.
+
+## SNMP
+
+Facultatif, voir [examples/snmp.toml](examples/snmp.toml). La sonde lit l'identité, le modèle, la disponibilité et les compteurs d'interfaces des équipements désignés. Un bloc `[[snmp]]` par équipement, 32 au plus.
+
+| Clé | Obligatoire | Règle |
+|---|---|---|
+| `name` | oui | 1 à 32 minuscules, chiffres, `-` ou `_`, sans doublon |
+| `address` | oui | Adresse IP privée, non exclue. Le port est toujours 161 (UDP) |
+| `version` | non | `3` par défaut. `2c` seulement s'il est demandé explicitement |
+| `user` | en v3 | Compte en lecture seule, réservé à la sonde |
+| `auth_protocol` | non | `sha256` par défaut, `sha512` ou `sha` |
+| `priv_protocol` | non | `aes` (128 bits) par défaut, `aes256`, ou `aes256c` pour la variante de Cisco |
+| `auth_password_file`, `priv_password_file` | en v3 | Fichiers de mode 0600, 8 caractères au moins |
+| `community_file` | en v2c | Fichier de mode 0600 contenant la communauté |
+| `every` | non | Durée de `1m` à `1h`, par défaut `5m` |
+
+- **Lecture seule** : uniquement des requêtes GET et GETBULK, jamais SET. Aucune communauté n'est devinée. Le contact et l'emplacement ne sont pas lus.
+- **SNMPv3** est toujours authentifié et chiffré. MD5 et DES sont refusés. **SNMPv2c** transmet la communauté en clair : ne jamais lui donner un droit d'écriture.
+- **Limites par lecture** : 1 min, 400 requêtes, 4 Mio, 512 interfaces. Quatre équipements à la fois au plus.
+- **Compte refusé** : pas de nouvel essai avant 24 h, ou une heure si ces identifiants ont déjà fonctionné, sauf si le fichier du mot de passe change ou au redémarrage du service. En v2c, une communauté refusée ne se distingue pas d'un équipement éteint : les essais s'espacent jusqu'à une heure tant que l'équipement n'a jamais répondu.
+- **Rapprochement** : l'équipement n'est relié à un appareil vu sur le LAN que si la carte qui utilise l'adresse figure parmi ses interfaces. Derrière un routeur, il est identifié par sa propre adresse MAC et reste `external`. Une réponse SNMP ne vaut pas présence sur le LAN.
+- **Compteurs** : différences entre deux lectures. Après un redémarrage, une remise à zéro ou un doute, le compteur est absent, voir [docs/mesures.md](docs/mesures.md#relevés-snmp).
+- **Volume** : environ 2,4 Mo par jour en local pour un switch de 48 ports actifs. Au-delà d'une dizaine, allonger `every`.
 
 ## Mesures de liens
 
@@ -270,6 +297,8 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | `_matter` | IoT | faible |
 | Annonce NetBIOS d'un contrôleur de domaine Windows | Serveur, OS Windows, rôle `domain_controller` | moyenne |
 | Annonce NetBIOS d'un serveur Windows | Serveur, OS Windows | moyenne |
+| SNMP : identifiant produit FortiGate, VMware ESXi, Windows ou Windows Server | Firewall, hyperviseur, poste ou serveur | moyenne |
+| SNMP : couche liaison seulement | Switch | basse |
 | Annuaire : contrôleur de domaine, ou OS `Windows Server …` | Serveur | haute |
 | Annuaire : OS `Windows 11 …`, `Windows 10 …` et antérieurs | Poste | haute |
 | Autre annonce NetBIOS de Windows | OS Windows (moyenne) et poste | faible |

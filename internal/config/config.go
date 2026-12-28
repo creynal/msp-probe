@@ -66,6 +66,7 @@ type Config struct {
 	Verification Verification `toml:"verification"`
 	ReverseDNS   ReverseDNS   `toml:"reverse_dns"`
 	Directory    Directory    `toml:"directory"`
+	SNMP         []SNMP       `toml:"snmp"`
 	Links        []Link       `toml:"links"`
 	Sync         Sync         `toml:"sync"`
 }
@@ -228,6 +229,7 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, describe(err)
 	}
 	cfg.prepareLinks()
+	cfg.prepareSNMP()
 	if d := &cfg.Directory; d.Enabled() && !d.DNSServer.IsValid() {
 		d.DNSServer = d.Address
 	}
@@ -354,6 +356,7 @@ func (c Config) validate() error {
 	if c.Directory.Enabled() {
 		errs = append(errs, c.Directory.validate()...)
 	}
+	errs = append(errs, c.validateSNMP()...)
 	return errors.Join(append(errs, c.validateLinks()...)...)
 }
 

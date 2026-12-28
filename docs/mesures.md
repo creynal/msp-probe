@@ -1,6 +1,6 @@
 # Mesures de qualité des liens
 
-Conventions des mesures et de leurs agrégats, appliquées par `internal/measure` et enregistrées dans la table `link_metrics`.
+Conventions des mesures et de leurs agrégats, appliquées par `internal/measure` et enregistrées dans la table `link_metrics`. Les relevés SNMP sont décrits à la fin.
 
 ## Ce qui est mesuré
 
@@ -66,3 +66,26 @@ Calculés sur les seules réponses valides, en nanosecondes. `rtt` est **absent 
 | `not_measured` | Rien n'a été émis : panne de collecte |
 
 Un verdict ne concerne que sa cible. Aucune coupure générale ne s'en déduit.
+
+## Relevés SNMP
+
+Enregistrés dans la table `snmp_metrics` et transmis en événements `snmp_sample`. Un relevé par lecture, toutes les 5 min par défaut.
+
+| Champ | Sens |
+|---|---|
+| `answered` | L'équipement a répondu. Sinon `cause` : `timeout`, `refused` (rien n'écoute sur le port), `denied` (compte refusé), `protocol` (réponse illisible ou erreur), `limit`, `local` |
+| `uptime_s` | Durée de marche annoncée. Repart de zéro après 497 jours, sans que ce soit un redémarrage |
+| `restarted` | L'équipement, ou son agent SNMP, a redémarré depuis la lecture précédente |
+| `elapsed_ms` | Durée couverte par les compteurs, d'après l'horloge de l'équipement. Absente à la première lecture et après un redémarrage |
+| `interfaces` | Interfaces en service, et celles qui viennent de changer d'état. Boucle locale exclue |
+| `truncated` | Plus de 512 interfaces lues, ou de 256 à transmettre |
+
+Pendant la suspension qui suit un compte refusé, il n'y a aucun relevé : la disponibilité est inconnue.
+
+**Compteurs d'interface** (`in_octets`, `out_octets`, erreurs et rejets) : quantité gagnée sur `elapsed_ms`. Débit moyen = octets × 8 / durée. Un compteur est **absent** plutôt que faux dans ces cas :
+
+- interface nouvelle, renommée, dont la carte a changé, ou dont l'équipement signale une remise à zéro ;
+- compteur qui diminue, sauf un compteur d'octets de 32 bits dont le débordement est certain ;
+- compteur d'octets de 32 bits sur une interface assez rapide pour déborder deux fois : à 5 min d'intervalle, au-delà d'environ 114 Mbit/s. Les équipements récents fournissent des compteurs de 64 bits, utilisés d'office.
+
+Après une panne, la première comparaison couvre toute la durée de la panne.

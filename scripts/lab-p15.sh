@@ -9,6 +9,9 @@
 #                                                       vrai contrôleur Samba AD ; le dossier contient
 #                                                       samba-ad-dc, samba-ad-provision, winbind,
 #                                                       ldb-tools et leurs dépendances (Debian 13)
+#   make build-linux && LAB_DEBS=<dossier> scripts/lab-p15.sh amd64 p19
+#                                                       vrai agent Net-SNMP ; le dossier contient
+#                                                       snmpd et ses dépendances (Debian 13)
 #
 # Sans sudo, et sans rien installer ni modifier sur cette machine. La VM n'a
 # accès ni au LAN ni à Internet. Prérequis : qemu-system, qemu-img, ssh, et
@@ -20,11 +23,11 @@
 set -euo pipefail
 
 arch=${1:-amd64} phase=${2:-p15} old=b80d5fc # dernière version sans file d'envoi : base plus ancienne
-[[ $phase =~ ^p1[5678]$ ]] || { echo "Phase inconnue : $phase" >&2; exit 2; }
-[[ $phase != p18 || -n $(ls "${LAB_DEBS:-/nonexistent}"/*.deb 2>/dev/null) ]] || { echo "LAB_DEBS : aucun paquet." >&2; exit 2; }
+[[ $phase =~ ^p1[5-9]$ ]] || { echo "Phase inconnue : $phase" >&2; exit 2; }
+[[ $phase != p1[89] || -n $(ls "${LAB_DEBS:-/nonexistent}"/*.deb 2>/dev/null) ]] || { echo "LAB_DEBS : aucun paquet." >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${LAB_CACHE:-$HOME/.cache/probe-lab}
-case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,21s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,24s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
 for a in amd64 arm64; do [[ -x $root/dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a manquant : lancer « make build-linux »." >&2; exit 2; }; done
 
 prefix=${QEMU_ROOT:-}
@@ -51,16 +54,16 @@ cp "$root/dist/probe-linux-$other" "$work/lab/probe-foreign"
 cp "$root/deploy/probe-rmm.sh" "$root/test/vm/guest.sh" "$work/lab/"
 git -C "$root" archive "$old" | tar -x -C "$work/old"
 (cd "$work/old" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-X main.version=ancienne" -o "$work/lab/probe-old" ./cmd/probe)
-if [[ $phase == p17 || $phase == p18 ]]; then
+if [[ $phase == p1[789] ]]; then
 	mkdir -p "$work/lab/repo/dist/lab"
 	cp -r "$root/scripts" "$root/testdata" "$work/lab/repo/"
 	cp "$root/dist/probe-linux-$arch" "$work/lab/repo/dist/lab/probe"
 	(cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$work/lab/repo/dist/lab/labtool" ./test/labtool)
 fi
-if [[ $phase == p18 ]]; then
+if [[ $phase == p1[89] ]]; then
 	mkdir "$work/lab/debs"
 	cp "$LAB_DEBS"/*.deb "$work/lab/debs/"
-	cp "$root/test/vm/directory.sh" "$work/lab/"
+	cp "$root"/test/vm/{directory,snmp}.sh "$work/lab/"
 fi
 cat >"$work/lab/config.toml" <<TOML
 mode = "local"
@@ -121,8 +124,9 @@ scp "${options[@]}" -P "$port" -r "$work/lab" root@127.0.0.1:/root/lab
 guest 'command -v ip ss ping nsenter setpriv >/dev/null && dev=$(ip -o route get 10.0.2.2 | sed "s/.* dev \([^ ]*\).*/\1/") && sed -i "s/eth0/$dev/" /root/lab/config.toml && grep interfaces /root/lab/config.toml'
 
 status=0
-if [[ $phase == p18 ]]; then
-	guest "SUDO_UID=1000 SUDO_GID=1000 bash /root/lab/directory.sh" || status=1
+if [[ $phase == p1[89] ]]; then
+	[[ $phase == p18 ]] && script=directory || script=snmp
+	guest "SUDO_UID=1000 SUDO_GID=1000 bash /root/lab/$script.sh" || status=1
 	[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $phase, $accel)." || echo "Des contrôles ont échoué." >&2
 	exit $status
 fi

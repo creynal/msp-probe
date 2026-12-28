@@ -40,6 +40,9 @@ func TestClassification(t *testing.T) {
 	role := func(source, value string) Observation { return seen(1, macA).attr(source, AttrRole, value, Medium) }
 
 	domain := func(value string) Observation { return seen(1, macA).attr("ldap", AttrOS, value, High) }
+	managed := func(object, services string) Observation {
+		return seen(1, macA).attr("snmp", AttrSNMPObject, object, High).attr("snmp", AttrSNMPServices, services, High)
+	}
 	browser := func(value string) Observation { return seen(1, macA).attr("netbios", AttrNetBIOSServer, value, Medium) }
 	lldp := func(capabilities, description string) Observation {
 		return seen(1, macA).attr("lldp", AttrLLDPCapabilities, capabilities, Medium).attr("lldp", AttrLLDPDescription, description, Medium)
@@ -150,6 +153,13 @@ func TestClassification(t *testing.T) {
 		{name: "upnp gateway", kind: TypeRouter, by: "ssdp-device", confidence: Low, facts: []Observation{service("upnp:InternetGatewayDevice", nil)}},
 		{name: "upnp media renderer may be a computer", kind: TypeUnknown, facts: []Observation{service("upnp:MediaRenderer", nil)}},
 
+		{name: "snmp switch", kind: TypeSwitch, vendor: "Cisco", by: "snmp-link-layer", confidence: Low, facts: []Observation{managed("1.3.6.1.4.1.9.1.1208", "2")}},
+		{name: "snmp routing switch or router", kind: TypeUnknown, vendor: "HP", facts: []Observation{managed("1.3.6.1.4.1.11.2.3.7.11.1", "6")}},
+		{name: "snmp generic agent", kind: TypeUnknown, facts: []Observation{managed("1.3.6.1.4.1.8072.3.2.10", "72")}},
+		{name: "snmp firewall", kind: TypeFirewall, vendor: "Fortinet", by: "snmp-fortigate", confidence: Medium, facts: []Observation{managed("1.3.6.1.4.1.12356.101.1.641", "78")}},
+		{name: "snmp other fortinet", kind: TypeUnknown, vendor: "Fortinet", facts: []Observation{managed("1.3.6.1.4.1.12356.101.10", "78")}},
+		{name: "snmp windows server", kind: TypeServer, os: "Windows", by: "snmp-windows-server", confidence: Medium, facts: []Observation{managed("1.3.6.1.4.1.311.1.1.3.1.2", "76")}},
+		{name: "snmp without enterprise", kind: TypeUnknown, facts: []Observation{managed("0.0", "2")}},
 		{name: "a managed source wins", kind: TypeServer, os: "Windows Server 2025", by: "ldap-windows-server", confidence: High,
 			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print"}), class("MSFT 5.0"),
 				seen(1, macA).attr("ldap", AttrType, TypeServer, High), seen(1, macA).attr("ldap", AttrOS, "Windows Server 2025", High)}},

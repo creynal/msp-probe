@@ -55,6 +55,7 @@ func erase(table, key, selection, loss string, sacrifice bool, age time.Duration
 func expired() []step {
 	return []step{
 		erase("link_metrics", "id", "WHERE ended_at < ?1", "", false, keepHistory),
+		erase("snmp_metrics", "id", "WHERE at < ?1", "", false, keepHistory),
 		erase("outbox", "seq", "WHERE rejected IS NOT NULL AND at < ?1", "", false, keepHistory),
 		// Old values and services only once the same source gave another one:
 		// some facts are only announced when a device starts.
@@ -128,12 +129,14 @@ func sacrifices() []step {
 	of := func(kind string) string { return pending[:len(pending)-2] + kind + "'" }
 	return []step{
 		// Copies of what is in the queue, or local history.
+		erase("snmp_metrics", "id", "WHERE at < ?1", health.LossLocalMeasure, true, keepDetails),
 		erase("link_metrics", "id", "WHERE ended_at < ?1", health.LossLocalMeasure, true, keepDetails),
 		compact(),
 		// Only the latest state counts for the API.
 		erase("outbox", "seq", of(outbox.TypeDeviceChanged)+" AND at < ?1 AND seq NOT IN (SELECT max(seq) FROM outbox "+
 			of(outbox.TypeDeviceChanged)+" GROUP BY data ->> 'uuid')", health.LossDeviceState, true, keepDetails),
 		erase("outbox", "seq", of(outbox.TypeHealth)+" AND at < ?1", health.LossHealth, true, keepDetails),
+		erase("outbox", "seq", of(outbox.TypeSample)+" AND at < ?1", health.LossSample, true, keepDetails),
 		{true, oldestWindows},
 		{true, reconcile},
 	}

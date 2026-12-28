@@ -22,6 +22,8 @@ type Sink interface {
 	Report(collector string, state health.State, err error)
 	// Measure hands over a finished window of a link.
 	Measure(r measure.Record)
+	// Sample hands over a reading of a managed device.
+	Sample(s measure.Sample)
 }
 
 // monitor gathers the health of the collectors until it is saved.
@@ -33,8 +35,8 @@ type monitor struct {
 	collectors map[string]*health.Collector
 	current    map[string]*health.Listened
 	closed     []health.Listened // finished periods not saved yet
-	links      []measure.Record  // not saved yet, oldest first
-	linksLost  uint64
+	links      backlog[measure.Record]
+	samples    backlog[measure.Sample]
 	changed    bool // something worth saving soon
 }
 
@@ -72,32 +74,64 @@ func (m *monitor) Report(name string, state health.State, err error) {
 	}
 }
 
-// maxLinks bounds the windows kept while the database cannot be written:
-// half a day with ten links.
-const maxLinks = 1500
+// What is kept while the database cannot be written: half a day with ten
+// links, or a day with one device.
+const (
+	maxLinks   = 1500
+	maxSamples = 300
+)
+
+// backlog holds results not saved yet, oldest first.
+type backlog[T any] struct {
+	list []T
+	lost uint64
+}
+
+func (b *backlog[T]) add(v T, limit int) {
+	if len(b.list) == limit {
+		b.list = slices.Delete(b.list, 0, 1)
+		b.lost++
+	}
+	b.list = append(b.list, v)
+}
+
+// pending returns what to save and the function to call once saved. The
+// lock must be held for both.
+func (b *backlog[T]) pending() ([]T, func()) {
+	list, lost := slices.Clone(b.list), b.lost
+	return list, func() {
+		// Some may have been dropped meanwhile.
+		b.list = slices.Delete(b.list, 0, max(0, len(list)-int(b.lost-lost)))
+	}
+}
 
 // Measure implements part of Sink.
 func (m *monitor) Measure(r measure.Record) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.links) == maxLinks {
-		m.links = slices.Delete(m.links, 0, 1)
-		m.linksLost++
-	}
-	m.links = append(m.links, r)
+	m.links.add(r, maxLinks)
 	m.changed = true
 }
 
-// measured returns the windows to save and the function to call once saved.
-func (m *monitor) measured() ([]measure.Record, func()) {
+// Sample implements part of Sink.
+func (m *monitor) Sample(s measure.Sample) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	list, lost := slices.Clone(m.links), m.linksLost
-	return list, func() {
+	m.samples.add(s, maxSamples)
+	m.changed = true
+}
+
+// measured returns the results to save and the function to call once saved.
+func (m *monitor) measured() ([]measure.Record, []measure.Sample, func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	links, linksDone := m.links.pending()
+	samples, samplesDone := m.samples.pending()
+	return links, samples, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		// Some may have been dropped meanwhile.
-		m.links = slices.Delete(m.links, 0, max(0, len(list)-int(m.linksLost-lost)))
+		linksDone()
+		samplesDone()
 	}
 }
 

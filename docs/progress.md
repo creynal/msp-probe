@@ -23,7 +23,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P16 | validée |
 | P17 | validée |
 | P18 | validée |
-| P19 à P23 | à faire |
+| P19 | validée |
+| P20 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -684,3 +685,48 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P19, SNMP identité et interfaces.
+
+## P19 — SNMP identité et interfaces (2026-12-28)
+
+**Plateforme** : identique à P18. Agents de test : simulateur Go, et vrai agent Net-SNMP 5.9.4, sur la boucle locale puis dans la VM Debian 13 AMD64 émulée, sans accès au LAN.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `scripts/lab-p15.sh amd64 p19` | 19 contrôles sur 19 avec Net-SNMP et la sonde sous compte non root |
+| SNMPv3 | Lu avec `sha`/`aes`, `sha256`/`aes` et `sha512`/`aes256` (`TestNetSNMP`, `PROBE_LAB_SNMPD` à définir) |
+| SNMPv2c | Refusé sans demande explicite. Communauté en clair signalée par `diagnostics` |
+| Mauvais secret | Reconnu, aucune requête pendant deux périodes, reprise dès la correction du fichier |
+| Objets absents | Compteurs de 64 bits, châssis, pont, interfaces ou identité manquants : jamais remplacés par zéro |
+| Compteurs remis à zéro | Redémarrage, remise à zéro d'une interface, débordement à 32 bits et retour à zéro après 497 jours distingués |
+| Aucune écriture | Seulement GET et GETBULK, vérifié sur les trames émises vers un agent autorisé en écriture |
+| Destinations | Les équipements désignés, port 161 |
+| Mémoire de la sonde | 33 Mo en pic |
+| 38 défauts introduits volontairement dans une copie | Tous détectés, après ajout des cas qui manquaient aux tests |
+| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+
+**Défauts trouvés par ces essais, corrigés**
+
+- La bibliothèque masque le refus d'un compte SNMPv3 : la sonde aurait cru à une panne et insisté. Elle lit maintenant ce refus elle-même.
+- Une réponse courte qui terminait une colonne arrêtait la lecture sans le signaler.
+- Un refus passager pendant le démarrage d'un équipement suspendait la lecture 24 h. C'est une heure si les identifiants ont déjà fonctionné.
+
+**Décisions**
+
+- Dépendance ajoutée : `gosnmp` 1.47.0 (BSD). Aucune fonction d'écriture n'est appelée.
+- SNMPv3 `authPriv` obligatoire, sans MD5 ni DES.
+- Le rapprochement exige que la carte vue sur le LAN figure parmi celles de l'équipement. Une réponse SNMP ne vaut pas présence.
+- Un relevé par lecture, en différences et non en valeurs cumulées. Nouvel événement `snmp_sample`, à confirmer avec l'équipe de l'API.
+- Le numéro de série du châssis est conservé (`serial_number`). Contact et emplacement ne sont pas lus.
+- Règles de classification en version 5.
+
+**Limites et tests manquants**
+
+- Aucun essai avec un vrai switch, routeur ou firewall. `aes256c` (Cisco) n'est pas essayé.
+- Une seule carte par équipement est reliée à l'inventaire : un routeur vu par deux interfaces du LAN peut apparaître deux fois.
+- Dans une pile de switchs, seul le premier châssis est décrit.
+- ARM64 : compilation seulement.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P20, tables réseau et profils SNMP.

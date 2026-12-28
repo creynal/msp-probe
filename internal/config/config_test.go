@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,7 +145,7 @@ func TestParseRejects(t *testing.T) {
 		{"timeout too long", link("a", "lan", "icmp", "192.168.1.1", "every = \"10s\"\ntimeout = \"10s\""), "timeout"},
 		{"timeout negative", link("a", "lan", "icmp", "192.168.1.1", `timeout = "-1s"`), "timeout"},
 		{"link interface", link("a", "lan", "icmp", "192.168.1.1", `interface = "lo"`), "lo"},
-		{"unknown table", minimal + "[snmp]\nenabled = true\n", "snmp"},
+		{"unknown table", minimal + "[printers]\nenabled = true\n", "printers"},
 		{"wrong type", minimal + "recent_after = [1]\n", "ligne"},
 
 		{"duration without unit", minimal + `recent_after = "15"`, "15"},
@@ -249,6 +250,73 @@ func TestSync(t *testing.T) {
 	_, err = Parse([]byte(strings.Replace(minimal, "local", "sync", 1) + "[sync]\nhost = \"https://me:hunter2@x.test\"\ntoken_file = \"hunter2\"\n"))
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSNMP(t *testing.T) {
+	cfg, err := Load("../../examples/snmp.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := func(ip string) Address { return Address{netip.MustParseAddr(ip)} }
+	want := []SNMP{
+		{Name: "switch-etage-1", Address: at("192.168.1.2"), Version: "3", User: "probe-lecture", AuthProtocol: "sha256", PrivProtocol: "aes",
+			AuthFile: "/etc/probe/switch-auth", PrivFile: "/etc/probe/switch-priv", Every: Duration{5 * time.Minute}},
+		{Name: "ancien-switch", Address: at("192.168.1.3"), Version: "2c", CommunityFile: "/etc/probe/switch-communaute", Every: Duration{10 * time.Minute}},
+	}
+	if !slices.Equal(cfg.SNMP, want) {
+		t.Errorf("snmp = %+v", cfg.SNMP)
+	}
+	const v3 = `[[snmp]]
+name = "a"
+address = "10.0.0.1"
+user = "u"
+auth_password_file = "/a"
+priv_password_file = "/p"
+`
+	const v2 = `[[snmp]]
+name = "b"
+address = "10.0.0.2"
+version = "2c"
+community_file = "/c"
+`
+	if _, err := Parse([]byte(minimal + v3 + v2)); err != nil {
+		t.Fatal(err)
+	}
+	many := ""
+	for i := range maxSNMP + 1 {
+		many += strings.NewReplacer(`"b"`, fmt.Sprintf(`"b%d"`, i), "10.0.0.2", fmt.Sprintf("10.0.1.%d", i+1)).Replace(v2)
+	}
+	for _, tt := range []struct{ text, old, new, want string }{
+		{v3, `"a"`, `"Hunter2 switch"`, "name"},
+		{v3 + v2, `"b"`, `"a"`, "en double"},
+		{v3 + v2, "10.0.0.2", "10.0.0.1", "en double"},
+		{v3, "10.0.0.1", "8.8.8.8", "address"},
+		{v3, "10.0.0.1", "127.0.0.1", "address"},
+		{v3, "10.0.0.1", "192.168.1.255", "address"},
+		{v3, `address = "10.0.0.1"`, "", "address"},
+		{v3, `user = "u"`, "", "user"},
+		{v3, `user = "u"`, "version = \"1\"", "version"},
+		{v3, `user = "u"`, "user = \"u\"\nauth_protocol = \"md5\"", "auth_protocol"},
+		{v3, `user = "u"`, "user = \"u\"\npriv_protocol = \"des\"", "priv_protocol"},
+		{v3, `"/a"`, `"hunter2"`, "auth_password_file"},
+		{v3, `"/p"`, `"hunter2"`, "priv_password_file"},
+		{v3, `user = "u"`, "user = \"u\"\ncommunity_file = \"/c\"", "community_file"}, // 2c is never implied
+		{v2, `"/c"`, `"hunter2"`, "community_file"},
+		{v2, `"/c"`, "\"/c\"\nuser = \"hunter2\"", "version"},
+		{v2, `"/c"`, "\"/c\"\ncommunity = \"hunter2\"", "community"},
+		{v2, `"/c"`, "\"/c\"\nevery = \"59s\"", "every"},
+		{v2, `"/c"`, "\"/c\"\nevery = \"61m\"", "every"},
+		{many, "", "", "maximum"},
+	} {
+		_, err := Parse([]byte(minimal + strings.Replace(tt.text, tt.old, tt.new, 1)))
+		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(strings.ToLower(err.Error()), "hunter2") {
+			t.Errorf("%s: %v, want %s", tt.new, err, tt.want)
+		}
+	}
+	excluded := minimal + "exclusions = [\"10.0.0.1\"]\n" + v3
+	if _, err := Parse([]byte(excluded)); err == nil || !strings.Contains(err.Error(), "exclue") {
+		t.Errorf("excluded device: %v", err)
 	}
 }
 

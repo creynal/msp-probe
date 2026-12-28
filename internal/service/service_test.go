@@ -148,7 +148,7 @@ func TestInstallSecrets(t *testing.T) {
 	}
 }
 
-func TestInstallDirectorySecrets(t *testing.T) {
+func TestInstallCollectorSecrets(t *testing.T) {
 	s := newSystem(t)
 	cfg := s.source("c", local+`[directory]
 server = "dc1.corp.test"
@@ -157,11 +157,22 @@ base_dn = "DC=corp,DC=test"
 bind_user = "a@corp.test"
 password_file = "/etc/probe/ad-password"
 ca_file = "/etc/probe/ad-ca.pem"
+[[snmp]]
+name = "a"
+address = "192.168.1.2"
+user = "u"
+auth_password_file = "/etc/probe/snmp-auth"
+priv_password_file = "/etc/probe/snmp-priv"
+[[snmp]]
+name = "b"
+address = "192.168.1.3"
+version = "2c"
+community_file = "/etc/probe/snmp-community"
 `)
 	if err := os.Mkdir(s.path(ConfigDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ad-password", "ad-ca.pem"} {
+	for _, name := range []string{"ad-password", "ad-ca.pem", "snmp-auth", "snmp-priv", "snmp-community"} {
 		if err := os.WriteFile(s.path(ConfigDir+"/"+name), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -171,6 +182,9 @@ ca_file = "/etc/probe/ad-ca.pem"
 	}
 	s.want(ConfigDir+"/ad-password", 0o600, 990, 991, "x")
 	s.want(ConfigDir+"/ad-ca.pem", 0o640, 0, 991, "x")
+	for _, name := range []string{"snmp-auth", "snmp-priv", "snmp-community"} {
+		s.want(ConfigDir+"/"+name, 0o600, 990, 991, "x")
+	}
 }
 
 func TestInstallRefusesBeforeChanging(t *testing.T) {
