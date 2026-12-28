@@ -14,7 +14,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P07 | validée |
 | P08 | validée |
 | P09 | validée |
-| P10 à P23 | à faire |
+| P10 | validée |
+| P11 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -357,4 +358,29 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 - La catégorie HomeKit n'était pas conservée pendant l'essai LAN : l'effet de cette règle reste à mesurer sur une nouvelle écoute.
 - La plupart des appareils inconnus ne se montrent qu'en ARP : aucune règle passive ne peut les typer. Les progrès viendront de P17, de P19 à P21 et de l'écoute prolongée des demandes DHCP.
 
-**Prochaine action** : P10, calcul des mesures et agrégats.
+## P10 — Calcul des mesures et agrégats (2026-12-28)
+
+**Plateforme** : identique à P09. Calcul pur, sans réseau ni Linux requis.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi |
+| Tests `internal/measure`, 5 répétitions avec `-race` | Réussis : séries connues, pertes partielles et totales, aucune émission, fenêtre incomplète, processus bloqué, passages à l'heure d'été et d'hiver, horloge avancée ou reculée, réponse tardive. Couverture 98.2 % |
+
+**Décisions**
+
+- Conventions décrites dans `docs/mesures.md` : fenêtres alignées sur UTC, p95 au rang le plus proche, variation entre réponses valides successives.
+- Calendrier fixe : le nombre de mesures prévues est connu même si la sonde a été bloquée.
+- Saut d'horloge détecté en comparant l'heure à une horloge monotone. Aucune mesure manquante n'est inventée.
+
+**Limites**
+
+- Rien n'est encore mesuré ni enregistré : table `link_metrics`, configuration des cibles et émission en P11.
+- Avec une mesure toutes les 30 s, le p95 d'une fenêtre est égal à son maximum.
+
+**Tests manquants** : ARM64 et macOS non exécutés.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P11, mesures ICMP, DNS et HTTPS. Un laboratoire isolé avec `sudo` sera nécessaire.

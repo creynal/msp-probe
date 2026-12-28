@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P09.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni synchronisation.
+**État : P10.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni mesure de liens, ni synchronisation. Le calcul des mesures est prêt, voir [docs/mesures.md](docs/mesures.md).
 
 ## Développement
 
