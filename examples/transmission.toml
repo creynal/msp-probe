@@ -1,0 +1,24 @@
+# Site « box seule » dont les résultats sont aussi transmis à l'API privée.
+#
+# Le transport privé arrive avec une prochaine version : d'ici là, la sonde
+# garde tout en file et « probe status » signale l'absence de transmission.
+# Rien ne part par Internet. Aucun secret ne s'écrit dans ce fichier.
+mode = "sync"
+
+[inventory]
+interfaces = ["eth0"]
+segments = ["192.168.1.0/24"]
+
+[sync]
+# Nom complet de l'API, sans https:// ni port. Le port est toujours 443.
+host = "ingest.exemple.ts.net"
+
+# Certificat propre à cette sonde, de préférence. La clé doit être en mode 0600.
+client_cert = "/etc/probe/client.pem"
+client_key = "/etc/probe/client.key"
+
+# Ou un jeton propre à cette sonde, si l'API ne gère pas les certificats.
+# token_file = "/etc/probe/token"
+
+# Facultatif : autorité interne de l'API. Elle remplace celles du système.
+# ca_file = "/etc/probe/ca.pem"

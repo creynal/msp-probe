@@ -1,0 +1,198 @@
+package syncer
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/binary"
+	"errors"
+	"log/slog"
+	"math/rand/v2"
+	"time"
+	"uuid"
+
+	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/outbox"
+)
+
+const (
+	sendEvery  = 5 * time.Minute
+	batchPause = time.Second // between the batches of a series
+
+	minBackoff     = 30 * time.Second
+	maxBackoff     = time.Hour
+	malformedRetry = time.Hour     // only an update of either side can help
+	refusedRetry   = 6 * time.Hour // unless the credentials change
+)
+
+// Sink receives the state of the transmission. It never blocks.
+type Sink interface {
+	Report(collector string, state health.State, err error)
+}
+
+// Syncer sends the queue periodically. The queue is only emptied by the
+// acknowledgements of the API.
+type Syncer struct {
+	Access Access
+	Probe  uuid.UUID
+	Dial   Dialer
+	Update func(ctx context.Context, fn func(*sql.Tx) error) error
+	Now    func() time.Time
+	Log    *slog.Logger
+
+	failures     int // in a row
+	refused      *failure
+	refusedWith  [sha256.Size]byte
+	refusedUntil time.Time
+}
+
+// Run sends until ctx ends. An interrupted request is sent again by the next
+// run, with the same identifiers.
+func (s *Syncer) Run(ctx context.Context, sink Sink) {
+	reported := ""
+	wait := s.untilSlot()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		sent, err := s.series(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			s.failures = 0
+			wait = s.untilSlot()
+			if !sent {
+				continue // nothing learnt about the API
+			}
+			if reported != "" {
+				s.Log.Info("transmission rétablie")
+			}
+			reported = ""
+			sink.Report(health.Sync, health.Healthy, nil)
+			continue
+		}
+		f, ok := errors.AsType[*failure](err)
+		if !ok {
+			f = &failure{state: health.Partial, cause: "file d'envoi indisponible", detail: err}
+		}
+		wait = s.delay(f)
+		if f.cause != reported {
+			s.Log.Warn("transmission impossible, les données restent en file", "cause", f.cause, "détail", f.detail)
+			reported = f.cause
+		}
+		sink.Report(health.Sync, f.state, f)
+	}
+}
+
+// untilSlot spreads the probes over the period: each one always sends at
+// the same offset, derived from its identity.
+func (s *Syncer) untilSlot() time.Duration {
+	offset := binary.BigEndian.Uint32(s.Probe[:4]) % uint32(sendEvery/time.Millisecond)
+	wait := (int64(offset) - s.Now().UnixMilli()) % sendEvery.Milliseconds()
+	if wait <= 0 {
+		wait += sendEvery.Milliseconds()
+	}
+	return time.Duration(wait) * time.Millisecond
+}
+
+func (s *Syncer) delay(f *failure) time.Duration {
+	switch {
+	case f.kind == refused:
+		return s.untilSlot() // only the files are read again
+	case f.kind == malformed:
+		return spread(malformedRetry)
+	case f.retryAfter > 0:
+		return spread(f.retryAfter)
+	}
+	s.failures++
+	d := maxBackoff
+	if s.failures < 8 { // before the cap, and before any overflow
+		d = min(d, minBackoff<<(s.failures-1))
+	}
+	return spread(d)
+}
+
+// spread adds up to a quarter: the probes stopped by the same outage must
+// not all come back together.
+func spread(d time.Duration) time.Duration { return d + rand.N(d/4) }
+
+// series sends the waiting events, batch after batch.
+func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
+	c, err := s.Access.load()
+	if err != nil {
+		return false, &failure{kind: refused, state: health.Denied, cause: "identifiants inutilisables", detail: err}
+	}
+	if s.refused != nil {
+		if c.digest == s.refusedWith && s.Now().Before(s.refusedUntil) {
+			return false, s.refused
+		}
+		s.refused = nil
+	}
+	client := newClient(s.Access.Host, c, s.Dial)
+	defer client.close()
+	for limit := outbox.MaxEvents; ; {
+		var b outbox.Batch
+		if err := s.Update(ctx, func(tx *sql.Tx) (err error) {
+			b, err = outbox.Next(ctx, tx, s.Probe, s.Now(), limit)
+			return err
+		}); err != nil || len(b.Events) == 0 {
+			return sent, err
+		}
+		response, err := client.send(ctx, b)
+		if f, ok := errors.AsType[*failure](err); ok && f.kind == tooLarge && len(b.Events) > 1 {
+			limit = len(b.Events) / 2
+		} else if err != nil {
+			return sent, s.failed(ctx, b, c, err)
+		} else {
+			if err := s.settle(ctx, b, response); errors.Is(err, outbox.ErrResponse) {
+				return sent, badResponse(err)
+			} else if err != nil {
+				return sent, err
+			}
+			switch done := len(response.Accepted) + len(response.Rejected); {
+			case done == 0:
+				return sent, &failure{state: health.Partial, cause: "aucun événement acquitté par l'API"}
+			case done < len(b.Events):
+				return true, nil // the API asks to wait for the others
+			}
+			sent = true
+		}
+		select {
+		case <-ctx.Done():
+			return sent, ctx.Err()
+		case <-time.After(batchPause):
+		}
+	}
+}
+
+// failed draws the local consequences of a failure that ends the series.
+func (s *Syncer) failed(ctx context.Context, b outbox.Batch, c credentials, err error) error {
+	f, ok := errors.AsType[*failure](err)
+	if !ok {
+		return err
+	}
+	switch f.kind {
+	case refused:
+		s.refused, s.refusedWith, s.refusedUntil = f, c.digest, s.Now().Add(refusedRetry)
+	case conflict:
+		if err := s.Update(ctx, func(tx *sql.Tx) error { return outbox.Renew(ctx, tx) }); err != nil {
+			return err
+		}
+	case tooLarge:
+		// Alone and still refused: isolated, or it would block the queue.
+		// Only one per series, because an API that finds everything too
+		// large must not empty the queue at once.
+		if err := s.settle(ctx, b, outbox.Response{SchemaVersion: outbox.SchemaVersion,
+			Rejected: []outbox.Rejection{{ID: b.Events[0].ID, Code: outbox.RejectTooLarge}}}); err != nil {
+			return err
+		}
+	}
+	return f
+}
+
+func (s *Syncer) settle(ctx context.Context, b outbox.Batch, r outbox.Response) error {
+	return s.Update(ctx, func(tx *sql.Tx) error { return outbox.Settle(ctx, tx, b, r) })
+}

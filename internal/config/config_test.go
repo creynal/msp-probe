@@ -87,12 +87,26 @@ func TestParseRejects(t *testing.T) {
 	link := func(name, path, protocol, target, more string) string {
 		return fmt.Sprintf("%s\n[[links]]\nname = %q\npath = %q\nprotocol = %q\ntarget = %q\n%s\n", minimal, name, path, protocol, target, more)
 	}
+	transmission := func(host, more string) string {
+		return fmt.Sprintf("%s\n[sync]\nhost = %q\n%s\n", strings.Replace(minimal, "local", "sync", 1), host, more)
+	}
 	tests := []struct{ name, doc, want string }{
 		{"empty file", "", "mode"},
 		{"syntax", "mode = ", "ligne 1"},
 		{"duplicate key", "mode = \"local\"\n" + minimal, "mode"},
 		{"missing mode", strings.Replace(minimal, `mode = "local"`, "", 1), "mode"},
-		{"unsupported mode", strings.Replace(minimal, "local", "sync", 1), "sync"},
+		{"unsupported mode", strings.Replace(minimal, "local", "cloud", 1), "cloud"},
+		{"sync without section", strings.Replace(minimal, "local", "sync", 1), "sync.host"},
+		{"sync in local mode", minimal + "[sync]\nhost = \"ingest.example.test\"\n", "sync : section"},
+		{"sync without credentials", transmission("ingest.example.test", ""), "obligatoires"},
+		{"sync with both credentials", transmission("ingest.example.test", "client_cert = \"/c\"\nclient_key = \"/k\"\ntoken_file = \"/t\""), "s'excluent"},
+		{"sync without key", transmission("ingest.example.test", "client_cert = \"/c\""), "client_key"},
+		{"sync relative path", transmission("ingest.example.test", "token_file = \"token\""), "sync.token_file"},
+		{"sync url", transmission("https://ingest.example.test", "token_file = \"/t\""), "sync.host"},
+		{"sync port", transmission("ingest.example.test:8443", "token_file = \"/t\""), "sync.host"},
+		{"sync address", transmission("100.64.0.1", "token_file = \"/t\""), "sync.host"},
+		{"sync short name", transmission("ingest", "token_file = \"/t\""), "sync.host"},
+		{"sync secret in the file", transmission("ingest.example.test", "token = \"hunter2\""), "sync.token"},
 		{"unknown root key", "bogus = 1\n" + minimal, "bogus"},
 		{"unknown nested key", minimal + "segmentz = []\n", "inventory.segmentz"},
 		{"link without name", link("", "lan", "icmp", "192.168.1.1", ""), "links[1]"},
@@ -215,6 +229,22 @@ func TestParseReportsEveryProblem(t *testing.T) {
 
 func TestLinkSecretsAreNotQuoted(t *testing.T) {
 	_, err := Parse([]byte(minimal + "[[links]]\nname = \"a\"\npath = \"internet\"\nprotocol = \"https\"\ntarget = \"https://me:hunter2@example.com/?hunter2\"\n"))
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSync(t *testing.T) {
+	cfg, err := Load("../../examples/transmission.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Sync{Host: "ingest.exemple.ts.net", ClientCert: "/etc/probe/client.pem", ClientKey: "/etc/probe/client.key"}
+	if cfg.Mode != ModeSync || cfg.Sync != want {
+		t.Errorf("sync = %+v", cfg.Sync)
+	}
+	// A secret pasted at the wrong place is not repeated.
+	_, err = Parse([]byte(strings.Replace(minimal, "local", "sync", 1) + "[sync]\nhost = \"https://me:hunter2@x.test\"\ntoken_file = \"hunter2\"\n"))
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("err = %v", err)
 	}

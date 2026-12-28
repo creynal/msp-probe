@@ -2,14 +2,15 @@
 
 Proposition à relire avec l'équipe qui développe l'API. La sonde initie toutes les requêtes. L'API acquitte ou signale une erreur prévue, et ne commande jamais rien.
 
-Un récepteur de référence, utilisé par les tests, applique ces règles : `internal/ingesttest`.
+Un récepteur de référence et un faux serveur HTTPS, utilisés par les tests, appliquent ces règles : `internal/ingesttest`. Le client est `internal/syncer`.
 
 ## Requête
 
-`POST /v1/probe/batches` en HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, un lot par requête. Le client arrive en P13 et le transport privé en P14.
+`POST /v1/probe/batches` en HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, un lot par requête, port 443. TLS 1.2 au minimum. Le transport privé arrive en P14 : d'ici là, la sonde n'envoie rien.
 
-- **Fréquence** : toutes les 5 min, avec un décalage propre à chaque sonde. S'il reste des événements, les lots suivants partent à la suite.
+- **Fréquence** : toutes les 5 min, avec un décalage propre à chaque sonde. S'il reste des événements, les lots suivants partent à une seconde d'intervalle.
 - **Taille** : 500 événements et 1 Mio de données au plus avant compression. Un événement seul plus gros forme son propre lot. L'API devrait accepter 2 Mio décompressés.
+- **Authentification** : certificat client propre à la sonde, de préférence, ou `Authorization: Bearer <jeton>` avec un jeton propre à la sonde. Les deux doivent être révocables individuellement. À choisir par l'équipe de l'API.
 - **Identité** : l'API déduit la sonde, le client et le site de l'**authentification**. `probe_uuid` sert seulement de contrôle : s'il ne correspond pas, refuser la requête. Aucun champ ne désigne un client ou un site.
 
 | Champ du lot | Sens |
@@ -217,7 +218,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 
 ## Réponse
 
-`200` avec le résultat par événement :
+`200`, `Content-Type: application/json`, sans compression, avec le résultat par événement :
 
 ```json
 {
@@ -227,21 +228,23 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 }
 ```
 
-- Un événement non cité reste dans la file et sera renvoyé : l'acquittement partiel est donc permis.
+- Un événement non cité reste dans la file et sera renvoyé : l'acquittement partiel est donc permis. La sonde attend alors l'envoi périodique suivant. Une réponse qui ne cite aucun événement est traitée comme une panne.
 - `rejected` est définitif : l'événement est isolé sur la sonde, signalé par `probe status` et jamais renvoyé. Codes admis : `invalid`, `unsupported_type`, `too_large`. Pour un problème passager, ne pas citer l'événement.
-- La sonde refuse en bloc, sans rien effacer, une réponse qui cite un événement non envoyé ou deux fois le même, ou qui contient un code ou un champ inconnu. Une réponse ne peut donc transporter ni commande, ni URL, ni configuration.
+- La sonde refuse en bloc, sans rien effacer, une réponse qui cite un événement non envoyé ou deux fois le même, ou qui contient un code inconnu, un champ inconnu ou répété. Une réponse ne peut donc transporter ni commande, ni URL, ni configuration.
 - Taille maximale : 128 Kio.
 
 Erreurs portant sur toute la requête, sans effacement côté sonde :
 
-| Statut | Sens | Conduite prévue de la sonde (P13) |
+| Statut | Sens | Conduite de la sonde |
 |---|---|---|
-| `400` | Lot illisible, version non prise en charge ou `probe_uuid` différent | Défaut signalé, nouvel essai espacé |
-| `401`, `403` | Authentification refusée ou révoquée | Défaut signalé, essais répétés suspendus |
-| `409` | Le flux contient des `seq` déjà utilisés par d'autres événements | Nouveau flux, puis inventaire complet |
-| `413` | Lot trop gros | Lots plus petits |
-| `429`, `503` | Limitation ou indisponibilité | `Retry-After` respecté, dans la limite d'une heure |
-| Autre, dont toute redirection | Imprévu | Nouvel essai, délai croissant et plafonné |
+| `400` | Lot illisible, version non prise en charge ou `probe_uuid` différent | Défaut signalé, nouvel essai après une heure |
+| `401`, `403` | Authentification refusée ou révoquée | Défaut signalé. Nouvel essai après 6 h, au redémarrage, ou dans les 5 min si les fichiers d'identification changent |
+| `409` | Le flux contient des `seq` déjà utilisés par d'autres événements | Nouveau flux, nouvel essai après 30 s, puis inventaire complet |
+| `413` | Lot trop gros | Lots deux fois plus petits. Un événement refusé seul est isolé, comme un rejet `too_large`, à raison d'un par essai |
+| `429`, `503` | Limitation ou indisponibilité | `Retry-After` respecté, entre 30 s et une heure. Absent : comme ci-dessous |
+| Autre, dont toute redirection | Imprévu | Nouvel essai après 30 s, délai doublé à chaque échec jusqu'à une heure |
+
+Chaque délai est allongé au hasard d'un quart au plus, pour que les sondes ne reviennent pas toutes ensemble. Une requête sans réponse complète est abandonnée après une minute. Un certificat client refusé pendant la négociation TLS est traité comme un `401`, ou comme une simple coupure si la connexion se ferme avant que la sonde lise le refus. Un `401` ou un `403` donne donc un diagnostic plus sûr.
 
 L'API devrait répondre `409` si un `seq` déjà traité dans ce flux arrive avec un autre `id`.
 

@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P12.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a encore ni service systemd, ni transmission. Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P13.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a pas encore de service systemd. Le client de transmission existe, mais pas le transport privé : rien n'est encore envoyé. Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -41,11 +41,11 @@ probe help
 
 ## Configuration
 
-Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnue est refusée, y compris celles des modules pas encore développés (AD, SNMP, API).
+Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnue est refusée, y compris celles des modules pas encore développés (AD, SNMP).
 
 | Clé | Obligatoire | Règle |
 |---|---|---|
-| `mode` | oui | `"local"`, seule valeur prise en charge : aucune transmission |
+| `mode` | oui | `"local"` : aucune transmission. `"sync"` : voir « Transmission » |
 | `inventory.interfaces` | oui | Noms exacts, sans motif. `lo` est refusée |
 | `inventory.segments` | oui | Réseaux RFC 1918 (`/16` au plus large) ou `fc00::/7` (`/48` au plus large), sans chevauchement |
 | `inventory.exclusions` | non | Adresses ou réseaux inclus dans un segment |
@@ -57,6 +57,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `reverse_dns.server` | non | Adresse privée du serveur. Absente : aucune requête DNS |
 | `reverse_dns.every` | non | Durée de `1h` à `168h` avant de redemander un nom, par défaut `24h` |
 | `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
+| `[sync]` | si `mode = "sync"` | Voir « Transmission ». Refusée en mode `local` |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
 
 Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globales, ne peut pas les déclarer comme segment. `check-config` ne vérifie pas que les interfaces existent sur la machine.
@@ -115,6 +116,21 @@ Facultatives, voir [examples/liens.toml](examples/liens.toml). Chaque section `[
 - **HTTPS** : certificat validé avec les autorités du système. Une autorité interne doit donc y être installée. Les redirections et les proxys ne sont pas suivis, et le contenu n'est pas lu.
 - **`probe status`** montre la dernière période de chaque lien. Une cible en panne ne change pas le code de sortie : la sonde fonctionne, c'est son résultat. Une mesure impossible à émettre donne le code 4.
 
+## Transmission
+
+`mode = "sync"` et la section `[sync]`, voir [examples/transmission.toml](examples/transmission.toml). **Ne pas l'activer chez un client avant P14** : le transport privé (tsnet) n'existe pas encore. La sonde garde alors tout en file, sans limite de taille avant P16, et `probe status` signale le défaut avec le code 4. Rien ne part par le réseau de la machine.
+
+| Clé | Obligatoire | Règle |
+|---|---|---|
+| `sync.host` | oui | Nom complet de l'API, sans `https://` ni port |
+| `sync.client_cert`, `sync.client_key` | l'un ou l'autre | Certificat propre à la sonde et sa clé, au format PEM |
+| `sync.token_file` | l'un ou l'autre | Fichier contenant un jeton propre à la sonde, de 16 à 4096 caractères |
+| `sync.ca_file` | non | Autorité de l'API. Absente : autorités du système |
+
+- **Secrets** : jamais dans le TOML. Les fichiers de clé et de jeton doivent être en mode 0600. Les credentials systemd sont acceptés. `check-config` vérifie les chemins, pas les fichiers, qui sont relus à chaque envoi : un renouvellement ne demande pas de redémarrage.
+- **Rythme** : toutes les 5 min, à un instant propre à chaque sonde. En cas de panne, les essais s'espacent jusqu'à une heure environ. Le détail est dans [docs/ingestion.md](docs/ingestion.md).
+- **Arrêt** : le dernier état de santé reste en file et part au démarrage suivant.
+
 ## État local
 
 Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec `probe.db-wal` et `probe.db-shm`) et `probe.lock`.
@@ -126,7 +142,7 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - Ne pas copier `probe.db` seul pendant que la sonde fonctionne : les dernières écritures peuvent être dans le WAL.
 - Une coupure de courant peut faire perdre les toutes dernières écritures, sans corrompre la base (`synchronous=NORMAL`, choisi pour ménager les cartes SD).
 
-La table `outbox` contiendra ce qui attend d'être transmis. En mode `local`, elle reste vide : personne ne la viderait. L'activation ultérieure de la transmission enverra d'abord un inventaire complet.
+La table `outbox` contient ce qui attend d'être transmis. En mode `local`, elle reste vide : personne ne la viderait. L'activation ultérieure de la transmission enverra d'abord un inventaire complet.
 
 ## Inventaire
 

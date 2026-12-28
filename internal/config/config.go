@@ -18,8 +18,12 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-// ModeLocal keeps every result on the probe: no enrolment, no transmission.
-const ModeLocal = "local"
+const (
+	// ModeLocal keeps every result on the probe: no enrolment, no transmission.
+	ModeLocal = "local"
+	// ModeSync also sends them to the private API.
+	ModeSync = "sync"
+)
 
 const (
 	maxFileSize = 1 << 20
@@ -54,6 +58,16 @@ type Config struct {
 	Verification Verification `toml:"verification"`
 	ReverseDNS   ReverseDNS   `toml:"reverse_dns"`
 	Links        []Link       `toml:"links"`
+	Sync         Sync         `toml:"sync"`
+}
+
+// Sync designates the private API and the files that hold the secrets.
+type Sync struct {
+	Host       string `toml:"host"`        // the port and the path are fixed
+	ClientCert string `toml:"client_cert"` // with client_key, or else token_file
+	ClientKey  string `toml:"client_key"`
+	TokenFile  string `toml:"token_file"`
+	CAFile     string `toml:"ca_file"` // absent: authorities of the system
 }
 
 // Verification sends ARP requests. It is off by default: each part needs
@@ -219,10 +233,15 @@ func (c Config) validate() error {
 
 	switch c.Mode {
 	case ModeLocal:
+		if c.Sync != (Sync{}) {
+			fail("sync : section sans effet en mode %q, à retirer", ModeLocal)
+		}
+	case ModeSync:
+		errs = append(errs, c.Sync.validate()...)
 	case "":
-		fail("mode : valeur obligatoire, %q attendu", ModeLocal)
+		fail("mode : valeur obligatoire, %q ou %q attendu", ModeLocal, ModeSync)
 	default:
-		fail("mode : valeur %q non prise en charge, %q attendu", c.Mode, ModeLocal)
+		fail("mode : valeur %q non prise en charge, %q ou %q attendu", c.Mode, ModeLocal, ModeSync)
 	}
 
 	if dir := c.Storage.StateDir; !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
@@ -300,6 +319,31 @@ func (c Config) validate() error {
 		fail("reverse_dns.every : %s hors limites, entre %s et %s attendu", d, minReverseEvery, maxReverseEvery)
 	}
 	return errors.Join(append(errs, c.validateLinks()...)...)
+}
+
+func (s Sync) validate() (errs []error) {
+	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	// The host is not quoted: it could be a URL holding a secret.
+	if _, err := netip.ParseAddr(s.Host); err == nil || !strings.Contains(s.Host, ".") || strings.HasSuffix(s.Host, ".") || len(s.Host) > 253 || !hostName.MatchString(s.Host) {
+		fail("sync.host : nom complet attendu, sans https:// ni port, exemple \"ingest.exemple.ts.net\"")
+	}
+	certificate := s.ClientCert != "" || s.ClientKey != ""
+	switch {
+	case certificate && s.TokenFile != "":
+		fail("sync : client_cert et token_file s'excluent")
+	case certificate && (s.ClientCert == "" || s.ClientKey == ""):
+		fail("sync : client_cert et client_key vont ensemble")
+	case !certificate && s.TokenFile == "":
+		fail("sync : client_cert et client_key, ou token_file, obligatoires")
+	}
+	for _, f := range []struct{ key, path string }{
+		{"client_cert", s.ClientCert}, {"client_key", s.ClientKey}, {"token_file", s.TokenFile}, {"ca_file", s.CAFile},
+	} {
+		if f.path != "" && (!filepath.IsAbs(f.path) || filepath.Clean(f.path) != f.path) {
+			fail("sync.%s : chemin de fichier absolu et normalisé attendu", f.key) // not quoted either
+		}
+	}
+	return errs
 }
 
 // Linux limits interface names to 15 bytes.

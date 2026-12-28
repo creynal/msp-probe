@@ -219,6 +219,10 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	for _, l := range cfg.Links {
 		add(health.LinkPrefix+l.Name, true)
 	}
+	if s.Sync.Enabled = cfg.Mode == config.ModeSync; s.Sync.Enabled {
+		add(health.Sync, true)
+		s.Sync.Last = s.Collectors[len(s.Collectors)-1].LastSuccess
+	}
 }
 
 func (s *status) describe(cfg config.Config, devices []inventory.Device) {
@@ -292,6 +296,7 @@ func label(collector string) string {
 	}
 	return map[string]string{
 		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
+		health.Sync: "transmission",
 	}[collector]
 }
 
@@ -348,7 +353,14 @@ func (s *status) text() string {
 	} else {
 		line("Dernière observation : il y a %s", age(s.GeneratedAt, *s.LastObservation))
 	}
-	line("Synchronisation : désactivée (mode local)")
+	switch q := s.Sync.Queue; {
+	case !s.Sync.Enabled:
+		line("Synchronisation : désactivée (mode local)")
+	case s.Sync.Last == nil:
+		line("Synchronisation : aucun envoi réussi, %d événements en attente", q.Pending)
+	default:
+		line("Synchronisation : dernier envoi réussi il y a %s, %d événements en attente", age(s.GeneratedAt, *s.Sync.Last), q.Pending)
+	}
 	return b.String()
 }
 

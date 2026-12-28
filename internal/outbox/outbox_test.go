@@ -92,7 +92,7 @@ func (p *probe) pass(d time.Duration) { p.now = p.now.Add(d) }
 func (p *probe) next() (b outbox.Batch) {
 	p.t.Helper()
 	p.update(func(tx *sql.Tx) (err error) {
-		b, err = outbox.Next(p.t.Context(), tx, p.s.Probe().UUID, p.now)
+		b, err = outbox.Next(p.t.Context(), tx, p.s.Probe().UUID, p.now, outbox.MaxEvents)
 		return err
 	})
 	return b

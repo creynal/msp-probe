@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"uuid"
 
@@ -24,6 +25,7 @@ type Receiver struct {
 	probe, stream uuid.UUID
 	seen          map[uuid.UUID]bool // events already processed
 	known         map[uuid.UUID]int64
+	numbers       map[int64]uuid.UUID // events of the stream
 	healthSeq     int64
 	floor         int64 // first number of the last complete snapshot
 	snapshots     map[uuid.UUID]*snapshot
@@ -44,6 +46,7 @@ func New(probe uuid.UUID) *Receiver {
 var (
 	ErrProbe   = errors.New("probe_mismatch")
 	ErrVersion = errors.New("unsupported_version")
+	ErrStream  = errors.New("stream_conflict")
 )
 
 // Receive processes a batch and acknowledges its events.
@@ -55,9 +58,16 @@ func (r *Receiver) Receive(b outbox.Batch) (outbox.Response, error) {
 	if b.ProbeUUID != r.probe {
 		return response, ErrProbe // the identity comes from the authentication
 	}
-	if b.Stream != r.stream { // numbers of different streams do not compare
+	if b.Stream == r.stream {
+		for _, e := range b.Events {
+			if id, ok := r.numbers[e.Seq]; ok && id != e.ID {
+				return response, ErrStream // refused as a whole
+			}
+		}
+	} else { // numbers of different streams do not compare
 		r.stream, r.healthSeq, r.floor = b.Stream, 0, 0
 		r.known, r.snapshots = make(map[uuid.UUID]int64), make(map[uuid.UUID]*snapshot)
+		r.numbers = make(map[int64]uuid.UUID)
 		for id := range r.Devices {
 			r.known[id] = 0
 		}
@@ -76,7 +86,7 @@ func (r *Receiver) Receive(b outbox.Batch) (outbox.Response, error) {
 			response.Rejected = append(response.Rejected, outbox.Rejection{ID: e.ID, Code: code})
 			continue
 		}
-		r.seen[e.ID] = true
+		r.seen[e.ID], r.numbers[e.Seq] = true, e.ID
 		response.Accepted = append(response.Accepted, e.ID)
 	}
 	return response, nil
@@ -180,7 +190,7 @@ func Strict(data []byte, v any) error {
 	if err := d.Decode(v); err != nil {
 		return err
 	}
-	if d.More() {
+	if _, err := d.Token(); err != io.EOF {
 		return errors.New("données après le document")
 	}
 	return nil

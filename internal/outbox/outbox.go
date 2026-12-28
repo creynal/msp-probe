@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	json2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -23,8 +24,10 @@ const (
 
 	maxPageDevices = 100
 	maxPageBytes   = 128 << 10
-	maxBatchEvents = 500
 	maxBatchBytes  = 1 << 20
+
+	// MaxEvents is the size limit of a batch.
+	MaxEvents = 500
 )
 
 // Change is what a transaction just wrote.
@@ -300,8 +303,9 @@ func Count(ctx context.Context, tx *sql.Tx) (c Counts, err error) {
 	return c, err
 }
 
-// Next returns the oldest events, or none. Nothing changes until Settle.
-func Next(ctx context.Context, tx *sql.Tx, probe uuid.UUID, now time.Time) (Batch, error) {
+// Next returns the oldest events, at most limit, or none. Nothing changes
+// until Settle.
+func Next(ctx context.Context, tx *sql.Tx, probe uuid.UUID, now time.Time, limit int) (Batch, error) {
 	b := Batch{SchemaVersion: SchemaVersion, ProbeUUID: probe, SentAt: now.UTC(), Events: []Event{}}
 	var stream string
 	err := tx.QueryRowContext(ctx, "SELECT stream FROM sync_state").Scan(&stream)
@@ -314,7 +318,7 @@ func Next(ctx context.Context, tx *sql.Tx, probe uuid.UUID, now time.Time) (Batc
 	if b.Stream, err = uuid.Parse(stream); err != nil {
 		return b, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT seq, uuid, type, at, data FROM outbox WHERE rejected IS NULL ORDER BY seq LIMIT ?", maxBatchEvents)
+	rows, err := tx.QueryContext(ctx, "SELECT seq, uuid, type, at, data FROM outbox WHERE rejected IS NULL ORDER BY seq LIMIT ?", min(limit, MaxEvents))
 	if err != nil {
 		return b, err
 	}
@@ -343,6 +347,14 @@ func Next(ctx context.Context, tx *sql.Tx, probe uuid.UUID, now time.Time) (Batc
 // ErrResponse means that a response does not match the request. Nothing is
 // deleted from the queue.
 var ErrResponse = errors.New("réponse incohérente de l'API")
+
+// ParseResponse accepts nothing but the expected fields, each at most once.
+func ParseResponse(text []byte) (r Response, err error) {
+	if err := json2.Unmarshal(text, &r, json2.RejectUnknownMembers(true)); err != nil {
+		return r, fmt.Errorf("%w : JSON inattendu", ErrResponse) // the content is not trusted, even in a log
+	}
+	return r, nil
+}
 
 // Settle deletes the accepted events and isolates the rejected ones, which
 // no longer block the others.

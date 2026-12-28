@@ -17,7 +17,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P10 | validée |
 | P11 | validée |
 | P12 | validée |
-| P13 à P23 | à faire |
+| P13 | validée |
+| P14 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -451,3 +452,39 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : relecture du contrat, puis P13, client HTTPS et faux serveur.
+
+## P13 — Client HTTPS et faux serveur de test (2026-12-28)
+
+**Plateforme** : identique à P09. Aucun réseau ni root requis : le faux serveur est joint par des canaux en mémoire, en temps simulé.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris. Ils ont révélé des accès concurrents dans le banc d'essai, corrigés ; aucun dans la sonde |
+| `make -j2 build-linux` | Réussi : 19,2 Mo (AMD64), 18,1 Mo (ARM64) |
+| Tests `internal/syncer` | Réussis, couverture 92 % |
+| 23 pannes, une par une | Réussies : 400, 429, 500, 503, 204, redirection, coupure avant et après réception, silence, réponse sans fin, excessive, tronquée ou incohérente, commande, événement jamais envoyé. Rien n'est effacé et les mêmes identifiants repartent |
+| 401 et 403 | Un seul essai en 5 h, un autre après 6 h, reprise dans les 5 min après changement du jeton |
+| Panne d'une semaine, simulée | Délais de 30 s à une heure, une seule ligne de journal, reprise complète |
+| Certificats | Réussis : certificat client accepté, certificat d'une autre autorité refusé (signalé parfois comme une simple coupure), API d'une autre autorité ou d'un autre nom refusée avant tout envoi |
+| Service complet (`observe`) avec les trames « box seule » | Réussi : sans transport, défaut signalé et données gardées. Avec transport, les 9 appareils arrivent au récepteur |
+| 9 mutations volontaires du code | Détectées. L'une ne l'était pas d'abord (limite de taille de la réponse) : test corrigé |
+
+**Décisions**
+
+- Le client reçoit son transport de l'extérieur et lui passe le nom de l'API sans le résoudre. `run` fournit un transport qui échoue toujours, jusqu'à P14. Aucun repli.
+- Deux authentifications possibles, certificat client ou jeton, en attendant le choix de l'équipe de l'API.
+- Après un acquittement partiel, la sonde attend l'envoi périodique suivant.
+- Un événement refusé seul par un `413` est isolé, un seul par essai, pour qu'une API mal réglée ne vide pas la file.
+- `409` : nouveau flux, puis inventaire complet.
+
+**Limites**
+
+- `mode = "sync"` est accepté mais n'envoie rien avant P14, et la file n'est pas bornée avant P16 : ne pas l'activer chez un client.
+- Le dernier état de santé, écrit à l'arrêt, ne part qu'au démarrage suivant.
+- Client jamais essayé contre une vraie API ni à travers un vrai réseau.
+
+**Tests manquants** : ARM64, durée sur Raspberry Pi avec 1 000 appareils.
+
+**Blocages** : aucun pour P13. P14 exige un tailnet de test réel.
+
+**Prochaine action** : P14, tsnet et enrôlement privé.
