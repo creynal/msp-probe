@@ -84,9 +84,52 @@ type holding struct {
 // Read returns every device, oldest first. The order and content depend
 // only on the database and on the freshness reference.
 func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error) {
+	return read(ctx, tx, freshness, "", "")
+}
+
+// ReadAround returns the given devices and those sharing an identifier with
+// them, e.g. the previous user of an address. A merged device is replaced
+// by the one that absorbed it.
+func ReadAround(ctx context.Context, tx *sql.Tx, freshness Freshness, ids []uuid.UUID) ([]Device, error) {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = id.String()
+	}
+	list, err := json.Marshal(names)
+	if err != nil {
+		return nil, err
+	}
+	const given = "SELECT coalesce(merged_into, id) FROM devices WHERE uuid IN (SELECT value FROM json_each(?1))"
+	const held = "(kind, scope, value) IN (SELECT kind, scope, value FROM device_identifiers WHERE device_id IN (" + given + "))"
+	var rows []int64
+	if err := each(ctx, tx, given+" UNION SELECT device_id FROM device_identifiers WHERE "+held, func(r *sql.Rows) error {
+		var id int64
+		err := r.Scan(&id)
+		rows = append(rows, id)
+		return err
+	}, string(list)); err != nil {
+		return nil, err
+	}
+	selection, err := json.Marshal(rows)
+	if err != nil {
+		return nil, err
+	}
+	return read(ctx, tx, freshness, "IN (SELECT value FROM json_each(?1))", string(selection))
+}
+
+// read restricts the devices with an SQL condition on their row, if any.
+func read(ctx context.Context, tx *sql.Tx, freshness Freshness, condition, selection string) ([]Device, error) {
+	where, and, held := "", "", ""
+	var args []any
+	if condition != "" {
+		where, and = "WHERE device_id "+condition, "AND id "+condition
+		// The other holders tell whether an address was reassigned.
+		held = "WHERE (kind, scope, value) IN (SELECT kind, scope, value FROM device_identifiers " + where + ")"
+		args = []any{selection}
+	}
 	devices := []Device{}
 	index := make(map[int64]int)
-	err := each(ctx, tx, "SELECT id, uuid, first_seen, last_seen, documented_at FROM devices WHERE merged_into IS NULL ORDER BY id",
+	err := each(ctx, tx, "SELECT id, uuid, first_seen, last_seen, documented_at FROM devices WHERE merged_into IS NULL "+and+" ORDER BY id",
 		func(rows *sql.Rows) error {
 			var id int64
 			var text string
@@ -102,7 +145,7 @@ func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error
 				Roles: []Evidence{}, Services: []SeenService{},
 			})
 			return err
-		})
+		}, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -111,12 +154,14 @@ func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error
 	var group []holding
 	flush := func() {
 		for i, h := range group {
-			addIdentifier(&devices[index[h.device]], h, group, i == len(group)-1)
+			if at, ok := index[h.device]; ok {
+				addIdentifier(&devices[at], h, group, i == len(group)-1)
+			}
 		}
 		group = group[:0]
 	}
 	err = each(ctx, tx, `SELECT device_id, kind, scope, value, first_seen, last_seen FROM device_identifiers
-		ORDER BY kind, scope, value, last_seen, first_seen, id`,
+		`+held+` ORDER BY kind, scope, value, last_seen, first_seen, id`,
 		func(rows *sql.Rows) error {
 			var h holding
 			var first, last int64
@@ -129,14 +174,14 @@ func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error
 			}
 			group = append(group, h)
 			return nil
-		})
+		}, args...)
 	if err != nil {
 		return nil, err
 	}
 	flush()
 
 	facts := make([]map[string][]Evidence, len(devices)) // by attribute
-	err = each(ctx, tx, "SELECT device_id, attribute, source, value, confidence, rule, first_observed, last_observed FROM observations ORDER BY id",
+	err = each(ctx, tx, "SELECT device_id, attribute, source, value, confidence, rule, first_observed, last_observed FROM observations "+where+" ORDER BY id",
 		func(rows *sql.Rows) error {
 			var device int64
 			var attribute string
@@ -152,12 +197,12 @@ func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error
 			}
 			facts[i][attribute] = append(facts[i][attribute], e)
 			return nil
-		})
+		}, args...)
 	if err != nil {
 		return nil, err
 	}
 	err = each(ctx, tx, `SELECT device_id, type, instance, source, properties, first_observed, last_observed FROM device_services
-		ORDER BY device_id, type, instance, source`,
+		`+where+` ORDER BY device_id, type, instance, source`,
 		func(rows *sql.Rows) error {
 			var device, first, last int64
 			var properties string
@@ -172,7 +217,7 @@ func Read(ctx context.Context, tx *sql.Tx, freshness Freshness) ([]Device, error
 			}
 			d.Services = append(d.Services, s)
 			return nil
-		})
+		}, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -205,8 +250,8 @@ func (d *Device) describe(facts map[string][]Evidence) {
 	d.Type = summarizeType(d.Attributes[AttrType])
 }
 
-func each(ctx context.Context, tx *sql.Tx, query string, scan func(*sql.Rows) error) error {
-	rows, err := tx.QueryContext(ctx, query)
+func each(ctx context.Context, tx *sql.Tx, query string, scan func(*sql.Rows) error, args ...any) error {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}

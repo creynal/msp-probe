@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P11.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a encore ni service systemd, ni synchronisation.
+**État : P12.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a encore ni service systemd, ni transmission. Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -125,6 +125,8 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - Une base écrite par une version plus récente est refusée. Un retour arrière peut donc exiger de restaurer la sauvegarde de la base.
 - Ne pas copier `probe.db` seul pendant que la sonde fonctionne : les dernières écritures peuvent être dans le WAL.
 - Une coupure de courant peut faire perdre les toutes dernières écritures, sans corrompre la base (`synchronous=NORMAL`, choisi pour ménager les cartes SD).
+
+La table `outbox` contiendra ce qui attend d'être transmis. En mode `local`, elle reste vide : personne ne la viderait. L'activation ultérieure de la transmission enverra d'abord un inventaire complet.
 
 ## Inventaire
 

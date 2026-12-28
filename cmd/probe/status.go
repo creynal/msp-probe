@@ -20,6 +20,7 @@ import (
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
+	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/store"
 )
 
@@ -67,9 +68,9 @@ type linkStatus struct {
 }
 
 type syncStatus struct {
-	Enabled bool       `json:"enabled"`
-	Last    *time.Time `json:"last_success"`
-	Queue   int        `json:"queue"`
+	Enabled bool          `json:"enabled"`
+	Last    *time.Time    `json:"last_success"`
+	Queue   outbox.Counts `json:"queue"`
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
@@ -142,6 +143,12 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 				status.Last = &r
 			}
 			s.Links = append(s.Links, status)
+		}
+		if s.Sync.Queue, err = outbox.Count(ctx, tx); err != nil {
+			return err
+		}
+		if n := s.Sync.Queue.Rejected; n > 0 {
+			s.problem("%d événements refusés par l'API", n)
 		}
 		return tx.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE type = ? AND at > ?",
 			inventory.EventDeviceNew, s.GeneratedAt.Add(-24*time.Hour).UnixMilli()).Scan(&s.NewLastDay)

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"uuid"
 
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/collect"
@@ -27,6 +28,7 @@ import (
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
+	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/store"
 )
 
@@ -175,17 +177,7 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		Interfaces: cfg.Inventory.Interfaces, RecentAfter: cfg.Inventory.RecentAfter.Duration,
 		Open: open, Now: clock, Log: log, Version: version,
 		Write: func(ctx context.Context, batch collect.Batch) error {
-			return s.Update(ctx, func(tx *sql.Tx) error {
-				for _, o := range batch.Observations {
-					if _, err := inventory.Apply(ctx, tx, o); err != nil {
-						return err
-					}
-				}
-				if err := measure.Save(ctx, tx, batch.Links); err != nil {
-					return err
-				}
-				return health.Record(ctx, tx, batch.Health)
-			})
+			return s.Update(ctx, func(tx *sql.Tx) error { return save(ctx, tx, cfg, batch) })
 		},
 	}
 	known := func(ctx context.Context) (list []inventory.Location, err error) {
@@ -221,6 +213,29 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { runner.Run(ctx, sink) })
 	}
 	return listener.Run(ctx)
+}
+
+// save is the only way to persist results. The queue is not fed in local
+// mode, where nobody would ever empty it: a snapshot makes up for it later.
+func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batch) error {
+	var touched []uuid.UUID
+	for _, o := range batch.Observations {
+		r, err := inventory.Apply(ctx, tx, o)
+		if err != nil {
+			return err
+		}
+		touched = append(touched, r.Device)
+	}
+	if err := measure.Save(ctx, tx, batch.Links); err != nil {
+		return err
+	}
+	if err := health.Record(ctx, tx, batch.Health); err != nil {
+		return err
+	}
+	if cfg.Mode == config.ModeLocal {
+		return nil
+	}
+	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Health: batch.Health, RecentAfter: cfg.Inventory.RecentAfter.Duration})
 }
 
 func links(cfg config.Config) []measure.Link {

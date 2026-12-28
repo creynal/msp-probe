@@ -129,6 +129,32 @@ var migrations = []string{
 	) STRICT;
 	CREATE INDEX link_metrics_link ON link_metrics (link, id);
 	CREATE INDEX link_metrics_end ON link_metrics (ended_at);`,
+
+	// See docs/ingestion.md. AUTOINCREMENT never reuses a number, even once
+	// the acknowledged events are deleted.
+	`CREATE TABLE outbox (
+		seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+		uuid     TEXT    NOT NULL UNIQUE,
+		type     TEXT    NOT NULL,
+		at       INTEGER NOT NULL,
+		data     TEXT    NOT NULL, -- JSON object
+		rejected TEXT              -- code given by the API; never sent again
+	) STRICT;
+	CREATE INDEX outbox_rejected ON outbox (seq) WHERE rejected IS NOT NULL;
+
+	CREATE TABLE sync_state (
+		id            INTEGER PRIMARY KEY CHECK (id = 1),
+		stream        TEXT    NOT NULL, -- scope of the sequence numbers
+		last_event    INTEGER NOT NULL, -- last row of events queued
+		next_sweep    INTEGER NOT NULL,
+		next_snapshot INTEGER NOT NULL
+	) STRICT;
+
+	-- What the queue last said about each device.
+	CREATE TABLE device_sync (
+		device_id INTEGER PRIMARY KEY REFERENCES devices (id),
+		digest    TEXT    NOT NULL
+	) STRICT;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

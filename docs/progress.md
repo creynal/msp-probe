@@ -16,7 +16,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P09 | validée |
 | P10 | validée |
 | P11 | validée |
-| P12 à P23 | à faire |
+| P12 | validée |
+| P13 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -415,4 +416,38 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
 
-**Prochaine action** : P12, file transactionnelle et contrat d'ingestion.
+## P12 — File transactionnelle et contrat d'ingestion (2026-12-28)
+
+**Plateforme** : identique à P09. Aucun réseau ni root requis.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : 18,6 Mo (AMD64), 17,5 Mo (ARM64) |
+| Migration d'une copie de la base de l'essai LAN | Réussie, 37 appareils conservés |
+| Tests `internal/outbox` | Réussis : copie des fichiers avant et après validation, transaction annulée, ordre, rejeu, même identifiant après redémarrage, acquittement partiel, réponse incohérente, événement rejeté isolé, inventaire fragmenté, base restaurée |
+| Convergence, 4 séquences aléatoires | Réussie : malgré pertes, doublons et désordre, le récepteur de référence retrouve l'inventaire local et chaque nouveauté n'est annoncée qu'une fois |
+| Mutations volontaires du code | Détectées : ordre ignoré, instantané incomplet traité comme complet, fusion oubliée, flux non renouvelé, voisins non relus |
+| Exemples JSON de `docs/ingestion.md` | Décodés strictement et identiques à ce que produit le code |
+| Mesure ponctuelle, 1 000 appareils (AMD64) | Balayage complet : 0,1 s toutes les 5 min. Une observation : 7 ms. Confirmation des 1 000 : 0,46 s. Inventaire complet : 10 pages, 512 Ko, 35 Ko compressés (données synthétiques très régulières) |
+
+**Décisions**
+
+- Chaque changement transmet l'état complet de l'appareil, pas une différence : un message perdu ou tardif ne corrompt rien.
+- `last_seen` n'est pas transmis à chaque confirmation. L'API reçoit les changements d'état (`recent`, `stale`…), puis toutes les dates une fois par jour.
+- Un seul inventaire complet en attente à la fois.
+- Noms d'instance des services non transmis : ils contiennent souvent un nom de personne. Le nom de l'appareil l'est.
+- Identifiant de flux renouvelé si la base est restaurée d'une sauvegarde.
+- File non alimentée en mode `local`.
+
+**Limites**
+
+- `run` n'alimente pas encore la file, faute de mode de transmission : configuration et client en P13. L'alimentation est validée par les tests, pas encore par un service réel.
+- File non bornée et événements rejetés conservés : P16.
+- Le contrat est une proposition, à relire avec l'équipe qui développe l'API.
+
+**Tests manquants** : ARM64, durée sur Raspberry Pi avec 1 000 appareils.
+
+**Blocages** : aucun.
+
+**Prochaine action** : relecture du contrat, puis P13, client HTTPS et faux serveur.
