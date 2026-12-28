@@ -60,12 +60,20 @@ const (
 	// AttrDHCPLease is an address granted by a server. It proves neither
 	// that the device uses the address nor that it is still present.
 	AttrDHCPLease = "dhcp_lease"
+	// AttrNetBIOSServer is the bit field announced to the computer browser.
+	AttrNetBIOSServer    = "netbios_server_type"
+	AttrLLDPCapabilities = "lldp_capabilities" // enabled ones
+	AttrLLDPDescription  = "lldp_description"
+	// AttrManagementIP is declared by the device. It does not prove that it
+	// is used on the segment.
+	AttrManagementIP = "management_address"
 )
 
 var knownAttributes = map[string]bool{
 	AttrName: true, AttrType: true, AttrRole: true, AttrVendor: true,
 	AttrModel: true, AttrOS: true, AttrOSVersion: true,
 	AttrDHCPVendorClass: true, AttrDHCPParameters: true, AttrDHCPLease: true,
+	AttrNetBIOSServer: true, AttrLLDPCapabilities: true, AttrLLDPDescription: true, AttrManagementIP: true,
 }
 
 const maxValueBytes = 255
@@ -94,10 +102,13 @@ type ExternalID struct {
 // Service is what a device announces, e.g. through DNS-SD. It says what the
 // device offers, not what it is: a server may share a printer.
 type Service struct {
-	Type       string            `json:"type"` // e.g. "_ipp._tcp"
+	Type       string            `json:"type"` // e.g. "_ipp._tcp" or "upnp:Printer"
 	Instance   string            `json:"instance"`
 	Properties map[string]string `json:"properties"`
 }
+
+// UPnPPrefix marks a UPnP device type among the services.
+const UPnPPrefix = "upnp:"
 
 // Validate reports why Apply would reject the service, if it would.
 func (s Service) Validate() error {
@@ -119,7 +130,7 @@ func (s Service) Validate() error {
 }
 
 var (
-	serviceType = regexp.MustCompile(`^_[a-z0-9_-]{1,62}\._(tcp|udp)$`)
+	serviceType = regexp.MustCompile(`^(_[a-z0-9_-]{1,62}\._(tcp|udp)|` + UPnPPrefix + `[A-Za-z0-9_-]{1,64})$`)
 	propertyKey = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 )
 

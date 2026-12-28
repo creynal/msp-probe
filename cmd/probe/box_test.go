@@ -20,7 +20,7 @@ import (
 	"github.com/creynal/msp-probe/internal/store"
 )
 
-var update = flag.Bool("update", false, "réécrire testdata/box-seule/inventory.json")
+var update = flag.Bool("update", false, "réécrire les fichiers inventory.json de testdata")
 
 const boxDir = "../../testdata/box-seule"
 
@@ -81,8 +81,13 @@ func stableUUIDs(text string) string {
 }
 
 // TestBoxReplay runs the reference site from frames to the CLI output.
-func TestBoxReplay(t *testing.T) {
-	frames := readFrames(t, filepath.Join(boxDir, "frames.txt"))
+func TestBoxReplay(t *testing.T) { replaySite(t, boxDir) }
+
+// TestNeighborsReplay does the same with the other passive protocols.
+func TestNeighborsReplay(t *testing.T) { replaySite(t, "../../testdata/voisinage") }
+
+func replaySite(t *testing.T, site string) {
+	frames := readFrames(t, filepath.Join(site, "frames.txt"))
 	setClock(t, frames[0].at.Add(time.Hour))
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
@@ -142,7 +147,7 @@ func TestBoxReplay(t *testing.T) {
 	replay(frames[:len(frames)/2])
 	replay(frames[len(frames)/2:])
 	first := show()
-	golden := filepath.Join(boxDir, "inventory.json")
+	golden := filepath.Join(site, "inventory.json")
 	got := stableUUIDs(first)
 	if *update {
 		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {

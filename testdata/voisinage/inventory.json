@@ -1,0 +1,422 @@
+{
+  "schema_version": 1,
+  "rules_version": 3,
+  "probe_uuid": "uuid-0",
+  "generated_at": "2026-01-02T09:00:00Z",
+  "devices": [
+    {
+      "uuid": "uuid-1",
+      "type": "router",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:00:00Z",
+      "last_seen": "2026-01-02T08:00:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:01",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:00:00Z",
+          "last_seen": "2026-01-02T08:00:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.1",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:00:00Z",
+          "last_seen": "2026-01-02T08:00:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "type": {
+          "value": "router",
+          "source": "ssdp",
+          "confidence": "low",
+          "rule": "ssdp-device",
+          "observed_at": "2026-01-02T08:00:00Z"
+        }
+      },
+      "roles": [],
+      "services": [
+        {
+          "type": "upnp:InternetGatewayDevice",
+          "instance": "upnp",
+          "properties": {
+            "server": "ACME/1.0 UPnP/1.1 Box/2.3"
+          },
+          "source": "ssdp",
+          "first_seen": "2026-01-02T08:00:00Z",
+          "last_seen": "2026-01-02T08:00:00Z"
+        }
+      ]
+    },
+    {
+      "uuid": "uuid-2",
+      "type": "workstation",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:01:00Z",
+      "last_seen": "2026-01-02T08:02:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0a",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:01:00Z",
+          "last_seen": "2026-01-02T08:02:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.50",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:01:00Z",
+          "last_seen": "2026-01-02T08:02:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "name": {
+          "value": "PC-COMPTA",
+          "source": "netbios",
+          "confidence": "low",
+          "rule": "netbios-browser",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "netbios_server_type": {
+          "value": "0x00011003",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-browser",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "os": {
+          "value": "Windows",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-windows",
+          "observed_at": "2026-01-02T08:02:00Z"
+        },
+        "type": {
+          "value": "workstation",
+          "source": "netbios",
+          "confidence": "low",
+          "rule": "netbios-windows-workstation",
+          "observed_at": "2026-01-02T08:02:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-3",
+      "type": "server",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:03:00Z",
+      "last_seen": "2026-01-02T08:03:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0b",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:03:00Z",
+          "last_seen": "2026-01-02T08:03:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.10",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:03:00Z",
+          "last_seen": "2026-01-02T08:03:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "name": {
+          "value": "SRV-AD",
+          "source": "netbios",
+          "confidence": "low",
+          "rule": "netbios-browser",
+          "observed_at": "2026-01-02T08:03:00Z"
+        },
+        "netbios_server_type": {
+          "value": "0x0084102b",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-browser",
+          "observed_at": "2026-01-02T08:03:00Z"
+        },
+        "os": {
+          "value": "Windows",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-windows",
+          "observed_at": "2026-01-02T08:03:00Z"
+        },
+        "type": {
+          "value": "server",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-domain-controller",
+          "observed_at": "2026-01-02T08:03:00Z"
+        }
+      },
+      "roles": [
+        {
+          "value": "domain_controller",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-domain-controller",
+          "observed_at": "2026-01-02T08:03:00Z"
+        }
+      ],
+      "services": []
+    },
+    {
+      "uuid": "uuid-4",
+      "type": "unknown",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:04:00Z",
+      "last_seen": "2026-01-02T08:04:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0c",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:04:00Z",
+          "last_seen": "2026-01-02T08:04:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.11",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:04:00Z",
+          "last_seen": "2026-01-02T08:04:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "name": {
+          "value": "NAS",
+          "source": "netbios",
+          "confidence": "low",
+          "rule": "netbios-browser",
+          "observed_at": "2026-01-02T08:04:00Z"
+        },
+        "netbios_server_type": {
+          "value": "0x00809a03",
+          "source": "netbios",
+          "confidence": "medium",
+          "rule": "netbios-browser",
+          "observed_at": "2026-01-02T08:04:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-5",
+      "type": "switch",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:05:00Z",
+      "last_seen": "2026-01-02T08:05:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:20",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:05:00Z",
+          "last_seen": "2026-01-02T08:05:00Z"
+        }
+      ],
+      "addresses": [],
+      "external_ids": [],
+      "attributes": {
+        "lldp_capabilities": {
+          "value": "bridge",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-capabilities",
+          "observed_at": "2026-01-02T08:05:00Z"
+        },
+        "lldp_description": {
+          "value": "ACME SW-24 Version 1.2",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-description",
+          "observed_at": "2026-01-02T08:05:00Z"
+        },
+        "management_address": {
+          "value": "192.168.10.2",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-management-address",
+          "observed_at": "2026-01-02T08:05:00Z"
+        },
+        "name": {
+          "value": "sw-accueil",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-system-name",
+          "observed_at": "2026-01-02T08:05:00Z"
+        },
+        "type": {
+          "value": "switch",
+          "source": "lldp",
+          "confidence": "low",
+          "rule": "lldp-bridge",
+          "observed_at": "2026-01-02T08:05:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-6",
+      "type": "ip_phone",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:06:00Z",
+      "last_seen": "2026-01-02T08:06:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0d",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:06:00Z",
+          "last_seen": "2026-01-02T08:06:00Z"
+        }
+      ],
+      "addresses": [],
+      "external_ids": [],
+      "attributes": {
+        "lldp_capabilities": {
+          "value": "bridge,telephone",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-capabilities",
+          "observed_at": "2026-01-02T08:06:00Z"
+        },
+        "model": {
+          "value": "T-42",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-med-inventory",
+          "observed_at": "2026-01-02T08:06:00Z"
+        },
+        "type": {
+          "value": "ip_phone",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-telephone",
+          "observed_at": "2026-01-02T08:06:00Z"
+        },
+        "vendor": {
+          "value": "ACME",
+          "source": "lldp",
+          "confidence": "medium",
+          "rule": "lldp-med-inventory",
+          "observed_at": "2026-01-02T08:06:00Z"
+        }
+      },
+      "roles": [],
+      "services": []
+    },
+    {
+      "uuid": "uuid-7",
+      "type": "iot",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:07:00Z",
+      "last_seen": "2026-01-02T08:07:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0e",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:07:00Z",
+          "last_seen": "2026-01-02T08:07:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.54",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:07:00Z",
+          "last_seen": "2026-01-02T08:07:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {
+        "type": {
+          "value": "iot",
+          "source": "ssdp",
+          "confidence": "low",
+          "rule": "ssdp-device",
+          "observed_at": "2026-01-02T08:07:00Z"
+        }
+      },
+      "roles": [],
+      "services": [
+        {
+          "type": "upnp:ZonePlayer",
+          "instance": "upnp",
+          "properties": {
+            "server": "ACME/1.0 UPnP/1.1 Box/2.3"
+          },
+          "source": "ssdp",
+          "first_seen": "2026-01-02T08:07:00Z",
+          "last_seen": "2026-01-02T08:07:00Z"
+        }
+      ]
+    },
+    {
+      "uuid": "uuid-8",
+      "type": "unknown",
+      "state": "undetermined",
+      "first_seen": "2026-01-02T08:08:00Z",
+      "last_seen": "2026-01-02T08:08:00Z",
+      "documented_at": null,
+      "interfaces": [
+        {
+          "mac": "00:11:22:00:00:0f",
+          "private": false,
+          "shared": false,
+          "first_seen": "2026-01-02T08:08:00Z",
+          "last_seen": "2026-01-02T08:08:00Z"
+        }
+      ],
+      "addresses": [
+        {
+          "ip": "192.168.1.66",
+          "segment": "eth0",
+          "reassigned": false,
+          "conflict": false,
+          "first_seen": "2026-01-02T08:08:00Z",
+          "last_seen": "2026-01-02T08:08:00Z"
+        }
+      ],
+      "external_ids": [],
+      "attributes": {},
+      "roles": [],
+      "services": []
+    }
+  ]
+}

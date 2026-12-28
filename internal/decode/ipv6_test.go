@@ -322,12 +322,17 @@ func FuzzPayloads(f *testing.F) {
 	f.Add(uint8(1), fromServer(5, clientIP).frame()[42:])
 	f.Add(uint8(2), response(srv("Laser", "_ipp", "printer"), txt("Laser", "_ipp", "ty=ACME"), address("printer", clientIP)))
 	f.Add(uint8(3), ndp{136, 0, 255, phoneLocal, phoneIP, 2, phoneMAC}.frame()[54:])
+	f.Add(uint8(4), llmnrQuery("PC-1", 255))
+	f.Add(uint8(5), registration(5, "PC-1", 0, false, clientIP))
+	f.Add(uint8(6), announcement(clientIP, 1, "PC-1", 0x1003))
+	f.Add(uint8(7), []byte(notify("upnp:rootdevice", "http://"+clientIP+"/")))
+	f.Add(uint8(8), lldpData(switchChassis, tlv(5, "sw-1"), tlv(6, "ACME\r\nv1"), tlv(7, "\x00\x14\x00\x04"), tlv(8, "\x05\x01\xc0\xa8\x01\x02\x02\x00\x00\x00\x01\x00"), tlv(127, "\x00\x12\xbb\x0aSW")))
 	f.Fuzz(func(t *testing.T, parser uint8, b []byte) {
 		p := packet{at: when, segment: "eth0", source: mac(clientMAC)}
 		src := netip.MustParseAddr(clientIP)
 		var list []inventory.Observation
 		var err error
-		switch parser % 4 {
+		switch parser % 9 {
 		case 0:
 			list, err = p.dhcp(src, true, b)
 		case 1:
@@ -336,6 +341,16 @@ func FuzzPayloads(f *testing.F) {
 			list, err = p.mdns(src, b)
 		case 3:
 			list, err = p.ndp(netip.MustParseAddr(phoneLocal), 255, b)
+		case 4:
+			list, err = p.llmnr(src, b)
+		case 5:
+			list, err = p.netbiosName(src, b)
+		case 6:
+			list, err = p.netbiosData(src, b)
+		case 7:
+			list, err = p.ssdp(src, b)
+		case 8:
+			list, err = p.lldp(b)
 		}
 		if err != nil && list != nil {
 			t.Error("observations returned with an error")

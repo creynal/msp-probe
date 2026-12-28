@@ -3,13 +3,14 @@ package inventory
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 2
+const RulesVersion = 3
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -44,6 +45,7 @@ const (
 	rolePrintServer = "print_server"
 	roleDHCPServer  = "dhcp_server"
 	roleIPv6Router  = "ipv6_router"
+	roleDomain      = "domain_controller"
 )
 
 // deductions gathers what the rules conclude, by attribute.
@@ -66,6 +68,8 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 	d := make(deductions)
 	d.fromVendorClass(attributes[AttrDHCPVendorClass].Evidence)
 	d.fromParameters(attributes[AttrDHCPParameters].Evidence)
+	d.fromBrowser(attributes[AttrNetBIOSServer].Evidence)
+	d.fromLLDP(attributes[AttrLLDPCapabilities].Evidence, attributes[AttrLLDPDescription].Value)
 	d.fromRoles(roles)
 	d.fromPrinting(services)
 	d.fromHome(services)
@@ -111,6 +115,60 @@ func (d deductions) fromParameters(e Evidence) {
 		d.add(e, AttrType, TypeWorkstation, Low, "dhcp-options-mac")
 		d.add(e, AttrOS, "macOS", Low, "dhcp-options-mac")
 	}
+}
+
+// Server types announced to the computer browser.
+const (
+	browserDomainController = 0x8 | 0x10
+	browserUnix             = 0x800 // Samba: NAS, printers and servers
+	browserNT               = 0x1000
+	browserNTServer         = 0x8000
+)
+
+func (d deductions) fromBrowser(e Evidence) {
+	bits, err := strconv.ParseUint(e.Value, 0, 32)
+	if err != nil || bits&browserUnix != 0 || bits&browserNT == 0 {
+		return
+	}
+	d.add(e, AttrOS, "Windows", Medium, "netbios-windows")
+	switch {
+	case bits&browserDomainController != 0:
+		d.add(e, AttrType, TypeServer, Medium, "netbios-domain-controller")
+		d.add(e, AttrRole, roleDomain, Medium, "netbios-domain-controller")
+	case bits&browserNTServer != 0:
+		d.add(e, AttrType, TypeServer, Medium, "netbios-windows-server")
+	default:
+		// Some printers and storage units imitate a workstation.
+		d.add(e, AttrType, TypeWorkstation, Low, "netbios-windows-workstation")
+	}
+}
+
+// fromLLDP uses the enabled capabilities. A Linux host running virtual
+// machines or containers is a bridge and a router too.
+func (d deductions) fromLLDP(e Evidence, description string) {
+	if e.Value == "" {
+		return
+	}
+	enabled := strings.Split(e.Value, ",")
+	has := func(name string) bool { return slices.Contains(enabled, name) }
+	switch {
+	case has("telephone"): // often a bridge for the computer behind it
+		d.add(e, AttrType, TypeIPPhone, Medium, "lldp-telephone")
+	case has("wlan") && !has("router") && !has("station"):
+		d.add(e, AttrType, TypeAccessPoint, Medium, "lldp-wlan")
+	case has("station") || has("wlan") || strings.Contains(description, "Linux"):
+	case has("bridge") && has("router"): // a switch between VLANs or a firewall
+	case has("bridge"):
+		d.add(e, AttrType, TypeSwitch, Low, "lldp-bridge")
+	case has("router"):
+		d.add(e, AttrType, TypeRouter, Low, "lldp-router")
+	}
+}
+
+// upnpTypes leaves out what software on a computer also announces, such as
+// media servers and renderers.
+var upnpTypes = map[string]string{
+	"InternetGatewayDevice": TypeRouter, "Printer": TypePrinter, "DigitalSecurityCamera": TypeCamera, "ZonePlayer": TypeIoT,
 }
 
 func (d deductions) fromRoles(roles []Evidence) {
@@ -267,6 +325,10 @@ func (d deductions) fromService(s SeenService) {
 		d.add(e, AttrOS, family.os, c, "mdns-apple-model")
 		d.add(e, AttrVendor, "Apple", c, "mdns-apple-model")
 		d.add(e, AttrModel, model, c, "mdns-apple-model")
+	default:
+		if device, ok := strings.CutPrefix(s.Type, UPnPPrefix); ok {
+			d.add(e, AttrType, upnpTypes[device], Low, "ssdp-device")
+		}
 	case "_googlecast._tcp":
 		d.add(e, AttrType, TypeIoT, Medium, "mdns-googlecast")
 		d.add(e, AttrModel, s.Properties["md"], Medium, "mdns-googlecast")

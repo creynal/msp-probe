@@ -42,8 +42,24 @@ func join(parts ...[]bpf.Instruction) []bpf.Instruction {
 	return all
 }
 
-// frameFilter keeps ARP, DHCPv4, multicast mDNS and NDP. The kernel applies
-// it, so other traffic never reaches the process. The decoders check again.
+func group4(address uint32) []bpf.Instruction {
+	return join(load(offIPv4Dst, 4), require(bpf.JumpEqual, address), []bpf.Instruction{accept})
+}
+
+// group6 checks the end of an address known to start with ff02::.
+func group6(end uint32) []bpf.Instruction {
+	return join(load(offIPv6Dst+12, 4), require(bpf.JumpEqual, end), []bpf.Instruction{accept})
+}
+
+var broadcast = join(
+	load(0, 4), require(bpf.JumpEqual, 0xffffffff),
+	load(4, 2), require(bpf.JumpEqual, 0xffff),
+	[]bpf.Instruction{accept},
+)
+
+// frameFilter keeps ARP, DHCPv4, NDP, LLDP, broadcast NetBIOS and multicast
+// mDNS, LLMNR and SSDP. The kernel applies it, so other traffic never reaches
+// the process. The decoders check again.
 func frameFilter() []bpf.Instruction {
 	ipv4 := join(
 		load(offIPv4Proto, 1), require(bpf.JumpEqual, 17),
@@ -51,9 +67,12 @@ func frameFilter() []bpf.Instruction {
 		[]bpf.Instruction{bpf.LoadMemShift{Off: offIPv4}, bpf.LoadIndirect{Off: offIPv4 + 2, Size: 2}},
 		when(67, accept),
 		when(68, accept),
-		require(bpf.JumpEqual, 5353),
-		load(offIPv4Dst, 4), require(bpf.JumpEqual, 0xe00000fb),
-		[]bpf.Instruction{accept},
+		when(5353, group4(0xe00000fb)...),
+		when(5355, group4(0xe00000fc)...),
+		when(1900, group4(0xeffffffa)...),
+		when(137, broadcast...),
+		when(138, broadcast...),
+		[]bpf.Instruction{drop},
 	)
 	ndp := join(
 		load(offICMPv6Type, 1),
@@ -64,16 +83,19 @@ func frameFilter() []bpf.Instruction {
 		load(offIPv6Next, 1),
 		when(58, ndp...),
 		require(bpf.JumpEqual, 17),
-		load(offIPv6UDPDst, 2), require(bpf.JumpEqual, 5353),
 		load(offIPv6Dst, 4), require(bpf.JumpEqual, 0xff020000),
 		load(offIPv6Dst+4, 4), require(bpf.JumpEqual, 0),
 		load(offIPv6Dst+8, 4), require(bpf.JumpEqual, 0),
-		load(offIPv6Dst+12, 4), require(bpf.JumpEqual, 0xfb),
-		[]bpf.Instruction{accept},
+		load(offIPv6UDPDst, 2),
+		when(5353, group6(0xfb)...),
+		when(5355, group6(0x10003)...),
+		when(1900, group6(0xc)...),
+		[]bpf.Instruction{drop},
 	)
 	return join(
 		load(offEtherType, 2),
 		when(0x0806, accept),
+		when(0x88cc, accept),
 		when(0x0800, ipv4...),
 		when(0x86dd, ipv6...),
 		[]bpf.Instruction{drop},

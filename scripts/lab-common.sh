@@ -49,7 +49,7 @@ wait_for() { # wait_for <secondes> <texte> <fichier> [occurrences]
 
 echo "Système : $(uname -srm)"
 install -m 0755 "$root"/dist/lab/{probe,labtool} "$work"
-install -m 0644 "$root"/testdata/box-seule/{frames.txt,inventory.json} "$work"
+install -m 0644 "$root/testdata/${site:-box-seule}"/{frames.txt,inventory.json} "$work"
 chmod 0755 "$work"
 install -d -o "$user" -g "$group" -m 0700 "$work/state"
 inventory() { as_user "$work/probe" inventory --json --config "$work/config.toml" >"$work/$1"; }

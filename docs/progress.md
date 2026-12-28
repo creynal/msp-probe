@@ -21,7 +21,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P14 | validée |
 | P15 | validée |
 | P16 | validée |
-| P17 à P23 | à faire |
+| P17 | validée |
+| P18 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -599,3 +600,40 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P17, LLMNR, NetBIOS, SSDP et LLDP passifs.
+
+## P17 — LLMNR, NetBIOS, SSDP et LLDP passifs (2026-12-28)
+
+**Plateforme** : identique à P16. La capture réelle a tourné dans la VM Debian 13 AMD64 émulée (Linux 6.12), entre deux espaces réseau isolés.
+
+| Commande exécutée | Résultat |
+|---|---|
+| Rejeu par protocole : `go test ./cmd/probe -run Replay` | 11 trames `testdata/voisinage`, 8 appareils conformes. Scénario « box seule » inchangé, hors `rules_version` |
+| Entrées malformées : `go test ./internal/decode` | Messages tronqués à chaque octet, en-têtes répétés, longueurs fausses, caractères de contrôle : refusés ou réduits à la présence |
+| `FuzzFrame` et `FuzzPayloads`, 45 s chacun | Environ 200 000 essais chacun, aucun défaut |
+| 30 défauts introduits volontairement dans une copie | Tous détectés, après correction d'un test trop faible |
+| `scripts/lab-p15.sh amd64 p17` : P07 rejoué | Réussi, 9 appareils conformes, aucune trame émise |
+| Le même : P17 | 9 contrôles sur 9. La sonde avait une adresse et un accès direct à l'URL piégée : aucune trame émise. Un témoin confirme qu'une visite aurait été vue |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+
+**Défaut trouvé par ces essais, corrigé** : une description LLDP trop longue dépassait sa limite de quelques octets.
+
+**Décisions**
+
+- Règles de classification en version 3. Tableaux des preuves et des règles dans le README.
+- Une demande LLMNR ou NetBIOS nomme la machine recherchée : elle ne donne jamais de nom à l'émetteur, sauf quand il vérifie ou enregistre le sien.
+- L'URL SSDP sert seulement à vérifier que l'annonce concerne l'émetteur. Elle n'est ni conservée ni visitée.
+- Une annonce NetBIOS de Samba ne donne ni type ni OS.
+- LLDP : appareil identifié par la MAC de son châssis. L'adresse d'administration reste une déclaration. Numéros de série et d'inventaire ignorés.
+- Les nouveaux attributs partent vers l'API dans le champ `attributes` existant, et les types UPnP dans `services` sous la forme `upnp:Type`. À signaler à l'équipe de l'API.
+
+**Limites et tests manquants**
+
+- Trames synthétiques seulement : aucun switch, téléphone ou PC Windows réel observé avec ces protocoles.
+- LLMNR et NetBIOS sont souvent désactivés sur les postes récents ou durcis.
+- Un switch qui filtre le multicast (IGMP snooping) peut masquer SSDP et LLMNR : la sonde ne s'abonne pas aux groupes, car cela émettrait des trames.
+- Réponses unicast à LLMNR et SSDP invisibles, et non recherchées.
+- ARM64 : compilation seulement.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P18, enrichissement AD facultatif.

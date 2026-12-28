@@ -10,9 +10,40 @@ import (
 	"time"
 )
 
-var update = flag.Bool("update", false, "réécrire testdata/box-seule/frames.txt")
+var update = flag.Bool("update", false, "réécrire les fichiers frames.txt de testdata")
 
-const boxFrames = "../../testdata/box-seule/frames.txt"
+func from(source string, frame []byte) []byte { copy(frame[6:12], mac(source)); return frame }
+
+// framesFile returns the functions that describe a frame of a reference site
+// and that compare the whole with testdata.
+func framesFile(t *testing.T, site string) (add func(minute int, comment string, frame []byte), finish func()) {
+	var out strings.Builder
+	fmt.Fprintf(&out, "# Trames synthétiques « %s » : date UTC, puis trame Ethernet en hexadécimal.\n"+
+		"# Généré par : go test ./internal/decode -run %s -update\n", strings.ReplaceAll(site, "-", " "), t.Name())
+	start := time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
+	add = func(minute int, comment string, frame []byte) {
+		fmt.Fprintf(&out, "\n# %s\n%s %s\n", comment, start.Add(time.Duration(minute)*time.Minute).Format(time.RFC3339), hex.EncodeToString(frame))
+	}
+	return add, func() {
+		t.Helper()
+		path := "../../testdata/" + site + "/frames.txt"
+		if *update {
+			if err := os.MkdirAll("../../testdata/"+site, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(out.String()), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(file) != out.String() {
+			t.Errorf("%s ne correspond plus à ce test ; relancer avec -update", path)
+		}
+	}
+}
 
 // TestBoxFrames keeps the replayed frames in step with their readable
 // description below. cmd/probe replays the file.
@@ -29,7 +60,6 @@ func TestBoxFrames(t *testing.T) {
 		mystery          = "00:11:22:00:00:0f"
 		silent           = "00:11:22:00:00:10"
 	)
-	from := func(mac1 string, frame []byte) []byte { copy(frame[6:12], mac(mac1)); return frame }
 	speaks := func(mac, ip, target string) []byte { return arp(1, mac, mac, ip, target) }
 	request := func(client string, options ...option) []byte {
 		d := fromClient(3, options...)
@@ -42,13 +72,8 @@ func TestBoxFrames(t *testing.T) {
 		return d.frame()
 	}
 
-	var out strings.Builder
-	out.WriteString("# Trames synthétiques « box seule » : date UTC, puis trame Ethernet en hexadécimal.\n" +
-		"# Généré par : go test ./internal/decode -run TestBoxFrames -update\n")
-	start := time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
-	add := func(minute int, comment string, frame []byte) {
-		fmt.Fprintf(&out, "\n# %s\n%s %s\n", comment, start.Add(time.Duration(minute)*time.Minute).Format(time.RFC3339), hex.EncodeToString(frame))
-	}
+	add, finish := framesFile(t, "box-seule")
+	defer finish()
 	add(0, "Box : ARP", speaks(box, "192.168.1.1", pcIP))
 	add(1, "Box : annonce de routeur IPv6", from(box, ndp{134, 0, 255, boxLocal, "", 1, box}.frame()))
 	add(2, "PC Windows : demande DHCP", request(pc, text(12, "PC-COMPTA"), text(60, "MSFT 5.0"), option{55, []byte{1, 3, 6, 15, 31, 33, 43, 44, 46, 47, 119, 121, 249, 252}}))
@@ -76,17 +101,4 @@ func TestBoxFrames(t *testing.T) {
 		address("srv", serverIP)))))
 	add(58, "PC Windows : ARP", speaks(pc, pcIP, "192.168.1.1"))
 	add(59, "Box : ARP", speaks(box, "192.168.1.1", pcIP))
-
-	if *update {
-		if err := os.WriteFile(boxFrames, []byte(out.String()), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	file, err := os.ReadFile(boxFrames)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(file) != out.String() {
-		t.Error("frames.txt ne correspond plus à ce test ; relancer avec -update")
-	}
 }

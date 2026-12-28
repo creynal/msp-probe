@@ -3,6 +3,7 @@
 package decode
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -17,10 +18,13 @@ const (
 	etherTypeIPv4 = 0x0800
 	etherTypeARP  = 0x0806
 	etherTypeIPv6 = 0x86dd
+	etherTypeLLDP = 0x88cc
 
 	protocolUDP    = 17
 	protocolICMPv6 = 58
 )
+
+var broadcastMAC = []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 
 var errTruncated = errors.New("trame tronquée")
 
@@ -29,6 +33,7 @@ type packet struct {
 	at      time.Time
 	segment string
 	source  net.HardwareAddr // Ethernet sender
+	direct  bool             // broadcast that no router seems to have forwarded
 }
 
 // Frame decodes one Ethernet frame received on a segment. A frame of no
@@ -52,6 +57,7 @@ func decodeFrame(frame []byte, at time.Time, segment string) ([]inventory.Observ
 		return nil, errTruncated
 	}
 	p := packet{at: at, segment: segment, source: net.HardwareAddr(frame[6:12])}
+	p.direct = bytes.Equal(frame[:6], broadcastMAC)
 	payload := frame[14:]
 	// 802.1Q frames belong to another segment: a VLAN is observed through
 	// its own interface, prepared by the administrator.
@@ -62,6 +68,8 @@ func decodeFrame(frame []byte, at time.Time, segment string) ([]inventory.Observ
 		return p.ipv4(payload)
 	case etherTypeIPv6:
 		return p.ipv6(payload)
+	case etherTypeLLDP:
+		return p.lldp(payload)
 	}
 	return nil, nil
 }
@@ -87,6 +95,8 @@ func (p packet) ipv4(b []byte) ([]inventory.Observation, error) {
 	if len(b) < total {
 		return nil, errTruncated
 	}
+	// Routers may relay NetBIOS broadcasts between segments, with a lower TTL.
+	p.direct = p.direct && (b[8] == 32 || b[8] == 64 || b[8] == 128 || b[8] == 255)
 	// Cutting at the total length drops the Ethernet padding.
 	return p.udp(netip.AddrFrom4([4]byte(b[12:16])), netip.AddrFrom4([4]byte(b[16:20])), b[header:total])
 }
@@ -133,6 +143,14 @@ func (p packet) udp(src, dst netip.Addr, b []byte) ([]inventory.Observation, err
 	// on behalf of another segment.
 	case dstPort == mdnsPort && (dst == mdnsGroup4 || dst == mdnsGroup6):
 		return p.mdns(src, payload)
+	case dstPort == llmnrPort && (dst == llmnrGroup4 || dst == llmnrGroup6):
+		return p.llmnr(src, payload)
+	case dstPort == ssdpPort && (dst == ssdpGroup4 || dst == ssdpGroup6):
+		return p.ssdp(src, payload)
+	case dstPort == netbiosNamePort && src.Is4() && p.direct:
+		return p.netbiosName(src, payload)
+	case dstPort == netbiosDataPort && src.Is4() && p.direct:
+		return p.netbiosData(src, payload)
 	}
 	return nil, nil
 }

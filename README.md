@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P16.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P17.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -16,7 +16,7 @@ make -j2 build-linux    # dist/probe-linux-amd64 et dist/probe-linux-arm64
 make build-linux VERSION=0.1.0
 ```
 
-Le scénario de référence « box seule » est dans `testdata/box-seule` : des trames synthétiques et l'inventaire JSON attendu. `go test ./cmd/probe -run TestBoxReplay` le rejoue du décodage jusqu'à la CLI. Après un changement voulu, régénérer avec `-update` et relire le diff du JSON.
+Le scénario de référence « box seule » est dans `testdata/box-seule` : des trames synthétiques et l'inventaire JSON attendu. `testdata/voisinage` fait de même pour LLMNR, NetBIOS, SSDP et LLDP. `go test ./cmd/probe -run Replay` les rejoue du décodage jusqu'à la CLI. Après un changement voulu, régénérer avec `-update` et relire le diff du JSON.
 
 La capture réelle se valide dans un réseau virtuel isolé, sans toucher aux interfaces de la machine :
 
@@ -26,6 +26,7 @@ sudo scripts/lab-p07.sh    # écoute passive, 40 s
 sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
 sudo scripts/lab-p09.sh    # santé et interruptions de l'écoute, 4 min
 sudo scripts/lab-p11.sh    # mesures ICMP, DNS, HTTPS et chute d'un VPN, 2 à 4 min
+sudo scripts/lab-p17.sh    # LLMNR, NetBIOS, SSDP et LLDP passifs, 30 s
 scripts/lab-p14.sh         # transport privé, sans sudo, dans un vrai tailnet de test
 scripts/lab-p15.sh         # installation et mise à niveau, sans sudo, dans une VM jetable (après make build-linux)
 scripts/lab-p15.sh amd64 p16   # disque plein et coupure de courant, même VM
@@ -206,8 +207,18 @@ Les événements d'identité (nouvel appareil, fusion) ne sont jamais effacés a
 | NDP, annonce de routeur | Rôle `ipv6_router`, seulement si l'émetteur se déclare routeur par défaut |
 | mDNS, tout émetteur | Présence et IP |
 | mDNS, réponse | Nom et services, seulement si le message les relie à l'adresse IP de l'émetteur |
+| LLMNR | Présence et IP. Nom, seulement quand l'émetteur vérifie que le sien est libre : les autres demandes nomment la machine recherchée |
+| NetBIOS, enregistrement de nom | Présence, IP et nom de machine. Les noms de groupe et de personne sont ignorés |
+| NetBIOS, annonce au voisinage réseau | Nom et type de serveur déclaré (`netbios_server_type`) |
+| SSDP, annonce UPnP | Présence, IP, type d'appareil et logiciel déclarés, seulement si l'URL annoncée désigne l'émetteur |
+| SSDP, recherche ou départ | Présence et IP |
+| LLDP | Présence, nom, description, fonctions actives (`lldp_capabilities`), adresse d'administration déclarée (`management_address`), constructeur et modèle LLDP-MED |
 
-Une passerelle peut répéter les annonces mDNS d'un autre segment : elles ne lui sont pas attribuées. Les annonces sans adresse ne donnent ni nom ni service. Les URL, numéros de série et notes contenus dans les annonces ne sont pas conservés, et aucune URL n'est visitée.
+Une passerelle peut répéter les annonces mDNS d'un autre segment : elles ne lui sont pas attribuées. Les annonces sans adresse ne donnent ni nom ni service. Les URL, numéros de série et notes contenus dans les annonces ne sont pas conservés, et aucune URL n'est visitée. L'URL d'une annonce SSDP est seulement comparée à l'adresse de l'émetteur, puis oubliée.
+
+LLDP décrit en principe le voisin direct de la sonde. Certains switchs non administrables laissent toutefois passer ces trames : l'appareil décrit peut alors être plus loin. L'appareil est identifié par l'adresse MAC de son châssis, si elle est annoncée, et non par celle du port. L'adresse d'administration n'est qu'une déclaration : elle n'est pas ajoutée aux adresses vues sur le LAN.
+
+LLMNR, NetBIOS et SSDP ne sont pas chiffrés ni authentifiés : une machine du LAN peut mentir sur elle-même. LLMNR et NetBIOS sont souvent désactivés par sécurité, et leur absence est normale.
 
 Les messages DHCP relayés et les trames étiquetées 802.1Q sont ignorés : ils concernent un autre segment. Un renouvellement DHCP unicast entre deux autres machines n'est pas visible derrière un switch. Un routeur qui répond en ARP pour d'autres machines (proxy ARP) apparaît avec leurs adresses.
 
@@ -231,12 +242,22 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | `_googlecast` | IoT et modèle | moyenne |
 | Catégorie HomeKit (`_hap`) | IoT ou caméra, et modèle | moyenne |
 | `_matter` | IoT | faible |
+| Annonce NetBIOS d'un contrôleur de domaine Windows | Serveur, OS Windows, rôle `domain_controller` | moyenne |
+| Annonce NetBIOS d'un serveur Windows | Serveur, OS Windows | moyenne |
+| Autre annonce NetBIOS de Windows | OS Windows (moyenne) et poste | faible |
+| LLDP, fonction téléphone | Téléphone IP | moyenne |
+| LLDP, fonction Wi-Fi sans routage | Point d'accès | moyenne |
+| LLDP, pont seul | Switch, sauf si la description mentionne Linux | faible |
+| LLDP, routeur seul | Routeur, sauf si la description mentionne Linux | faible |
+| UPnP `InternetGatewayDevice`, `Printer`, `DigitalSecurityCamera`, `ZonePlayer` | Routeur, imprimante, caméra, IoT | faible |
 
 Le nom d'un appareil et le préfixe de son adresse MAC ne servent jamais à deviner son type.
 
 Un pont HomeKit, ou un service HomeKit ou Matter annoncé par une machine qui propose aussi `_smb`, `_ssh` ou `_workstation`, ne donne aucun type : il s'agit souvent d'un logiciel domotique sur un serveur.
 
-Un PC Windows reste donc `unknown` avec l'OS Windows : la même annonce vient aussi des serveurs. Une box sans IPv6 n'a que le rôle `dhcp_server`.
+Une annonce NetBIOS qui porte la marque Unix vient de Samba, donc d'un NAS, d'une imprimante ou d'un serveur : elle ne donne ni type ni OS. Un équipement LLDP à la fois pont et routeur peut être un switch de niveau 3 ou un firewall : il reste `unknown`. Les lecteurs et serveurs multimédias UPnP aussi, car un PC les annonce également.
+
+Un PC Windows qui ne s'annonce pas par NetBIOS reste `unknown` avec l'OS Windows : sa demande DHCP est identique à celle d'un serveur. Une box sans IPv6 n'a que le rôle `dhcp_server`.
 
 ## Codes de sortie
 

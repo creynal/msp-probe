@@ -173,6 +173,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 - `segment` d'une interface : présent seulement pour une MAC privée.
 - `truncated` : une liste dépassait sa limite (16 interfaces ou adresses, 32 services). Le reste est omis.
 - Les noms d'instance des services ne sont pas transmis, car ils contiennent souvent un nom de personne. Le nom annoncé par un appareil l'est, et peut aussi en contenir un.
+- `services` contient des types DNS-SD (`_ipp._tcp`) et des types d'appareils UPnP (`upnp:InternetGatewayDevice`). Accepter les types et les attributs inconnus : une version suivante de la sonde peut en ajouter.
 - Une MAC, une IP ou un nom peut se retrouver chez plusieurs clients : ne jamais rapprocher deux appareils de sondes différentes sur ce seul critère.
 
 ### Inventaire complet
