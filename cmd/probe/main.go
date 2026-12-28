@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -25,6 +26,7 @@ import (
 	"github.com/creynal/msp-probe/internal/config"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/store"
 )
 
@@ -72,7 +74,7 @@ Valide strictement la configuration, sans accès réseau ni modification.
 const runUsage = `Usage : probe run [--config <fichier>]
 
 Observe les interfaces configurées jusqu'à SIGTERM ou SIGINT. N'émet rien
-sans section [verification] ou [reverse_dns] dans la configuration.
+sans section [verification], [reverse_dns] ou [[links]] dans la configuration.
 Exige Linux et le droit CAP_NET_RAW, sans être root.
 Configuration par défaut : ` + defaultConfigPath + `
 `
@@ -179,6 +181,9 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 						return err
 					}
 				}
+				if err := measure.Save(ctx, tx, batch.Links); err != nil {
+					return err
+				}
 				return health.Record(ctx, tx, batch.Health)
 			})
 		},
@@ -210,7 +215,26 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		}
 		listener.Tasks = append(listener.Tasks, resolver.Run)
 	}
+	if len(cfg.Links) > 0 {
+		prober := measure.Prober{Allow: func(l measure.Link, ip netip.Addr) bool { return cfg.CheckDestination(l.Path, ip) == nil }}
+		runner := measure.Runner{Links: links(cfg), Probe: prober.Probe, Now: clock, Log: log}
+		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { runner.Run(ctx, sink) })
+	}
 	return listener.Run(ctx)
+}
+
+func links(cfg config.Config) []measure.Link {
+	var out []measure.Link
+	for _, l := range cfg.Links {
+		if l.Protocol == string(measure.DNS) {
+			l.Target = net.JoinHostPort(l.Target, "53")
+		}
+		out = append(out, measure.Link{
+			Name: l.Name, Path: l.Path, Protocol: measure.Protocol(l.Protocol), Target: l.Target, Query: l.Query,
+			Interface: l.Interface, Every: l.Every.Duration, Timeout: l.Timeout.Duration,
+		})
+	}
+	return out
 }
 
 func prefixes[T interface{ Masked() netip.Prefix }](list []T) []netip.Prefix {

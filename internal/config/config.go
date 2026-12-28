@@ -53,6 +53,7 @@ type Config struct {
 	Inventory    Inventory    `toml:"inventory"`
 	Verification Verification `toml:"verification"`
 	ReverseDNS   ReverseDNS   `toml:"reverse_dns"`
+	Links        []Link       `toml:"links"`
 }
 
 // Verification sends ARP requests. It is off by default: each part needs
@@ -185,6 +186,7 @@ func Parse(data []byte) (Config, error) {
 	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&cfg); err != nil {
 		return Config{}, describe(err)
 	}
+	cfg.prepareLinks()
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -297,7 +299,7 @@ func (c Config) validate() error {
 	if d := c.ReverseDNS.Every.Duration; d < minReverseEvery || d > maxReverseEvery {
 		fail("reverse_dns.every : %s hors limites, entre %s et %s attendu", d, minReverseEvery, maxReverseEvery)
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, c.validateLinks()...)...)
 }
 
 // Linux limits interface names to 15 bytes.

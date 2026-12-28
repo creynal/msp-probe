@@ -20,6 +20,7 @@ import (
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 )
 
 // wireSim is a simulated segment recording what is sent.
@@ -85,6 +86,7 @@ func newVerifier(w *wireSim, log *bytes.Buffer) *Verifier {
 // testSink ignores the reports, tested through the listener.
 type testSink func(inventory.Observation)
 
+func (testSink) Measure(measure.Record)             {}
 func (s testSink) Emit(o inventory.Observation)     { s(o) }
 func (testSink) Report(string, health.State, error) {}
 

@@ -9,7 +9,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/creynal/msp-probe/internal/config"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/store"
 )
 
@@ -41,6 +44,7 @@ type status struct {
 	Service    *health.Service    `json:"service"` // absent if it never ran
 	Collectors []health.Collector `json:"collectors"`
 	Coverage   []coverage         `json:"coverage"`
+	Links      []linkStatus       `json:"links"`
 
 	Devices         map[inventory.State]int `json:"devices"`
 	NewLastDay      int                     `json:"new_devices_24h"`
@@ -53,6 +57,13 @@ type coverage struct {
 	Segment string `json:"segment"`
 	State   string `json:"state"` // "covered", "partial" or "invisible"
 	Recent  int    `json:"recent_devices"`
+}
+
+// linkStatus is a result, not a problem of the probe: an unanswered target
+// does not degrade the status, a probe that cannot be sent does.
+type linkStatus struct {
+	Name string          `json:"name"`
+	Last *measure.Record `json:"last_window"` // absent before the first one
 }
 
 type syncStatus struct {
@@ -100,7 +111,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 		return nil, err
 	}
 	defer reader.Close()
-	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Devices: map[inventory.State]int{
+	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Links: []linkStatus{}, Devices: map[inventory.State]int{
 		inventory.StateRecent: 0, inventory.StateStale: 0, inventory.StateExternal: 0, inventory.StateUndetermined: 0,
 	}}
 	err = reader.View(ctx, func(tx *sql.Tx) error {
@@ -120,6 +131,18 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 			return err
 		}
 		s.describe(cfg, devices)
+		latest, err := measure.Latest(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, l := range links(cfg) {
+			status := linkStatus{Name: l.Name}
+			// The name may have been given to another target since.
+			if r, ok := latest[l.Name]; ok && r.Target == l.Target && r.Protocol == l.Protocol {
+				status.Last = &r
+			}
+			s.Links = append(s.Links, status)
+		}
 		return tx.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE type = ? AND at > ?",
 			inventory.EventDeviceNew, s.GeneratedAt.Add(-24*time.Hour).UnixMilli()).Scan(&s.NewLastDay)
 	})
@@ -165,7 +188,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 		}
 		switch c.State {
 		case health.Partial, health.Unreachable, health.Denied:
-			s.problem("%s : %s (%s)", label(name), stateLabels[c.State], c.Cause)
+			s.problem("%s : %s (%s)", label(name), stateLabels[c.State], cause(c))
 		case health.Healthy:
 			if !strings.HasPrefix(name, health.CapturePrefix) {
 				return
@@ -186,6 +209,9 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	add(health.KnownDevices, cfg.Verification.KnownEvery.Duration > 0)
 	add(health.Discovery, len(cfg.Verification.DiscoverySegments) > 0)
 	add(health.ReverseDNS, cfg.ReverseDNS.Server.IsValid())
+	for _, l := range cfg.Links {
+		add(health.LinkPrefix+l.Name, true)
+	}
 }
 
 func (s *status) describe(cfg config.Config, devices []inventory.Device) {
@@ -226,6 +252,24 @@ var stateLabels = map[health.State]string{
 	health.Denied: "accès refusé", health.Disabled: "désactivé", health.Pending: "en attente",
 }
 
+// cause translates the codes stored by the measurements.
+func cause(c health.Collector) string {
+	if strings.HasPrefix(c.Name, health.LinkPrefix) {
+		if text := map[string]string{
+			measure.CausePermission: "droit CAP_NET_RAW manquant", measure.CauseInterface: "interface absente ou coupée",
+			measure.CauseNoRoute: "aucune route", measure.CauseForbidden: "destination interdite", measure.CauseLocal: "erreur locale",
+		}[c.Cause]; text != "" {
+			return text
+		}
+	}
+	return c.Cause
+}
+
+var verdictLabels = map[measure.Verdict]string{
+	measure.VerdictOK: "bon", measure.VerdictPartial: "réponses partielles", measure.VerdictNoAnswer: "aucune réponse",
+	measure.VerdictFailing: "en échec", measure.VerdictNotMeasured: "non mesuré",
+}
+
 var coverageLabels = map[string]string{
 	"covered":   "couvert, écoute et découverte",
 	"partial":   "partiellement couvert, appareils muets invisibles",
@@ -235,6 +279,9 @@ var coverageLabels = map[string]string{
 func label(collector string) string {
 	if name, ok := strings.CutPrefix(collector, health.CapturePrefix); ok {
 		return "écoute " + name
+	}
+	if name, ok := strings.CutPrefix(collector, health.LinkPrefix); ok {
+		return "mesure " + name
 	}
 	return map[string]string{
 		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
@@ -267,6 +314,24 @@ func (s *status) text() string {
 	line("Couverture :")
 	for _, c := range s.Coverage {
 		line("  %s : %s (%d récents)", c.Segment, coverageLabels[c.State], c.Recent)
+	}
+	if len(s.Links) > 0 {
+		line("Liens, dernière période mesurée :")
+	}
+	for _, l := range s.Links {
+		if l.Last == nil {
+			line("  %s : pas encore de résultat", l.Name)
+			continue
+		}
+		detail := ""
+		if l.Last.RTT != nil {
+			detail = fmt.Sprintf(", médiane %.1f ms", float64(l.Last.RTT.Median)/float64(time.Millisecond))
+		}
+		for _, c := range slices.Sorted(maps.Keys(l.Last.Causes)) {
+			detail += fmt.Sprintf(", %s × %d", c, l.Last.Causes[c])
+		}
+		line("  %s (%s, %s) : %s, %d réponses sur %d%s, il y a %s", l.Name, l.Last.Path, l.Last.Protocol,
+			verdictLabels[l.Last.Verdict], l.Last.Received, l.Last.Sent, detail, age(s.GeneratedAt, l.Last.End))
 	}
 	line("Appareils : %d récents, %d anciens, %d connus par une autre source, %d indéterminés",
 		s.Devices[inventory.StateRecent], s.Devices[inventory.StateStale], s.Devices[inventory.StateExternal], s.Devices[inventory.StateUndetermined])

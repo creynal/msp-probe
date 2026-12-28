@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P10.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni mesure de liens, ni synchronisation. Le calcul des mesures est prêt, voir [docs/mesures.md](docs/mesures.md).
+**État : P11.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a encore ni service systemd, ni synchronisation.
 
 ## Développement
 
@@ -23,6 +23,7 @@ make lab-build
 sudo scripts/lab-p07.sh    # écoute passive, 40 s
 sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
 sudo scripts/lab-p09.sh    # santé et interruptions de l'écoute, 4 min
+sudo scripts/lab-p11.sh    # mesures ICMP, DNS, HTTPS et chute d'un VPN, 2 à 4 min
 ```
 
 ## Utilisation
@@ -55,6 +56,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `verification.max_per_second` | non | De 1 à 20 requêtes ARP par seconde, par défaut 5 |
 | `reverse_dns.server` | non | Adresse privée du serveur. Absente : aucune requête DNS |
 | `reverse_dns.every` | non | Durée de `1h` à `168h` avant de redemander un nom, par défaut `24h` |
+| `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
 
 Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globales, ne peut pas les déclarer comme segment. `check-config` ne vérifie pas que les interfaces existent sur la machine.
@@ -64,7 +66,7 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 `probe run` reste au premier plan jusqu'à SIGTERM ou SIGINT et écrit son journal sur la sortie d'erreur, sans nom ni adresse d'appareil.
 
 - **Droits** : Linux et `CAP_NET_RAW`, sans être root. Sans ce droit, la commande s'arrête avec le code 1.
-- **Passif par défaut** : rien n'est émis sans section `[verification]` ou `[reverse_dns]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
+- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]` ou `[[links]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
 - **Interfaces** : seules celles de `inventory.interfaces`, Ethernet ou Wi-Fi. Une interface absente ou coupée est réessayée toutes les 5 s sans gêner les autres.
 - **VLAN** : les trames étiquetées sont ignorées. Un VLAN s'observe par sa propre interface, préparée par l'administrateur.
 - **Écritures** : un appareil nouveau est enregistré en 10 s au plus. Un appareil déjà connu est confirmé toutes les 5 min au plus, ou plus souvent si `recent_after` est inférieur à 15 min. `last_seen` peut donc retarder d'autant. Les dernières observations sont enregistrées à l'arrêt.
@@ -92,6 +94,26 @@ Facultatives, voir [examples/verifications.toml](examples/verifications.toml). V
 - **DNS inverse** : une question à la fois, au seul serveur configuré, pour les adresses observées dans les segments. Le nom obtenu a une confiance faible, car un enregistrement peut être périmé. Une panne DNS est signalée dans le journal, réessayée toutes les 5 min et ne gêne pas l'écoute.
 
 Limites : IPv6 n'est pas vérifié activement. Un routeur ou un répéteur qui répond en ARP pour d'autres machines (proxy ARP) se verra attribuer leurs adresses, surtout pendant une découverte.
+
+## Mesures de liens
+
+Facultatives, voir [examples/liens.toml](examples/liens.toml). Chaque section `[[links]]` désigne une cible. Le calcul est décrit dans [docs/mesures.md](docs/mesures.md).
+
+| Clé | Obligatoire | Règle |
+|---|---|---|
+| `name` | oui | Nom unique, 1 à 32 minuscules, chiffres, `-` ou `_` |
+| `path` | oui | Chemin attendu : `lan`, `inter_vlan`, `vpn` ou `internet`. `lan` exige une cible dans un segment déclaré |
+| `protocol` | oui | `icmp`, `dns` ou `https` |
+| `target` | oui | Adresse IP, ou URL `https://` sans compte ni paramètre |
+| `query` | pour `dns` | Nom à demander (enregistrement A). Il doit exister |
+| `interface` | non | Seule interface autorisée pour cette mesure. Absente : routes de la machine |
+| `every` | non | `icmp` : `30s`, minimum `5s`. `dns` : `1m`, minimum `10s`. `https` : `1m`, minimum `30s`. Maximum `5m` |
+| `timeout` | non | `icmp` : `2s`, `dns` : `3s`, `https` : `10s`. De `100ms` à `30s`, inférieur à `every` |
+
+- **VPN monté sur la machine** : renseigner `interface`. Si le tunnel tombe, la mesure est signalée impossible au lieu de passer par Internet. Si le VPN est monté par la box ou le firewall, la sonde ne peut pas vérifier le chemin réel.
+- **Destinations refusées** : boucle locale, multicast, adresse de diffusion d'un segment, `inventory.exclusions` et adresses Tailscale. Un nom HTTPS est vérifié de nouveau à chaque résolution.
+- **HTTPS** : certificat validé avec les autorités du système. Une autorité interne doit donc y être installée. Les redirections et les proxys ne sont pas suivis, et le contenu n'est pas lu.
+- **`probe status`** montre la dernière période de chaque lien. Une cible en panne ne change pas le code de sortie : la sonde fonctionne, c'est son résultat. Une mesure impossible à émettre donne le code 4.
 
 ## État local
 

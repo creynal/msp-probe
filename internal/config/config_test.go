@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -83,6 +84,9 @@ func TestParseRejects(t *testing.T) {
 	interfaces := func(v string) string {
 		return inventory("interfaces = [" + v + "]\nsegments = [\"192.168.1.0/24\"]")
 	}
+	link := func(name, path, protocol, target, more string) string {
+		return fmt.Sprintf("%s\n[[links]]\nname = %q\npath = %q\nprotocol = %q\ntarget = %q\n%s\n", minimal, name, path, protocol, target, more)
+	}
 	tests := []struct{ name, doc, want string }{
 		{"empty file", "", "mode"},
 		{"syntax", "mode = ", "ligne 1"},
@@ -91,6 +95,39 @@ func TestParseRejects(t *testing.T) {
 		{"unsupported mode", strings.Replace(minimal, "local", "sync", 1), "sync"},
 		{"unknown root key", "bogus = 1\n" + minimal, "bogus"},
 		{"unknown nested key", minimal + "segmentz = []\n", "inventory.segmentz"},
+		{"link without name", link("", "lan", "icmp", "192.168.1.1", ""), "links[1]"},
+		{"link name", link("Box 1", "lan", "icmp", "192.168.1.1", ""), "Box 1"},
+		{"link duplicate", link("a", "lan", "icmp", "192.168.1.1", "") + strings.TrimPrefix(link("a", "lan", "icmp", "192.168.1.1", ""), minimal), "double"},
+		{"link path", link("a", "wan", "icmp", "192.168.1.1", ""), "wan"},
+		{"link protocol", link("a", "lan", "tcp", "192.168.1.1", ""), "tcp"},
+		{"link unknown key", link("a", "lan", "icmp", "192.168.1.1", "bogus = 1"), "links.bogus"},
+		{"icmp name", link("a", "lan", "icmp", "box.lan", ""), "box.lan"},
+		{"lan outside", link("a", "lan", "icmp", "192.168.2.1", ""), "192.168.2.1"},
+		{"target broadcast", link("a", "lan", "icmp", "192.168.1.255", ""), "192.168.1.255"},
+		{"target network", link("a", "internet", "icmp", "192.168.1.0", ""), "192.168.1.0"},
+		{"target loopback", link("a", "internet", "icmp", "127.0.0.1", ""), "127.0.0.1"},
+		{"target multicast", link("a", "internet", "icmp", "224.0.0.251", ""), "224.0.0.251"},
+		{"target limited broadcast", link("a", "internet", "icmp", "255.255.255.255", ""), "255.255.255.255"},
+		{"target link-local", link("a", "internet", "icmp", "fe80::1", ""), "fe80::1"},
+		{"target mapped", link("a", "internet", "icmp", "::ffff:127.0.0.1", ""), "127.0.0.1"},
+		{"target tailscale", link("a", "vpn", "icmp", "100.100.1.1", ""), "Tailscale"},
+		{"target excluded", strings.Replace(link("a", "lan", "icmp", "192.168.1.9", ""), "[[links]]", "exclusions = [\"192.168.1.9\"]\n[[links]]", 1), "exclue"},
+		{"dns without query", link("a", "lan", "dns", "192.168.1.1", ""), "query"},
+		{"dns bad query", link("a", "lan", "dns", "192.168.1.1", `query = "a b"`), "query"},
+		{"dns empty label", link("a", "lan", "dns", "192.168.1.1", `query = "a..b"`), "query"},
+		{"query without dns", link("a", "lan", "icmp", "192.168.1.1", `query = "a.b"`), "query"},
+		{"https plain", link("a", "internet", "https", "http://example.com/", ""), "https://"},
+		{"https account", link("a", "internet", "https", "https://me:secret@example.com/", ""), "compte"},
+		{"https parameter", link("a", "internet", "https", "https://example.com/?key=secret", ""), "paramètre"},
+		{"https port", link("a", "internet", "https", "https://example.com:70000/", ""), "port"},
+		{"https loopback", link("a", "internet", "https", "https://[::1]/", ""), "::1"},
+		{"https host", link("a", "internet", "https", "https://exa$mple/", ""), "hôte"},
+		{"icmp too often", link("a", "lan", "icmp", "192.168.1.1", `every = "4s"`), "every"},
+		{"https too often", link("a", "internet", "https", "https://example.com/", `every = "29s"`), "every"},
+		{"link too rare", link("a", "lan", "icmp", "192.168.1.1", `every = "6m"`), "every"},
+		{"timeout too long", link("a", "lan", "icmp", "192.168.1.1", "every = \"10s\"\ntimeout = \"10s\""), "timeout"},
+		{"timeout negative", link("a", "lan", "icmp", "192.168.1.1", `timeout = "-1s"`), "timeout"},
+		{"link interface", link("a", "lan", "icmp", "192.168.1.1", `interface = "lo"`), "lo"},
 		{"unknown table", minimal + "[snmp]\nenabled = true\n", "snmp"},
 		{"wrong type", minimal + "recent_after = [1]\n", "ligne"},
 
@@ -176,8 +213,27 @@ func TestParseReportsEveryProblem(t *testing.T) {
 	}
 }
 
+func TestLinkSecretsAreNotQuoted(t *testing.T) {
+	_, err := Parse([]byte(minimal + "[[links]]\nname = \"a\"\npath = \"internet\"\nprotocol = \"https\"\ntarget = \"https://me:hunter2@example.com/?hunter2\"\n"))
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestLinkDefaults(t *testing.T) {
+	cfg, err := Load("../../examples/liens.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][2]time.Duration{{30 * time.Second, 2 * time.Second}, {time.Minute, 3 * time.Second}, {time.Minute, 10 * time.Second}} {
+		if l := cfg.Links[i]; l.Every.Duration != want[0] || l.Timeout.Duration != want[1] {
+			t.Errorf("%s: every %v, timeout %v", l.Name, l.Every, l.Timeout)
+		}
+	}
+}
+
 func TestLoad(t *testing.T) {
-	for _, name := range []string{"box-seule", "verifications"} {
+	for _, name := range []string{"box-seule", "verifications", "liens"} {
 		if _, err := Load("../../examples/" + name + ".toml"); err != nil {
 			t.Errorf("example %s rejected: %v", name, err)
 		}

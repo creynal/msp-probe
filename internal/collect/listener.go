@@ -13,6 +13,7 @@ import (
 	"github.com/creynal/msp-probe/internal/decode"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 )
 
 const (
@@ -45,6 +46,7 @@ type Listener struct {
 // Batch is saved in one transaction.
 type Batch struct {
 	Observations []inventory.Observation
+	Links        []measure.Record
 	Health       health.Snapshot
 }
 
@@ -244,6 +246,7 @@ func (s *session) record(ctx context.Context) error {
 // save writes observations and health together.
 func (s *session) save(ctx context.Context, list []inventory.Observation, stopped bool) error {
 	now := s.Now().UTC()
+	links, linksDone := s.measured() // first: a later one marks the state as changed
 	collectors, listened, done := s.snapshot()
 	service := health.Service{
 		Version: s.Version, StartedAt: s.started, Heartbeat: now,
@@ -252,16 +255,19 @@ func (s *session) save(ctx context.Context, list []inventory.Observation, stoppe
 	if stopped {
 		service.StoppedAt = &now
 	}
-	if err := s.Write(ctx, Batch{list, health.Snapshot{Service: service, Collectors: collectors, Listened: listened}}); err != nil {
+	if err := s.Write(ctx, Batch{list, links, health.Snapshot{Service: service, Collectors: collectors, Listened: listened}}); err != nil {
 		s.touch()
 		return err
 	}
 	done()
+	linksDone()
 	return nil
 }
 
 func (s *session) lost() uint64 {
-	return s.kernelLost.Load() + s.queueLost.Load() + s.tableLost.Load()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kernelLost.Load() + s.queueLost.Load() + s.tableLost.Load() + s.linksLost
 }
 
 func (s *session) summary() {

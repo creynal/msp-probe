@@ -23,12 +23,14 @@ const (
 	Pending     State = "pending"     // configured, no result yet
 )
 
-// Collector names. A capture is named after its interface.
+// Collector names. A capture is named after its interface, a measurement
+// after its link.
 const (
 	CapturePrefix = "capture:"
 	KnownDevices  = "known_devices"
 	Discovery     = "discovery"
 	ReverseDNS    = "reverse_dns"
+	LinkPrefix    = "link:" // healthy when probes leave, whatever the target answers
 )
 
 // Collector is the last known state of one collector.

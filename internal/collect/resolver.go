@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"math/rand/v2"
 	"net"
 	"net/netip"
 	"regexp"
@@ -14,6 +13,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/creynal/msp-probe/internal/dnsquery"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 )
@@ -135,18 +135,6 @@ func (s DNSServer) Lookup(ctx context.Context, ip netip.Addr) (name string, err 
 func (s DNSServer) exchange(ctx context.Context, ip netip.Addr) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, dnsTimeout)
 	defer cancel()
-	name, err := dnsmessage.NewName(reverseName(ip))
-	if err != nil {
-		return "", err
-	}
-	query := dnsmessage.Message{
-		Header:    dnsmessage.Header{ID: uint16(rand.Uint32()), RecursionDesired: true},
-		Questions: []dnsmessage.Question{{Name: name, Type: dnsmessage.TypePTR, Class: dnsmessage.ClassINET}},
-	}
-	packet, err := query.Pack()
-	if err != nil {
-		return "", err
-	}
 	// A connected socket only receives from the server.
 	conn, err := new(net.Dialer).DialContext(ctx, "udp", netip.AddrPort(s).String())
 	if err != nil {
@@ -154,32 +142,17 @@ func (s DNSServer) exchange(ctx context.Context, ip netip.Addr) (string, error) 
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	if _, err := conn.Write(packet); err != nil {
+	answer, _, err := dnsquery.Exchange(conn, reverseName(ip), dnsmessage.TypePTR)
+	if err != nil {
 		return "", err
 	}
-	buffer := make([]byte, 4096)
-	for {
-		n, err := conn.Read(buffer)
-		if err != nil {
-			return "", err
-		}
-		var answer dnsmessage.Message
-		if answer.Unpack(buffer[:n]) != nil || !answer.Response || answer.ID != query.ID ||
-			len(answer.Questions) != 1 || !sameQuestion(answer.Questions[0], query.Questions[0]) {
-			continue // not the expected answer, which may still come
-		}
-		switch answer.RCode {
-		case dnsmessage.RCodeNameError:
-			return "", nil
-		case dnsmessage.RCodeSuccess:
-			return pointer(answer.Answers), nil
-		}
-		return "", errors.New("DNS : refus du serveur")
+	switch answer.RCode {
+	case dnsmessage.RCodeNameError:
+		return "", nil
+	case dnsmessage.RCodeSuccess:
+		return pointer(answer.Answers), nil
 	}
-}
-
-func sameQuestion(a, b dnsmessage.Question) bool {
-	return a.Type == b.Type && a.Class == b.Class && strings.EqualFold(a.Name.String(), b.Name.String())
+	return "", errors.New("DNS : refus du serveur")
 }
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9_])?$`)

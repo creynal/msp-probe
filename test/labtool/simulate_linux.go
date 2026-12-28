@@ -91,6 +91,14 @@ func serveDNS(address string, list []string) error {
 		}
 		m.Response, m.RCode = true, dnsmessage.RCodeNameError
 		for ip, name := range names {
+			q := m.Questions[0]
+			if q.Name.String() == name+"." && q.Type == dnsmessage.TypeA {
+				m.RCode = dnsmessage.RCodeSuccess
+				m.Answers = []dnsmessage.Resource{{
+					Header: dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60},
+					Body:   &dnsmessage.AResource{A: ip.As4()},
+				}}
+			}
 			b := ip.As4()
 			if m.Questions[0].Name.String() == fmt.Sprintf("%d.%d.%d.%d.in-addr.arpa.", b[3], b[2], b[1], b[0]) {
 				m.RCode = dnsmessage.RCodeSuccess

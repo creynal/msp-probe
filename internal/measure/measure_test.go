@@ -14,7 +14,7 @@ func ok(rtt int) Result { return Result{Outcome: Received, RTT: time.Duration(rt
 var (
 	expired = Result{Outcome: Expired, Cause: "timeout"}
 	failed  = Result{Outcome: Failed, Cause: "tls"}
-	local   = Result{Outcome: NotSent, Cause: "no_route"}
+	unsent  = Result{Outcome: NotSent, Cause: "no_route"}
 	pending = Result{}
 )
 
@@ -46,10 +46,10 @@ func TestSummarize(t *testing.T) {
 		{"single answer", 2, []Result{expired, ok(9)}, 2, 1, 1, 0, 0, 0.5, 9, 9, 9, 9, none, VerdictPartial},
 		{"total loss", 3, []Result{expired, expired, expired}, 3, 0, 3, 0, 0, 1, none, none, none, none, none, VerdictNoAnswer},
 		{"application failure", 2, []Result{failed, expired}, 2, 0, 1, 1, 0, 1, none, none, none, none, none, VerdictFailing},
-		{"nothing sent", 3, []Result{local, local, local}, 0, 0, 0, 0, 3, none, none, none, none, none, none, VerdictNotMeasured},
+		{"nothing sent", 3, []Result{unsent, unsent, unsent}, 0, 0, 0, 0, 3, none, none, none, none, none, none, VerdictNotMeasured},
 		{"nothing planned", 0, nil, 0, 0, 0, 0, 0, none, none, none, none, none, none, VerdictNotMeasured},
 		// Loss is computed on what was sent, not on what was planned.
-		{"collection problem", 10, []Result{ok(5), expired, local, pending}, 2, 1, 1, 0, 8, 0.5, 5, 5, 5, 5, none, VerdictPartial},
+		{"collection problem", 10, []Result{ok(5), expired, unsent, pending}, 2, 1, 1, 0, 8, 0.5, 5, 5, 5, 5, none, VerdictPartial},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a := summarize(time.Time{}, time.Time{}, true, tt.planned, tt.results)
@@ -79,7 +79,7 @@ func TestSummarize(t *testing.T) {
 			same("variation", a.RTT.Variation, tt.variation)
 		})
 	}
-	a := summarize(time.Time{}, time.Time{}, true, 4, []Result{failed, expired, local, failed})
+	a := summarize(time.Time{}, time.Time{}, true, 4, []Result{failed, expired, unsent, failed})
 	if len(a.Causes) != 3 || a.Causes["tls"] != 2 || a.Causes["timeout"] != 1 || a.Causes["no_route"] != 1 {
 		t.Errorf("causes = %v", a.Causes)
 	}

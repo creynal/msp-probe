@@ -16,6 +16,7 @@ import (
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 )
 
 // arp builds an announcement from 00:11:22:00:00:<id>, IP 192.168.1.<id>.
@@ -60,6 +61,7 @@ type lab struct {
 	mu      sync.Mutex // protects the fields below
 	written []inventory.Observation
 	health  []health.Snapshot
+	links   []measure.Record
 	fail    error
 	cancel  context.CancelFunc
 	done    chan error
@@ -78,6 +80,7 @@ func newLab(t *testing.T, open func(string) (capture.Handle, error), interfaces 
 			}
 			l.written = append(l.written, b.Observations...)
 			l.health = append(l.health, b.Health)
+			l.links = append(l.links, b.Links...)
 			return ctx.Err()
 		},
 	}

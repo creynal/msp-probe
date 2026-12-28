@@ -91,17 +91,22 @@ func summarize(start, end time.Time, complete bool, planned int, results []Resul
 			a.Causes[r.Cause]++
 		}
 	}
-	a.Sent = a.Received + a.Expired + a.Failed
 	// A small clock correction may repeat a planned instant.
 	a.Planned = max(planned, len(results))
+	a.RTT = describe(rtts)
+	a.derive()
+	return a
+}
+
+// derive computes what the counts imply.
+func (a *Aggregate) derive() {
+	a.Sent = a.Received + a.Expired + a.Failed
 	a.NotDone = a.Planned - a.Sent
 	if a.Sent > 0 {
 		ratio := float64(a.Sent-a.Received) / float64(a.Sent)
 		a.Unanswered = &ratio
 	}
-	a.RTT = describe(rtts)
 	a.Verdict = a.verdict()
-	return a
 }
 
 func (a Aggregate) verdict() Verdict {

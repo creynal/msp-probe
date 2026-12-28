@@ -15,7 +15,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P08 | validée |
 | P09 | validée |
 | P10 | validée |
-| P11 à P23 | à faire |
+| P11 | validée |
+| P12 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -383,4 +384,35 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun.
 
-**Prochaine action** : P11, mesures ICMP, DNS et HTTPS. Un laboratoire isolé avec `sudo` sera nécessaire.
+## P11 — Mesures ICMP, DNS et HTTPS (2026-12-28)
+
+**Plateforme** : identique à P09.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : 18,4 Mo (AMD64), 17,3 Mo (ARM64), soit environ 5 Mo de plus à cause du client HTTPS |
+| Tests DNS et HTTPS sur boucle locale | Réussis : succès, délai dépassé, certificat inconnu ou d'un autre nom, port fermé, redirection non suivie, réponse excessive, proxy ignoré, destination interdite, interface absente |
+| Tests d'ordonnancement avec horloge simulée | Réussis : cible bloquée, muette ou refusée sans effet sur les autres, arrêt pendant une mesure, saut d'horloge |
+| Tests `internal/measure` (20 répétitions) et `internal/collect` (10) avec `-race` | Réussis, après correction de deux défauts qu'elles ont révélés : délai dépassé parfois classé `protocol`, et mesure du tout premier instant comptée sans être faite |
+| `sudo scripts/lab-p08.sh` et `lab-p09.sh`, rejoués (AMD64) | Réussis, 14 contrôles sur 14 et 11 sur 11 |
+| `sudo scripts/lab-p11.sh`, premier passage (AMD64) | **Échec, 29 contrôles sur 30** : ICMP, ICMPv6, DNS, HTTPS et absence de repli du VPN réussis. Une adresse absente du LAN donne `timeout` au lieu de `unreachable`. Cause : boucle locale éteinte dans l'espace réseau simulé, donc défaut du laboratoire |
+| `sudo scripts/lab-p11.sh`, boucle locale active (AMD64) | Réussi, 30 contrôles sur 30, sans changement de la sonde |
+
+**Décisions**
+
+- `interface` est imposée par le noyau (`SO_BINDTODEVICE`, possible avec `CAP_NET_RAW`) : pas de repli par un autre chemin.
+- Une route est vérifiée avant l'envoi, sans rien émettre, pour distinguer un problème local d'une réponse du réseau.
+- Une cible en panne ne dégrade pas `probe status`. Une mesure impossible à émettre le dégrade.
+- Agrégats écrits par le même chemin et dans la même transaction que l'inventaire (migration 5). Conservés en mémoire si la base est indisponible, dans la limite de 1 500, pertes comptées.
+
+**Limites**
+
+- `link_metrics` n'est pas encore purgée : P16.
+- Un VPN monté par la box n'est pas distinguable du chemin Internet.
+
+**Tests manquants** : ARM64, mesures vers de vraies cibles.
+
+**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+
+**Prochaine action** : P12, file transactionnelle et contrat d'ingestion.

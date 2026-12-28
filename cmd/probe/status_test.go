@@ -14,8 +14,73 @@ import (
 
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/store"
 )
+
+func TestStatusLinks(t *testing.T) {
+	now := time.Date(2026, 1, 2, 8, 10, 0, 0, time.UTC)
+	setClock(t, now)
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.toml")
+	document := fmt.Sprintf("mode = \"local\"\n[storage]\nstate_dir = %q\n[inventory]\ninterfaces = [\"eth0\"]\nsegments = [\"192.168.1.0/24\"]\n", filepath.Join(dir, "state"))
+	for i, name := range []string{"box", "filtered", "vpn", "renamed", "young"} {
+		document += fmt.Sprintf("[[links]]\nname = %q\npath = \"lan\"\nprotocol = \"icmp\"\ntarget = \"192.168.1.%d\"\n", name, i+1)
+	}
+	if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(t.Context(), filepath.Join(dir, "state"), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	record := func(name, target string, received, expired int, rtt *measure.RTT, causes map[string]int) measure.Record {
+		return measure.Record{Link: name, Path: "lan", Protocol: measure.ICMP, Target: target, Aggregate: measure.Aggregate{
+			Start: now.Add(-6 * time.Minute), End: now.Add(-time.Minute), Complete: true, Planned: 10, Received: received, Expired: expired, RTT: rtt, Causes: causes}}
+	}
+	links := func(vpn health.State, cause string) []health.Collector {
+		list := []health.Collector{{Name: "capture:eth0", State: health.Healthy, Since: now}, {Name: "link:vpn", State: vpn, Cause: cause, Since: now}}
+		for _, name := range []string{"box", "filtered", "renamed"} {
+			list = append(list, health.Collector{Name: "link:" + name, State: health.Healthy, Since: now})
+		}
+		return list
+	}
+	save := func(collectors []health.Collector, records ...measure.Record) {
+		t.Helper()
+		if err := s.Update(t.Context(), func(tx *sql.Tx) error {
+			if err := measure.Save(t.Context(), tx, records); err != nil {
+				return err
+			}
+			return health.Record(t.Context(), tx, health.Snapshot{Service: health.Service{StartedAt: now, Heartbeat: now}, Collectors: collectors})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	show := func(wantCode int, fragments ...string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"status", "--config", configPath}, &stdout, &stderr); code != wantCode {
+			t.Errorf("code %d, want %d", code, wantCode)
+		}
+		for _, f := range fragments {
+			if !strings.Contains(stdout.String(), f) {
+				t.Errorf("missing %q in\n%s%s", f, &stdout, &stderr)
+			}
+		}
+	}
+	save(links(health.Healthy, ""),
+		record("box", "192.168.1.1", 9, 1, &measure.RTT{Median: 1500 * time.Microsecond}, map[string]int{"timeout": 1}),
+		record("filtered", "192.168.1.2", 0, 10, nil, map[string]int{"timeout": 10}),
+		record("vpn", "192.168.1.3", 10, 0, &measure.RTT{}, nil),
+		record("renamed", "192.168.1.77", 10, 0, &measure.RTT{}, nil)) // measured before the target changed
+	// A silent target is a result, not a failure of the probe.
+	show(exitOK, "box (lan, icmp) : réponses partielles, 9 réponses sur 10, médiane 1.5 ms, timeout × 1, il y a 1 min",
+		"filtered (lan, icmp) : aucune réponse, 0 réponses sur 10", "vpn (lan, icmp) : bon",
+		"renamed : pas encore de résultat", "young : pas encore de résultat", "mesure young : en attente")
+	save(links(health.Unreachable, measure.CauseInterface))
+	show(exitDegraded, "mesure vpn : inaccessible (interface absente ou coupée)")
+}
 
 func TestStatus(t *testing.T) {
 	start := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)

@@ -1,0 +1,42 @@
+# Site simple avec mesure de la qualité de quelques liens.
+# Une mesure n'a lieu que vers les cibles désignées ici.
+
+mode = "local"
+
+[inventory]
+interfaces = ["eth0"]
+segments = ["192.168.1.0/24"]
+
+# La box, sur le LAN.
+[[links]]
+name = "box"
+path = "lan"
+protocol = "icmp"
+target = "192.168.1.1"
+every = "30s"      # par défaut pour icmp
+timeout = "2s"     # par défaut pour icmp
+
+# Le service DNS de la box : il peut tomber alors que le ping répond.
+[[links]]
+name = "box-dns"
+path = "lan"
+protocol = "dns"
+target = "192.168.1.1"
+query = "example.com"
+
+# Un site Web. À remplacer par une cible que vous maîtrisez.
+[[links]]
+name = "web"
+path = "internet"
+protocol = "https"
+target = "https://www.example.com/"
+
+# Un serveur du siège, joignable par un VPN monté sur cette machine.
+# Avec « interface », la mesure ne passe jamais par un autre chemin.
+# À omettre si le VPN est monté par la box ou le firewall.
+[[links]]
+name = "siege"
+path = "vpn"
+protocol = "icmp"
+target = "10.20.0.10"
+interface = "wg0"

@@ -11,6 +11,7 @@ import (
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
 )
 
 // Sink receives the results of an optional collector. It never blocks.
@@ -19,6 +20,8 @@ type Sink interface {
 	// Report states how the last round of a collector went. A nil error
 	// means success, otherwise state tells how bad the failure is.
 	Report(collector string, state health.State, err error)
+	// Measure hands over a finished window of a link.
+	Measure(r measure.Record)
 }
 
 // monitor gathers the health of the collectors until it is saved.
@@ -30,7 +33,9 @@ type monitor struct {
 	collectors map[string]*health.Collector
 	current    map[string]*health.Listened
 	closed     []health.Listened // finished periods not saved yet
-	changed    bool              // a state worth saving soon
+	links      []measure.Record  // not saved yet, oldest first
+	linksLost  uint64
+	changed    bool // something worth saving soon
 }
 
 func newMonitor(now func() time.Time, gap time.Duration) *monitor {
@@ -64,6 +69,35 @@ func (m *monitor) Report(name string, state health.State, err error) {
 	// Opening an interface proves nothing: heard dates the success.
 	if err == nil && !strings.HasPrefix(name, health.CapturePrefix) {
 		c.LastSuccess = &at
+	}
+}
+
+// maxLinks bounds the windows kept while the database cannot be written:
+// half a day with ten links.
+const maxLinks = 1500
+
+// Measure implements part of Sink.
+func (m *monitor) Measure(r measure.Record) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.links) == maxLinks {
+		m.links = slices.Delete(m.links, 0, 1)
+		m.linksLost++
+	}
+	m.links = append(m.links, r)
+	m.changed = true
+}
+
+// measured returns the windows to save and the function to call once saved.
+func (m *monitor) measured() ([]measure.Record, func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	list, lost := slices.Clone(m.links), m.linksLost
+	return list, func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		// Some may have been dropped meanwhile.
+		m.links = slices.Delete(m.links, 0, max(0, len(list)-int(m.linksLost-lost)))
 	}
 }
 

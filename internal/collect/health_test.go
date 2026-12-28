@@ -9,6 +9,7 @@ import (
 
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/measure"
 )
 
 func (l *lab) lastHealth() health.Snapshot {
@@ -137,4 +138,63 @@ func TestDeniedCaptureIsRecorded(t *testing.T) {
 	if c := collectorOf(t, s, "capture:eth0"); c.State != health.Denied || s.Service.StoppedAt == nil {
 		t.Errorf("snapshot = %+v", s)
 	}
+}
+
+func TestMeasurementsAreKeptUntilSaved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLab(t, only(newHandle()), "eth0")
+		next := make(chan int, 1)
+		l.Tasks = append(l.Tasks, func(ctx context.Context, sink Sink) {
+			planned := 0
+			for {
+				select {
+				case n := <-next:
+					for range n {
+						planned++
+						sink.Measure(measure.Record{Aggregate: measure.Aggregate{Planned: planned}})
+					}
+				case <-ctx.Done():
+					planned++
+					sink.Measure(measure.Record{Aggregate: measure.Aggregate{Planned: planned}}) // unfinished window
+					return
+				}
+			}
+		})
+		l.start()
+		want := func(first, n int) {
+			t.Helper()
+			synctest.Wait()
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			if len(l.links) != n {
+				t.Fatalf("%d windows saved, want %d", len(l.links), n)
+			}
+			for i, r := range l.links {
+				if r.Planned != first+i {
+					t.Fatalf("window %d saved at rank %d", r.Planned, i)
+				}
+			}
+			l.links = nil
+		}
+		next <- 2
+		time.Sleep(flushEvery + time.Second)
+		want(1, 2)
+
+		l.setFailure(errors.New("disk full"))
+		next <- 1
+		time.Sleep(time.Minute)
+		next <- maxLinks + 4 // five too many
+		time.Sleep(time.Minute)
+		want(0, 0)
+		l.setFailure(nil)
+		time.Sleep(flushEvery + time.Second)
+		want(8, maxLinks)
+		if lost := l.lastHealth().Service.Lost; lost != 5 {
+			t.Errorf("%d losses, want 5", lost)
+		}
+		if err := l.stop(); err != nil {
+			t.Fatal(err)
+		}
+		want(maxLinks+8, 1)
+	})
 }

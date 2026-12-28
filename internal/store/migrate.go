@@ -104,6 +104,31 @@ var migrations = []string{
 		ended_at   INTEGER NOT NULL,
 		UNIQUE (segment, started_at)
 	) STRICT;`,
+
+	// Durations are nanoseconds; see docs/mesures.md. A clock set back may
+	// repeat a period, hence no uniqueness.
+	`CREATE TABLE link_metrics (
+		id         INTEGER PRIMARY KEY,
+		link       TEXT    NOT NULL,
+		path       TEXT    NOT NULL,
+		protocol   TEXT    NOT NULL,
+		target     TEXT    NOT NULL,
+		started_at INTEGER NOT NULL,
+		ended_at   INTEGER NOT NULL,
+		complete   INTEGER NOT NULL,
+		planned    INTEGER NOT NULL,
+		received   INTEGER NOT NULL,
+		expired    INTEGER NOT NULL,
+		failed     INTEGER NOT NULL,
+		rtt_min    INTEGER, -- absent without a valid answer
+		rtt_median INTEGER,
+		rtt_p95    INTEGER,
+		rtt_max    INTEGER,
+		variation  INTEGER, -- absent with fewer than two
+		causes     TEXT    NOT NULL -- JSON object
+	) STRICT;
+	CREATE INDEX link_metrics_link ON link_metrics (link, id);
+	CREATE INDEX link_metrics_end ON link_metrics (ended_at);`,
 }
 
 // migrate brings the schema up to date. Each migration and its version
