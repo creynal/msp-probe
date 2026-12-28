@@ -283,6 +283,13 @@ func TestAttributeSelectionAndConflicts(t *testing.T) {
 		t.Errorf("model = %+v, want a plain replacement", model)
 	}
 
+	// A value that only lacks details contradicts nothing.
+	f.apply(seen(5, macA).attr("dhcp", AttrOS, "Windows", Medium))
+	f.apply(seen(5, macA).attr("mdns", AttrOS, "Windows 11 Pro", Medium))
+	if os := f.want(1)[0].Attributes[AttrOS]; os.Value != "Windows 11" || len(os.Conflicts) != 1 {
+		t.Errorf("os = %+v", os)
+	}
+
 	// The same source going back and forth is a conflict, not a rename.
 	f.apply(seen(6, macA).attr("mdns", AttrModel, "old", Medium))
 	if model := f.want(1)[0].Attributes[AttrModel]; model.Value != "old" || len(model.Conflicts) != 1 {

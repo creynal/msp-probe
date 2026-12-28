@@ -5,10 +5,10 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/creynal/msp-probe/internal/secret"
 )
 
 // Access tells where the API is and where the secrets are, never what they
@@ -28,20 +28,18 @@ type credentials struct {
 	digest      [sha256.Size]byte // tells whether the files changed
 }
 
-const maxSecretFile = 64 << 10
-
 var tokenFormat = regexp.MustCompile(`^[A-Za-z0-9._~+/=-]+$`)
 
 // load reads the files again for each series: the RMM may renew them while
 // the service runs. Errors never quote their content.
 func (a Access) load() (c credentials, err error) {
 	hash := sha256.New()
-	read := func(path string, secret bool) []byte {
+	read := func(path string, private bool) []byte {
 		if err != nil {
 			return nil
 		}
 		var data []byte
-		if data, err = ReadFile(path, secret); err == nil {
+		if data, err = secret.ReadFile(path, private); err == nil {
 			fmt.Fprintf(hash, "%d:", len(data))
 			hash.Write(data)
 		}
@@ -75,26 +73,4 @@ func (a Access) load() (c credentials, err error) {
 	}
 	hash.Sum(c.digest[:0])
 	return c, nil
-}
-
-// ReadFile reads a small file. A secret must not be readable by others.
-func ReadFile(path string, secret bool) ([]byte, error) {
-	info, err := os.Stat(path) // before opening: a FIFO would block
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxSecretFile {
-		return nil, fmt.Errorf("%s : fichier ordinaire de 64 Kio au plus attendu", path)
-	}
-	if perm := info.Mode().Perm(); secret && perm&0o077 != 0 && !managed(path) {
-		return nil, fmt.Errorf("%s : accessible à d'autres comptes (mode %04o), 0600 attendu", path, perm)
-	}
-	return os.ReadFile(path)
-}
-
-// managed recognizes the systemd credentials: their directory is private,
-// but an access list makes their mode look wider.
-func managed(path string) bool {
-	dir := os.Getenv("CREDENTIALS_DIRECTORY")
-	return dir != "" && filepath.Dir(path) == filepath.Clean(dir)
 }

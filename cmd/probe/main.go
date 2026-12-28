@@ -25,6 +25,7 @@ import (
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/collect"
 	"github.com/creynal/msp-probe/internal/config"
+	"github.com/creynal/msp-probe/internal/directory"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
@@ -89,7 +90,7 @@ déjà en place. Ne démarre et ne redémarre pas le service. Exige root.
 const runUsage = `Usage : probe run [--config <fichier>]
 
 Observe les interfaces configurées jusqu'à SIGTERM ou SIGINT. N'émet rien
-sans section [verification], [reverse_dns] ou [[links]] dans la configuration.
+sans section [verification], [reverse_dns], [directory] ou [[links]].
 Exige Linux et le droit CAP_NET_RAW, sans être root.
 Configuration par défaut : ` + defaultConfigPath + `
 `
@@ -269,6 +270,15 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 			Lookup: collect.DNSServer(netip.AddrPortFrom(r.Server.Addr, 53)).Lookup,
 		}
 		listener.Tasks = append(listener.Tasks, resolver.Run)
+	}
+	if d := cfg.Directory; d.Enabled() {
+		collector := directory.Collector{
+			Every: d.Every.Duration, Known: known, Now: clock, Log: log,
+			Access: directory.Access{Server: d.Server, Address: netip.AddrPortFrom(d.Address.Addr, 636), CAFile: d.CAFile,
+				BaseDN: d.BaseDN, User: d.User, PasswordFile: d.PasswordFile},
+			Resolve: directory.DNSServer(netip.AddrPortFrom(d.DNSServer.Addr, 53)).Resolve,
+		}
+		listener.Tasks = append(listener.Tasks, collector.Run)
 	}
 	if len(cfg.Links) > 0 {
 		prober := measure.Prober{Allow: func(l measure.Link, ip netip.Addr) bool { return cfg.CheckDestination(l.Path, ip) == nil }}

@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/creynal/msp-probe/internal/config"
-	"github.com/creynal/msp-probe/internal/syncer"
+	"github.com/creynal/msp-probe/internal/secret"
 	"github.com/creynal/msp-probe/internal/tailnet"
 )
 
@@ -163,11 +163,12 @@ func (d *diagnostics) files(cfg config.Config) {
 	}{
 		{"certificat de la sonde", cfg.Sync.ClientCert, false}, {"clé de la sonde", cfg.Sync.ClientKey, true},
 		{"jeton de la sonde", cfg.Sync.TokenFile, true}, {"autorité de l'API", cfg.Sync.CAFile, false},
+		{"mot de passe de l'annuaire", cfg.Directory.PasswordFile, true}, {"autorité de l'annuaire", cfg.Directory.CAFile, false},
 	} {
 		if f.path == "" {
 			continue
 		}
-		_, err := syncer.ReadFile(f.path, f.secret)
+		_, err := secret.ReadFile(f.path, f.secret)
 		add(f.role, f.path, fileState(err))
 	}
 	if cfg.Mode != config.ModeSync {
@@ -175,7 +176,7 @@ func (d *diagnostics) files(cfg config.Config) {
 	}
 	// Its presence is normal before the enrolment, and only then.
 	key := filepath.Join(cfg.Storage.StateDir, tailnet.KeyFile)
-	if _, err := syncer.ReadFile(key, true); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := secret.ReadFile(key, true); !errors.Is(err, fs.ErrNotExist) {
 		add("clé d'enrôlement en attente", key, fileState(err))
 	}
 }
@@ -221,6 +222,9 @@ func limits(cfg config.Config) []string {
 	}
 	if !cfg.ReverseDNS.Server.IsValid() {
 		list = append(list, "DNS inverse non configuré : seuls les noms annoncés par les appareils sont connus.")
+	}
+	if cfg.Directory.Enabled() {
+		list = append(list, "L'annuaire AD ne prouve aucune présence. Un ordinateur n'est relié à un appareil vu que si son nom annoncé et le DNS du domaine concordent.")
 	}
 	return list
 }

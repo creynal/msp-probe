@@ -148,6 +148,31 @@ func TestInstallSecrets(t *testing.T) {
 	}
 }
 
+func TestInstallDirectorySecrets(t *testing.T) {
+	s := newSystem(t)
+	cfg := s.source("c", local+`[directory]
+server = "dc1.corp.test"
+address = "192.168.1.10"
+base_dn = "DC=corp,DC=test"
+bind_user = "a@corp.test"
+password_file = "/etc/probe/ad-password"
+ca_file = "/etc/probe/ad-ca.pem"
+`)
+	if err := os.Mkdir(s.path(ConfigDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ad-password", "ad-ca.pem"} {
+		if err := os.WriteFile(s.path(ConfigDir+"/"+name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Install(s.source("p", "v1"), cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.want(ConfigDir+"/ad-password", 0o600, 990, 991, "x")
+	s.want(ConfigDir+"/ad-ca.pem", 0o640, 0, 991, "x")
+}
+
 func TestInstallRefusesBeforeChanging(t *testing.T) {
 	for name, text := range map[string]string{
 		"invalid": "mode = \"local\"\n", "other state": local + "[storage]\nstate_dir = \"/srv/probe\"\n",

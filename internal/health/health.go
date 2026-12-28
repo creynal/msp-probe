@@ -30,6 +30,7 @@ const (
 	KnownDevices  = "known_devices"
 	Discovery     = "discovery"
 	ReverseDNS    = "reverse_dns"
+	Directory     = "directory"
 	Sync          = "sync"  // transmission to the API
 	LinkPrefix    = "link:" // healthy when probes leave, whatever the target answers
 )

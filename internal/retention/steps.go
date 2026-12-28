@@ -9,6 +9,7 @@ import (
 	"uuid"
 
 	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/outbox"
 )
@@ -78,7 +79,8 @@ func expired() []step {
 const listenedEnough = 5 * 24 * time.Hour
 
 // forget erases the devices absent for long. The next whole inventory tells
-// the API, which decides what to archive.
+// the API, which decides what to archive. A device with a strong identifier
+// stays, except a computer that a working directory no longer mentions.
 func (w *work) forget() (bool, error) {
 	if _, err := w.exec("CREATE TEMP TABLE IF NOT EXISTS gone (id INTEGER PRIMARY KEY)"); err != nil {
 		return false, err
@@ -91,7 +93,9 @@ func (w *work) forget() (bool, error) {
 			FROM listened WHERE ended_at > ?2 AND started_at <= ?4 GROUP BY segment)
 		INSERT INTO temp.gone SELECT id FROM devices d WHERE merged_into IS NULL
 			AND max(coalesce(last_seen, 0), coalesce(documented_at, 0)) < ?1
-			AND NOT EXISTS (SELECT 1 FROM device_identifiers i WHERE i.device_id = d.id AND i.kind NOT IN ('mac', 'ip'))
+			AND NOT EXISTS (SELECT 1 FROM device_identifiers i WHERE i.device_id = d.id AND i.kind NOT IN ('mac', 'ip')
+				AND NOT (i.kind = 'ext:`+inventory.IDDirectory+`' AND EXISTS (SELECT 1 FROM collectors
+					WHERE name = '`+health.Directory+`' AND state = '`+string(health.Healthy)+`' AND last_success BETWEEN ?2 AND ?4)))
 			AND EXISTS (SELECT 1 FROM heard) AND NOT EXISTS (SELECT 1 FROM heard WHERE NOT enough)
 			AND NOT EXISTS (SELECT 1 FROM device_identifiers i WHERE i.device_id = d.id AND i.kind = 'ip'
 				AND i.scope NOT IN (SELECT segment FROM heard))

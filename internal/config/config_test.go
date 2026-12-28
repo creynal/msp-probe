@@ -33,8 +33,9 @@ func TestParseMinimalAppliesDefaults(t *testing.T) {
 		},
 		Verification: Verification{DiscoveryEvery: Duration{24 * time.Hour}, PerSecond: 5},
 		ReverseDNS:   ReverseDNS{Every: Duration{24 * time.Hour}},
+		Directory:    Directory{Every: Duration{6 * time.Hour}},
 	}
-	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() {
+	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() {
 		t.Error("the minimal configuration may send traffic")
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -248,6 +249,51 @@ func TestSync(t *testing.T) {
 	_, err = Parse([]byte(strings.Replace(minimal, "local", "sync", 1) + "[sync]\nhost = \"https://me:hunter2@x.test\"\ntoken_file = \"hunter2\"\n"))
 	if err == nil || strings.Contains(err.Error(), "hunter2") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDirectory(t *testing.T) {
+	cfg, err := Load("../../examples/annuaire.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dc := Address{netip.MustParseAddr("192.168.1.10")}
+	want := Directory{Server: "dc1.exemple.lan", Address: dc, CAFile: "/etc/probe/ad-ca.pem", BaseDN: "OU=Postes,DC=exemple,DC=lan",
+		User: "probe-lecture@exemple.lan", PasswordFile: "/etc/probe/ad-password", DNSServer: dc, Every: Duration{6 * time.Hour}}
+	if !cfg.Directory.Enabled() || cfg.Directory != want {
+		t.Errorf("directory = %+v", cfg.Directory)
+	}
+	const section = `[directory]
+server = "dc1.corp.test"
+address = "10.0.0.1"
+base_dn = "DC=corp,DC=test"
+bind_user = "a@corp.test"
+password_file = "/p"
+`
+	if _, err := Parse([]byte(minimal + section)); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ old, new, want string }{
+		{`"dc1.corp.test"`, `"ldaps://hunter2.corp.test"`, "directory.server"},
+		{`"dc1.corp.test"`, `"10.0.0.1"`, "directory.server"},
+		{`"dc1.corp.test"`, `"dc1"`, "directory.server"},
+		{`"10.0.0.1"`, `"8.8.8.8"`, "directory.address"},
+		{`"10.0.0.1"`, `"127.0.0.1"`, "directory.address"},
+		{`address = "10.0.0.1"`, ``, "directory.address"},
+		{`"DC=corp,DC=test"`, `"corp.test"`, "directory.base_dn"},
+		{`"DC=corp,DC=test"`, `""`, "directory.base_dn"},
+		{`"a@corp.test"`, `"hunter2"`, "directory.bind_user"},
+		{`"a@corp.test"`, `""`, "directory.bind_user"},
+		{`"/p"`, `"hunter2"`, "directory.password_file"},
+		{`"/p"`, "\"/p\"\nca_file = \"ca\"", "directory.ca_file"},
+		{`"/p"`, "\"/p\"\ndns_server = \"1.1.1.1\"", "directory.dns_server"},
+		{`"/p"`, "\"/p\"\nevery = \"59m\"", "directory.every"},
+		{`"/p"`, "\"/p\"\npassword = \"hunter2\"", "directory.password"},
+	} {
+		_, err := Parse([]byte(minimal + strings.Replace(section, tt.old, tt.new, 1)))
+		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v, want %s", tt.new, err, tt.want)
+		}
 	}
 }
 

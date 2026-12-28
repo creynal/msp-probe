@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P17.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P18.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -64,6 +64,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `verification.max_per_second` | non | De 1 à 20 requêtes ARP par seconde, par défaut 5 |
 | `reverse_dns.server` | non | Adresse privée du serveur. Absente : aucune requête DNS |
 | `reverse_dns.every` | non | Durée de `1h` à `168h` avant de redemander un nom, par défaut `24h` |
+| `[directory]` | non | Lecture d'Active Directory, voir « Annuaire » |
 | `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
 | `[sync]` | si `mode = "sync"` | Voir « Transmission ». Refusée en mode `local` |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
@@ -76,7 +77,7 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 `probe run` reste au premier plan jusqu'à SIGTERM ou SIGINT et écrit son journal sur la sortie d'erreur, sans nom ni adresse d'appareil.
 
 - **Droits** : Linux et `CAP_NET_RAW`, sans être root. Sans ce droit, la commande s'arrête avec le code 1.
-- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]` ou `[[links]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
+- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]`, `[directory]` ou `[[links]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
 - **Interfaces** : seules celles de `inventory.interfaces`, Ethernet ou Wi-Fi. Une interface absente ou coupée est réessayée toutes les 5 s sans gêner les autres.
 - **VLAN** : les trames étiquetées sont ignorées. Un VLAN s'observe par sa propre interface, préparée par l'administrateur.
 - **Écritures** : un appareil nouveau est enregistré en 10 s au plus. Un appareil déjà connu est confirmé toutes les 5 min au plus, ou plus souvent si `recent_after` est inférieur à 15 min. `last_seen` peut donc retarder d'autant. Les dernières observations sont enregistrées à l'arrêt.
@@ -104,6 +105,31 @@ Facultatives, voir [examples/verifications.toml](examples/verifications.toml). V
 - **DNS inverse** : une question à la fois, au seul serveur configuré, pour les adresses observées dans les segments. Le nom obtenu a une confiance faible, car un enregistrement peut être périmé. Une panne DNS est signalée dans le journal, réessayée toutes les 5 min et ne gêne pas l'écoute.
 
 Limites : IPv6 n'est pas vérifié activement. Un routeur ou un répéteur qui répond en ARP pour d'autres machines (proxy ARP) se verra attribuer leurs adresses, surtout pendant une découverte.
+
+## Annuaire
+
+Facultatif, voir [examples/annuaire.toml](examples/annuaire.toml). La sonde lit les comptes d'ordinateurs d'Active Directory pour compléter nom, système et version. Sans annuaire, le reste fonctionne à l'identique.
+
+| Clé | Obligatoire | Règle |
+|---|---|---|
+| `directory.server` | oui | Nom complet du contrôleur de domaine, vérifié dans son certificat |
+| `directory.address` | oui | Son adresse IP privée. Le port est toujours 636 (LDAPS) |
+| `directory.base_dn` | oui | Où chercher, par exemple l'unité d'organisation du site |
+| `directory.bind_user` | oui | Compte dédié en lecture seule, sous la forme `compte@domaine` |
+| `directory.password_file` | oui | Fichier de mode 0600 contenant son mot de passe |
+| `directory.ca_file` | non | Autorité interne du domaine. Absente : autorités du système |
+| `directory.dns_server` | non | Serveur DNS du domaine en adresse privée, par défaut `address` |
+| `directory.every` | non | Durée de `1h` à `168h`, par défaut `6h` |
+
+- **Lecture seule** : une authentification et des recherches paginées, limitées aux ordinateurs activés et à cinq attributs. Aucun utilisateur n'est lu, et les renvois vers d'autres serveurs sont ignorés.
+- **Présence** : l'annuaire n'en prouve aucune. Un ordinateur jamais vu sur le LAN a l'état `external` et ne compte pas comme nouvel appareil.
+- **Rapprochement** : AD ne connaît pas les adresses MAC. Un ordinateur n'est relié à un appareil vu que si deux indices concordent : l'appareil a annoncé ce nom lui-même (DHCP, LLMNR, NetBIOS, mDNS), et le DNS du domaine donne l'adresse IP qu'il utilise. Sinon, les deux restent séparés : un PC peut donc apparaître deux fois.
+- **Compte refusé** : pas de nouvel essai avant 24 h, pour ne pas verrouiller le compte, sauf si le fichier du mot de passe change. Un redémarrage du service provoque aussi un essai.
+- **Panne** : signalée par `probe status`, réessayée toutes les 5 min puis jusqu'à une fois par heure. Rien n'est effacé.
+- **Suppression** : un ordinateur retiré de l'annuaire et absent du LAN est oublié après 30 jours, si l'annuaire est resté lisible.
+- **Limite** : 5000 ordinateurs. Au-delà, restreindre `base_dn`.
+
+Une machine du LAN qui usurpe à la fois le nom et l'adresse d'un ordinateur du domaine serait prise pour lui : la sonde n'authentifie pas les appareils.
 
 ## Mesures de liens
 
@@ -161,7 +187,7 @@ La taille du répertoire d'état est bornée par `storage.max_megabytes`, dont 1
 
 - les mesures locales et les événements refusés par l'API, après 7 jours ;
 - les anciennes valeurs d'un nom, d'un service ou d'une adresse remplacés depuis 7 jours ;
-- les appareils absents depuis 30 jours, seulement si la sonde a vraiment écouté 5 des 7 derniers jours. S'ils reviennent, ils sont nouveaux.
+- les appareils absents depuis 30 jours, seulement si la sonde a vraiment écouté 5 des 7 derniers jours. S'ils reviennent, ils sont nouveaux. Un ordinateur encore présent dans l'annuaire n'est pas oublié.
 
 Un événement en attente d'envoi n'expire jamais.
 
@@ -244,6 +270,8 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | `_matter` | IoT | faible |
 | Annonce NetBIOS d'un contrôleur de domaine Windows | Serveur, OS Windows, rôle `domain_controller` | moyenne |
 | Annonce NetBIOS d'un serveur Windows | Serveur, OS Windows | moyenne |
+| Annuaire : contrôleur de domaine, ou OS `Windows Server …` | Serveur | haute |
+| Annuaire : OS `Windows 11 …`, `Windows 10 …` et antérieurs | Poste | haute |
 | Autre annonce NetBIOS de Windows | OS Windows (moyenne) et poste | faible |
 | LLDP, fonction téléphone | Téléphone IP | moyenne |
 | LLDP, fonction Wi-Fi sans routage | Point d'accès | moyenne |
@@ -257,7 +285,7 @@ Un pont HomeKit, ou un service HomeKit ou Matter annoncé par une machine qui pr
 
 Une annonce NetBIOS qui porte la marque Unix vient de Samba, donc d'un NAS, d'une imprimante ou d'un serveur : elle ne donne ni type ni OS. Un équipement LLDP à la fois pont et routeur peut être un switch de niveau 3 ou un firewall : il reste `unknown`. Les lecteurs et serveurs multimédias UPnP aussi, car un PC les annonce également.
 
-Un PC Windows qui ne s'annonce pas par NetBIOS reste `unknown` avec l'OS Windows : sa demande DHCP est identique à celle d'un serveur. Une box sans IPv6 n'a que le rôle `dhcp_server`.
+Sans annuaire, un PC Windows qui ne s'annonce pas par NetBIOS reste `unknown` avec l'OS Windows : sa demande DHCP est identique à celle d'un serveur. Une box sans IPv6 n'a que le rôle `dhcp_server`.
 
 ## Codes de sortie
 

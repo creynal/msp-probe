@@ -204,7 +204,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
             "documented_at": null,
             "interfaces": [{"mac": "02:11:22:00:00:0b", "private": true, "segment": "eth0", "shared": false}],
             "addresses": [],
-            "external_ids": [{"kind": "ad", "value": "f3b0c442-98fc-4c14-9afb-f4c8996fb924"}],
+            "external_ids": [{"kind": "ad_object_guid", "value": "f3b0c442-98fc-4c14-9afb-f4c8996fb924"}],
             "attributes": {},
             "roles": [],
             "services": [],

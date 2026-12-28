@@ -100,7 +100,8 @@ func (i Installer) Install(binary, configPath string) (changes []string, err err
 		path string
 		mode fs.FileMode
 		uid  int
-	}{{cfg.Sync.ClientKey, 0o600, uid}, {cfg.Sync.TokenFile, 0o600, uid}, {cfg.Sync.ClientCert, 0o640, 0}, {cfg.Sync.CAFile, 0o640, 0}} {
+	}{{cfg.Sync.ClientKey, 0o600, uid}, {cfg.Sync.TokenFile, 0o600, uid}, {cfg.Sync.ClientCert, 0o640, 0}, {cfg.Sync.CAFile, 0o640, 0},
+		{cfg.Directory.PasswordFile, 0o600, uid}, {cfg.Directory.CAFile, 0o640, 0}} {
 		if err != nil || filepath.Dir(s.path) != ConfigDir {
 			continue // elsewhere, the administrator decides
 		}

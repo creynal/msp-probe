@@ -222,6 +222,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	add(health.KnownDevices, cfg.Verification.KnownEvery.Duration > 0)
 	add(health.Discovery, len(cfg.Verification.DiscoverySegments) > 0)
 	add(health.ReverseDNS, cfg.ReverseDNS.Server.IsValid())
+	add(health.Directory, cfg.Directory.Enabled())
 	for _, l := range cfg.Links {
 		add(health.LinkPrefix+l.Name, true)
 	}
@@ -325,7 +326,7 @@ func label(collector string) string {
 	}
 	return map[string]string{
 		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
-		health.Sync: "transmission",
+		health.Directory: "annuaire AD", health.Sync: "transmission",
 	}[collector]
 }
 

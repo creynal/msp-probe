@@ -327,11 +327,18 @@ func choose(attribute string, list []Evidence) Value {
 	}
 	v := Value{Evidence: best}
 	for _, e := range active {
-		if comparisonKey(attribute, e.Value) != comparisonKey(attribute, best.Value) {
+		if !agree(attribute, e.Value, best.Value) {
 			v.Conflicts = append(v.Conflicts, e)
 		}
 	}
 	return v
+}
+
+// agree also accepts an OS that only lacks details, e.g. "Windows" and
+// "Windows 11 Pro".
+func agree(attribute, a, b string) bool {
+	a, b = comparisonKey(attribute, a), comparisonKey(attribute, b)
+	return a == b || attribute == AttrOS && (strings.HasPrefix(a, b+" ") || strings.HasPrefix(b, a+" "))
 }
 
 // comparisonKey ignores case and, for names, the DNS suffix.

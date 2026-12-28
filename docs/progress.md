@@ -22,7 +22,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P15 | validée |
 | P16 | validée |
 | P17 | validée |
-| P18 à P23 | à faire |
+| P18 | validée |
+| P19 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -637,3 +638,49 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P18, enrichissement AD facultatif.
+
+## P18 — Enrichissement AD facultatif (2026-12-28)
+
+**Plateforme** : identique à P17. Annuaire de test : vrai contrôleur de domaine Samba AD 4.22 dans la VM Debian 13 AMD64 émulée, sans accès au LAN ni à Internet.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `scripts/lab-p15.sh amd64 p18` | 21 contrôles sur 21, détail ci-dessous |
+| Certificat refusé | Autorité inconnue : connexion refusée, aucune authentification reçue par le contrôleur |
+| Compte refusé | Signalé, une seule tentative comptée par le contrôleur en 75 s |
+| Pagination | 704 ordinateurs lus sur 706 : le compte désactivé et celui jamais joint sont écartés |
+| Données anciennes | Un vieux PC jamais vu reste `external`, sans présence ni événement de nouveauté |
+| Rapprochement | PC relié à son compte. Un NAS de même nom qu'un compte, mais à une autre adresse, reste séparé |
+| Destinations | Le contrôleur seulement, ports 636 et 53. Ni secret ni nom d'appareil dans le journal |
+| Mémoire de la sonde | 34 Mo en pic avec 712 appareils |
+| `go test ./internal/directory` | Faux serveur LDAPS : 17 échecs différents. Horloge simulée : compte refusé pendant 25 h, pannes de l'annuaire et du DNS, station d'accueil |
+| 26 défauts introduits volontairement dans une copie | Tous détectés, après renforcement de deux tests |
+| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
+| `make fmt-check mod-check vet`, `make -j2 build-linux` | Réussis |
+| `make -j2 test test-race` | Réussi, sauf un accès concurrent dans le test de `internal/directory`. Après correction du test, ce paquet passe trois fois avec `-race`. Les autres n'ont pas été rejoués |
+
+**Défauts trouvés par ces essais, corrigés**
+
+- Une carte partagée (station d'accueil) revenait au mauvais portable à cause d'un nom annoncé avant le changement.
+- Une réponse vide de l'annuaire aurait reconfirmé l'ancienne liste.
+
+**Décisions**
+
+- Dépendance ajoutée : `go-ldap/ldap/v3` 3.4.15 et `asn1-ber` 1.5.8 (MIT), avec `go-ntlmssp` (MIT) en dépendance indirecte.
+- Rapprochement seulement si le nom annoncé par l'appareil et le DNS du domaine concordent. Sinon, deux entrées séparées.
+- Tous les ordinateurs activés sous `base_dn` entrent dans l'inventaire, 5000 au plus. Sur un domaine multisite, restreindre `base_dn` au site.
+- Compte refusé : pas de nouvel essai avant 24 h, sauf changement du fichier ou redémarrage du service.
+- Un ordinateur supprimé de l'annuaire est oublié après 30 jours, si l'annuaire est resté lisible.
+- Identifiant fort `ad_object_guid`. Règles de classification en version 4.
+
+**Limites et tests manquants**
+
+- Aucun essai avec un contrôleur Windows Server réel.
+- Panne prolongée de l'annuaire vérifiée avec une horloge simulée. En VM, seul le maintien de l'inventaire et de l'écoute après l'arrêt du contrôleur est vérifié.
+- Un seul contrôleur configurable, sans bascule vers un second.
+- Un PC qui n'annonce pas son nom, ou absent du DNS du domaine, apparaît deux fois.
+- ARM64 : compilation seulement.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P19, SNMP identité et interfaces.

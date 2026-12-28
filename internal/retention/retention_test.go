@@ -173,6 +173,34 @@ func TestForget(t *testing.T) {
 		}
 	})
 
+	// A computer deleted from the directory goes, unless the directory
+	// itself could not be read.
+	for name, tt := range map[string]struct {
+		state string
+		last  time.Duration // since the last reading
+		want  int
+	}{
+		"deleted from the directory": {"healthy", time.Hour, 1},
+		"directory down":             {"unreachable", time.Hour, 2},
+		"directory no longer read":   {"healthy", 8 * day, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			for i, at := range []time.Time{start, start.Add(59 * day)} {
+				o := inventory.Observation{Source: "ldap", Kind: inventory.Documentary, ObservedAt: at,
+					ExternalIDs: []inventory.ExternalID{{Kind: inventory.IDDirectory, Value: fmt.Sprint(i)}}}
+				f.update(func(tx *sql.Tx) error { _, err := inventory.Apply(t.Context(), tx, o); return err })
+			}
+			f.now = start.Add(60 * day)
+			f.listened("eth0", f.now.Add(-10*day), f.now)
+			f.exec("INSERT INTO collectors VALUES ('directory', ?, '', 0, ?)", tt.state, f.now.Add(-tt.last).UnixMilli())
+			f.purge()
+			if n := f.count("devices"); n != tt.want {
+				t.Errorf("%d devices, want %d", n, tt.want)
+			}
+		})
+	}
+
 	t.Run("merged", func(t *testing.T) {
 		f := newFixture(t)
 		f.seen(start, 1, "192.168.1.10", "")

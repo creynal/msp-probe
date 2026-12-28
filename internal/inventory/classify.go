@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 3
+const RulesVersion = 4
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -42,10 +42,10 @@ var knownTypes = map[string]bool{
 }
 
 const (
-	rolePrintServer = "print_server"
-	roleDHCPServer  = "dhcp_server"
-	roleIPv6Router  = "ipv6_router"
-	roleDomain      = "domain_controller"
+	rolePrintServer      = "print_server"
+	roleDHCPServer       = "dhcp_server"
+	roleIPv6Router       = "ipv6_router"
+	RoleDomainController = "domain_controller"
 )
 
 // deductions gathers what the rules conclude, by attribute.
@@ -70,6 +70,7 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 	d.fromParameters(attributes[AttrDHCPParameters].Evidence)
 	d.fromBrowser(attributes[AttrNetBIOSServer].Evidence)
 	d.fromLLDP(attributes[AttrLLDPCapabilities].Evidence, attributes[AttrLLDPDescription].Value)
+	d.fromDirectory(attributes[AttrOS].Evidence, roles)
 	d.fromRoles(roles)
 	d.fromPrinting(services)
 	d.fromHome(services)
@@ -134,12 +135,34 @@ func (d deductions) fromBrowser(e Evidence) {
 	switch {
 	case bits&browserDomainController != 0:
 		d.add(e, AttrType, TypeServer, Medium, "netbios-domain-controller")
-		d.add(e, AttrRole, roleDomain, Medium, "netbios-domain-controller")
+		d.add(e, AttrRole, RoleDomainController, Medium, "netbios-domain-controller")
 	case bits&browserNTServer != 0:
 		d.add(e, AttrType, TypeServer, Medium, "netbios-windows-server")
 	default:
 		// Some printers and storage units imitate a workstation.
 		d.add(e, AttrType, TypeWorkstation, Low, "netbios-windows-workstation")
+	}
+}
+
+// SourceDirectory reports what a computer wrote in its own account.
+const SourceDirectory = "ldap"
+
+var windowsClient = regexp.MustCompile(`^Windows (XP|Vista|7|8|8\.1|10|11)( |$)`)
+
+func (d deductions) fromDirectory(e Evidence, roles []Evidence) {
+	for _, r := range roles {
+		if r.Source == SourceDirectory && r.Value == RoleDomainController {
+			d.add(r, AttrType, TypeServer, High, "ldap-domain-controller")
+		}
+	}
+	if e.Source != SourceDirectory {
+		return
+	}
+	switch {
+	case strings.HasPrefix(e.Value, "Windows Server "):
+		d.add(e, AttrType, TypeServer, High, "ldap-windows-server")
+	case windowsClient.MatchString(e.Value) && !strings.Contains(e.Value, "multi-session"):
+		d.add(e, AttrType, TypeWorkstation, High, "ldap-windows-workstation")
 	}
 }
 

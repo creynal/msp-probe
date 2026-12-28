@@ -26,6 +26,7 @@ import (
 	"tailscale.com/wgengine/netstack"
 
 	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/secret"
 	"github.com/creynal/msp-probe/internal/syncer"
 )
 
@@ -224,7 +225,7 @@ func (t *Transport) explain(err error, key, enrolled bool) error {
 
 // readKey returns "" if there is no key.
 func readKey(path string) (string, error) {
-	text, err := syncer.ReadFile(path, true)
+	text, err := secret.ReadFile(path, true)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}

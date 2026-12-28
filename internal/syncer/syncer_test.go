@@ -557,7 +557,7 @@ func TestCredentialFiles(t *testing.T) {
 	two := write("two", ingesttest.Token+"\r\nX-Injected: 1", 0o600)
 	for name, a := range map[string]Access{
 		"missing": {TokenFile: filepath.Join(dir, "none")}, "directory": {TokenFile: dir}, "open": {TokenFile: open}, "short": {TokenFile: short},
-		"injection": {TokenFile: two}, "too long": {TokenFile: write("long", strings.Repeat("a", maxSecretFile+1), 0o600)},
+		"injection": {TokenFile: two}, "too long": {TokenFile: write("long", strings.Repeat("a", 64<<10+1), 0o600)},
 		"authority": {TokenFile: valid, CAFile: short}, "certificate": {ClientCert: valid, ClientKey: valid},
 	} {
 		if _, err := a.load(); err == nil {

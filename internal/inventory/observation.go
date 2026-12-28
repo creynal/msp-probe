@@ -93,6 +93,9 @@ type Observation struct {
 	Services    []Service
 }
 
+// IDDirectory is the kind of the identifier given by Active Directory.
+const IDDirectory = "ad_object_guid"
+
 // ExternalID is a strong identifier: unique to a device and stable.
 type ExternalID struct {
 	Kind  string `json:"kind"`

@@ -18,11 +18,18 @@ func TestLocations(t *testing.T) {
 	leased := Observation{Source: "dhcp", Kind: Documentary, ObservedAt: at(7), Segment: "eth0", MAC: "00:11:22:00:00:0f"}
 	f.apply(leased.attr("dhcp", AttrDHCPLease, "192.168.1.14", Medium))
 
+	named := func(minute int, source, name string) Observation {
+		return seen(minute, macB).attr(source, AttrName, name, Low)
+	}
+	f.apply(named(8, "netbios", "OLD"))
+	f.apply(named(9, "llmnr", "PC-B"))
+	f.apply(named(10, "dns", "stale.corp.test")) // not said by the device
+
 	var got []string
 	if err := f.s.Update(t.Context(), func(tx *sql.Tx) error {
 		list, err := Locations(t.Context(), tx)
 		for _, l := range list {
-			got = append(got, fmt.Sprintf("%s %s %s %d", l.Segment, l.IP, l.MAC, int(l.LastSeen.Sub(at(0)).Minutes())))
+			got = append(got, fmt.Sprintf("%s %s %s %d%s", l.Segment, l.IP, l.MAC, int(l.LastSeen.Sub(at(0)).Minutes()), l.Name))
 		}
 		return err
 	}); err != nil {
@@ -30,7 +37,7 @@ func TestLocations(t *testing.T) {
 	}
 	want := []string{
 		"eth0 192.168.1.11 " + macA + " 1",
-		"eth0 192.168.1.10 " + macB + " 2",
+		"eth0 192.168.1.10 " + macB + " 10PC-B",
 		"eth1 192.168.1.12 " + private + " 3",
 		"eth0 192.168.1.13 00:11:22:00:00:0e 6",
 	}

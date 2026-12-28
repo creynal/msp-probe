@@ -39,6 +39,7 @@ func TestClassification(t *testing.T) {
 	options := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPParameters, value, Medium) }
 	role := func(source, value string) Observation { return seen(1, macA).attr(source, AttrRole, value, Medium) }
 
+	domain := func(value string) Observation { return seen(1, macA).attr("ldap", AttrOS, value, High) }
 	browser := func(value string) Observation { return seen(1, macA).attr("netbios", AttrNetBIOSServer, value, Medium) }
 	lldp := func(capabilities, description string) Observation {
 		return seen(1, macA).attr("lldp", AttrLLDPCapabilities, capabilities, Medium).attr("lldp", AttrLLDPDescription, description, Medium)
@@ -123,6 +124,14 @@ func TestClassification(t *testing.T) {
 		{name: "matter on a computer", kind: TypeUnknown,
 			facts: []Observation{service("_matter._tcp", nil), service("_workstation._tcp", nil)}},
 
+		{name: "domain workstation", kind: TypeWorkstation, os: "Windows 11 Pro", by: "ldap-windows-workstation", confidence: High, facts: []Observation{domain("Windows 11 Pro")}},
+		{name: "domain server", kind: TypeServer, os: "Windows Server 2022 Standard", by: "ldap-windows-server", confidence: High, facts: []Observation{domain("Windows Server 2022 Standard")}},
+		{name: "shared desktops", kind: TypeUnknown, os: "Windows 11 Enterprise multi-session", facts: []Observation{domain("Windows 11 Enterprise multi-session")}},
+		{name: "other system of the domain", kind: TypeUnknown, os: "Ubuntu", facts: []Observation{domain("Ubuntu")}},
+		{name: "same text from another source", kind: TypeUnknown, os: "Windows 11 Pro", facts: []Observation{seen(1, macA).attr("mdns", AttrOS, "Windows 11 Pro", High)}},
+		{name: "directory controller", kind: TypeServer, by: "ldap-domain-controller", confidence: High, facts: []Observation{role("ldap", "domain_controller")}},
+		{name: "domain workstation sharing a printer", kind: TypeWorkstation, os: "Windows 11 Pro", by: "ldap-windows-workstation", confidence: High,
+			facts: []Observation{domain("Windows 11 Pro"), class("MSFT 5.0"), service("_ipp._tcp", props{"rp": "ipp/print"})}},
 		{name: "windows workstation", kind: TypeWorkstation, os: "Windows", by: "netbios-windows-workstation", confidence: Low, facts: []Observation{browser("0x00011003")}},
 		{name: "windows server", kind: TypeServer, os: "Windows", by: "netbios-windows-server", confidence: Medium, facts: []Observation{browser("0x00009003")}},
 		{name: "domain controller", kind: TypeServer, os: "Windows", by: "netbios-domain-controller", confidence: Medium, facts: []Observation{browser("0x0084102b")}},
@@ -141,7 +150,7 @@ func TestClassification(t *testing.T) {
 		{name: "upnp gateway", kind: TypeRouter, by: "ssdp-device", confidence: Low, facts: []Observation{service("upnp:InternetGatewayDevice", nil)}},
 		{name: "upnp media renderer may be a computer", kind: TypeUnknown, facts: []Observation{service("upnp:MediaRenderer", nil)}},
 
-		{name: "a managed source wins", kind: TypeServer, os: "Windows Server 2025", by: "test", confidence: High,
+		{name: "a managed source wins", kind: TypeServer, os: "Windows Server 2025", by: "ldap-windows-server", confidence: High,
 			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print"}), class("MSFT 5.0"),
 				seen(1, macA).attr("ldap", AttrType, TypeServer, High), seen(1, macA).attr("ldap", AttrOS, "Windows Server 2025", High)}},
 		{name: "a better hint wins", kind: TypePrinter, by: "mdns-ipp-printer", confidence: Medium,

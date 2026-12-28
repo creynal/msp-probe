@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-ldap/ldap/v3"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -51,6 +52,10 @@ const (
 	defaultReverseEvery = 24 * time.Hour
 	minReverseEvery     = time.Hour
 	maxReverseEvery     = 7 * 24 * time.Hour
+
+	defaultDirectoryEvery = 6 * time.Hour
+	minDirectoryEvery     = time.Hour
+	maxDirectoryEvery     = 7 * 24 * time.Hour
 )
 
 // Config is the validated content of the configuration file.
@@ -60,6 +65,7 @@ type Config struct {
 	Inventory    Inventory    `toml:"inventory"`
 	Verification Verification `toml:"verification"`
 	ReverseDNS   ReverseDNS   `toml:"reverse_dns"`
+	Directory    Directory    `toml:"directory"`
 	Links        []Link       `toml:"links"`
 	Sync         Sync         `toml:"sync"`
 }
@@ -92,6 +98,22 @@ type ReverseDNS struct {
 	Server Address  `toml:"server"` // absent: off
 	Every  Duration `toml:"every"`
 }
+
+// Directory reads the computers of an Active Directory domain. It is off
+// without a section.
+type Directory struct {
+	Server       string   `toml:"server"`  // name verified in the certificate
+	Address      Address  `toml:"address"` // the only destination, always on port 636
+	CAFile       string   `toml:"ca_file"` // absent: authorities of the system
+	BaseDN       string   `toml:"base_dn"`
+	User         string   `toml:"bind_user"`
+	PasswordFile string   `toml:"password_file"`
+	DNSServer    Address  `toml:"dns_server"` // absent: the same address
+	Every        Duration `toml:"every"`
+}
+
+// Enabled reports whether the section is present.
+func (d Directory) Enabled() bool { return d != Directory{Every: Duration{defaultDirectoryEvery}} }
 
 // Address is a single IP address.
 type Address struct{ netip.Addr }
@@ -200,11 +222,15 @@ func Parse(data []byte) (Config, error) {
 			DiscoveryEvery: Duration{defaultDiscoveryEvery}, PerSecond: defaultPerSecond,
 		},
 		ReverseDNS: ReverseDNS{Every: Duration{defaultReverseEvery}},
+		Directory:  Directory{Every: Duration{defaultDirectoryEvery}},
 	}
 	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&cfg); err != nil {
 		return Config{}, describe(err)
 	}
 	cfg.prepareLinks()
+	if d := &cfg.Directory; d.Enabled() && !d.DNSServer.IsValid() {
+		d.DNSServer = d.Address
+	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
@@ -325,13 +351,55 @@ func (c Config) validate() error {
 	if d := c.ReverseDNS.Every.Duration; d < minReverseEvery || d > maxReverseEvery {
 		fail("reverse_dns.every : %s hors limites, entre %s et %s attendu", d, minReverseEvery, maxReverseEvery)
 	}
+	if c.Directory.Enabled() {
+		errs = append(errs, c.Directory.validate()...)
+	}
 	return errors.Join(append(errs, c.validateLinks()...)...)
+}
+
+func fullName(host string) bool {
+	_, err := netip.ParseAddr(host)
+	return err != nil && strings.Contains(host, ".") && !strings.HasSuffix(host, ".") && len(host) <= 253 && hostName.MatchString(host)
+}
+
+func validPath(path string) bool { return filepath.IsAbs(path) && filepath.Clean(path) == path }
+
+// No value is quoted: a password could be in the wrong place.
+func (d Directory) validate() (errs []error) {
+	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
+	if !fullName(d.Server) {
+		fail("directory.server : nom complet du contrôleur attendu, sans ldaps:// ni port, exemple \"dc1.exemple.lan\"")
+	}
+	for _, a := range []struct {
+		key string
+		ip  netip.Addr
+	}{{"address", d.Address.Addr}, {"dns_server", d.DNSServer.Addr}} {
+		if !a.ip.IsValid() || !private(netip.PrefixFrom(a.ip, a.ip.BitLen())) {
+			fail("directory.%s : adresse IP privée attendue", a.key)
+		}
+	}
+	if dn, err := ldap.ParseDN(d.BaseDN); err != nil || len(dn.RDNs) == 0 {
+		fail("directory.base_dn : nom distinctif attendu, exemple \"OU=Postes,DC=exemple,DC=lan\"")
+	}
+	if d.User == "" || len(d.User) > 255 || strings.TrimSpace(d.User) != d.User || !strings.ContainsAny(d.User, `@\=`) {
+		fail("directory.bind_user : compte attendu sous la forme \"compte@exemple.lan\"")
+	}
+	if !validPath(d.PasswordFile) {
+		fail("directory.password_file : chemin de fichier absolu et normalisé attendu")
+	}
+	if d.CAFile != "" && !validPath(d.CAFile) {
+		fail("directory.ca_file : chemin de fichier absolu et normalisé attendu")
+	}
+	if v := d.Every.Duration; v < minDirectoryEvery || v > maxDirectoryEvery {
+		fail("directory.every : %s hors limites, entre %s et %s attendu", v, minDirectoryEvery, maxDirectoryEvery)
+	}
+	return errs
 }
 
 func (s Sync) validate() (errs []error) {
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	// The host is not quoted: it could be a URL holding a secret.
-	if _, err := netip.ParseAddr(s.Host); err == nil || !strings.Contains(s.Host, ".") || strings.HasSuffix(s.Host, ".") || len(s.Host) > 253 || !hostName.MatchString(s.Host) {
+	if !fullName(s.Host) {
 		fail("sync.host : nom complet attendu, sans https:// ni port, exemple \"ingest.exemple.ts.net\"")
 	}
 	certificate := s.ClientCert != "" || s.ClientKey != ""
@@ -346,7 +414,7 @@ func (s Sync) validate() (errs []error) {
 	for _, f := range []struct{ key, path string }{
 		{"client_cert", s.ClientCert}, {"client_key", s.ClientKey}, {"token_file", s.TokenFile}, {"ca_file", s.CAFile},
 	} {
-		if f.path != "" && (!filepath.IsAbs(f.path) || filepath.Clean(f.path) != f.path) {
+		if f.path != "" && !validPath(f.path) {
 			fail("sync.%s : chemin de fichier absolu et normalisé attendu", f.key) // not quoted either
 		}
 	}
