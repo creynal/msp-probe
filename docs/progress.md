@@ -244,7 +244,7 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 - Les compteurs ne sont visibles que dans le journal. État de santé et `status` : P09.
 - La réception de tout le multicast peut coûter cher avec un flux IPTV sur le LAN : à mesurer sur Raspberry Pi 4.
 
-**Tests manquants** : LAN physique de laboratoire, ARM64.
+**Tests manquants** : ARM64. LAN physique : voir l'essai du 2026-12-28 ci-dessous.
 
 **Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
 
@@ -276,8 +276,30 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 - Un redémarrage relance une découverte après 30 s.
 - Proxy ARP : les adresses relayées sont attribuées au routeur ou au répéteur.
 
-**Tests manquants** : LAN physique de laboratoire, avis de l'équipe sécurité sur l'effet EDR, ARM64.
+**Tests manquants** : vérifications actives sur LAN physique (seule l'écoute passive y a été essayée), avis de l'équipe sécurité sur l'effet EDR, ARM64.
 
 **Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+
+## Essai passif sur un LAN physique (2026-12-28)
+
+**Plateforme** : Ubuntu 24.04.5 AMD64, machine physique, noyau 6.8, Ethernet 1 Gbit/s. LAN avec box Internet, autorisé par son propriétaire. Commande : `sudo scripts/lan-passive.sh <interface> <segment> 60`. Ni vérification ARP ni DNS.
+
+| Mesure | Résultat sur 1 h |
+|---|---|
+| Trames retenues par le filtre | 12 891, aucune refusée par les décodeurs, aucune perdue |
+| Appareils | 37, dont 13 nommés et 5 MAC privées. Aucun conflit d'IP |
+| Recoupement | 37 des 39 MAC de la table de voisins du serveur |
+| Types | 4 trouvés (routeur, poste, 2 IoT), 33 `unknown`. Exactitude à confirmer par le propriétaire |
+| Processeur | 0,3 % d'un cœur AMD64 |
+| Mémoire | 14,4 Mo en fin d'écoute, 15,1 Mo au maximum |
+| Écritures disque | 5,3 Mo, soit environ 130 Mo par jour à ce rythme |
+
+**Enseignements**
+
+- Détection satisfaisante en passif. La table de voisins peut contenir d'anciennes entrées : elle ne donne pas le nombre réel d'appareils.
+- Classification à étendre : la plupart des appareils ne se montrent qu'en ARP. `_hap` et `_matter` sont annoncés mais non exploités.
+- Listes d'options DHCP réelles relevées, utiles pour une règle Apple : `1,121,3,6,15,108,114,119,162,252`, et la même suivie de `95,44,46`.
+
+**Limites** : une seule heure, un seul site, AMD64. Ne remplace ni la mesure de 24 h sur Raspberry Pi 4 ni la recette.
 
 **Prochaine action** : P09, présence, état de santé et `status`.

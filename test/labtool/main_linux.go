@@ -27,6 +27,7 @@ const usage = `Usage :
   labtool dns <ip> <ip=nom>...              simuler un serveur DNS inverse
   labtool audit <trames> <ip sonde> <segment> <exclusions> <ip dns> <max/s>
                                             vérifier tout ce que la sonde a émis
+  labtool summary <inventaire.json> <voisins>   résumer sans nom ni adresse
   labtool compare <obtenu.json> <attendu.json>  comparer sans dates ni UUID
 `
 
@@ -48,6 +49,8 @@ func main() {
 		err = serveDNS(args[1], args[2:])
 	case len(args) == 7 && args[0] == "audit":
 		err = audit(args[1], args[2:])
+	case len(args) == 3 && args[0] == "summary":
+		err = summarize(args[1], args[2])
 	default:
 		err = errors.New(usage)
 	}
