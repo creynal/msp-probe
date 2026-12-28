@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/creynal/msp-probe/internal/decode"
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/store"
 )
@@ -119,7 +120,11 @@ func TestBoxReplay(t *testing.T) {
 					}
 				}
 			}
-			return nil
+			// The site was heard throughout.
+			return health.Record(t.Context(), tx, health.Snapshot{
+				Service:  health.Service{StartedAt: frames[0].at, Heartbeat: frames[len(frames)-1].at},
+				Listened: []health.Listened{{Segment: "eth0", Interval: inventory.Interval{Start: frames[0].at, End: frames[len(frames)-1].at}}},
+			})
 		}); err != nil {
 			t.Fatal(err)
 		}

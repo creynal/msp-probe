@@ -83,7 +83,7 @@ func (f *fixture) devices() []Device {
 	f.t.Helper()
 	var d []Device
 	if err := f.s.Update(f.t.Context(), func(tx *sql.Tx) (err error) {
-		d, err = Read(f.t.Context(), tx, Freshness{Now: at(60), RecentAfter: 15 * time.Minute})
+		d, err = Read(f.t.Context(), tx, Freshness{Now: at(60), RecentAfter: 15 * time.Minute, Listened: map[string][]Interval{"eth0": {{at(0), at(60)}}}})
 		return err
 	}); err != nil {
 		f.t.Fatal(err)

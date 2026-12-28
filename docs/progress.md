@@ -13,7 +13,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P06 | validée |
 | P07 | validée |
 | P08 | validée |
-| P09 à P23 | à faire |
+| P09 | validée |
+| P10 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -302,4 +303,36 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Limites** : une seule heure, un seul site, AMD64. Ne remplace ni la mesure de 24 h sur Raspberry Pi 4 ni la recette.
 
-**Prochaine action** : P09, présence, état de santé et `status`.
+## P09 — Présence, santé et `status` (2026-12-28)
+
+**Plateforme** : Ubuntu 24.04.5 AMD64, noyau 6.8.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : 13,5 Mo (AMD64), 12,9 Mo (ARM64) |
+| Tests avec horloge simulée | Réussis : un seul événement de nouveauté (redémarrage, longue absence, fusion, transaction annulée), signe de vie, périodes d'écoute, sources périmées, arrêt brutal, câble débranché, horloge qui recule |
+| Tests `internal/collect`, 20 répétitions avec `-race` | Réussis |
+| Migration d'une copie de la base de l'essai LAN | Réussie : 37 appareils conservés, `undetermined` et non `stale` |
+| `sudo scripts/lab-p07.sh` et `lab-p08.sh`, rejoués (AMD64) | Réussis, 13 contrôles sur 13 et 14 sur 14 |
+| `sudo scripts/lab-p09.sh` (AMD64, espaces réseau isolés) | Réussi, 11 contrôles sur 11 : câble débranché signalé sans aucun appareil `stale`, puis seul l'appareil réellement absent le devient. Aucun événement en double, aucune trame émise |
+
+**Décisions**
+
+- `stale` exige une écoute prouvée par des trames reçues depuis la dernière vue, sur chaque segment de l'appareil. Corrige la limite notée en P06.
+- Santé, observations et événements sont écrits dans la même transaction (migration 4).
+- L'événement de nouveauté naît à la première présence, pas à la première mention : un import AD ne créera pas des milliers de « nouveaux » appareils.
+- Code de sortie 4 pour un état dégradé.
+
+**Limites**
+
+- Un segment dont l'interface n'est plus écoutée laisse ses appareils `undetermined`.
+- Le signe de vie ajoute au plus une écriture par minute.
+- La couverture se déduit des appareils vus : un segment réellement vide est `invisible`.
+- Synchronisation et taille de file : sans objet jusqu'à P12.
+
+**Tests manquants** : ARM64.
+
+**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+
+**Prochaine action** : P10, calcul des mesures et agrégats. Petit lot possible à part : règles HomeKit, Matter et options DHCP d'Apple.

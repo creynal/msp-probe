@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P08.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni synchronisation.
+**État : P09.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées et tient l'inventaire local. Il n'y a encore ni service systemd, ni synchronisation.
 
 ## Développement
 
@@ -22,6 +22,7 @@ La capture réelle se valide dans un réseau virtuel isolé, sans toucher aux in
 make lab-build
 sudo scripts/lab-p07.sh    # écoute passive, 40 s
 sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
+sudo scripts/lab-p09.sh    # santé et interruptions de l'écoute, 4 min
 ```
 
 ## Utilisation
@@ -30,6 +31,7 @@ sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
 probe version
 probe check-config --config examples/box-seule.toml
 probe run --config /etc/probe/config.toml                # chemin par défaut
+probe status --config /etc/probe/config.toml             # --json pour le RMM
 probe inventory --json --config /etc/probe/config.toml   # chemin par défaut
 probe help
 ```
@@ -69,6 +71,16 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 - **Pertes** : comptées et signalées dans le journal, au plus une fois par minute.
 - La machine qui héberge la sonde n'apparaît pas dans l'inventaire.
 
+## Santé
+
+`probe status` lit la base sans la modifier, service démarré ou non, et ne cite aucun appareil. Il renvoie le code 0 si tout est sain et 4 si un problème est signalé.
+
+- **Service** : `run` enregistre un signe de vie chaque minute. Au-delà de 3 min de silence, le service est considéré comme interrompu.
+- **Collecteurs** : `healthy`, `partial`, `unreachable`, `denied`, `disabled` (non configuré) ou `pending` (pas encore de résultat).
+- **Écoute sans trame** : signalée après `recent_after`, car un câble débranché ne provoque aucune erreur.
+- **Couverture** d'un segment : `covered` (écoute et découverte ARP), `partial` (écoute seule : les appareils muets restent invisibles) ou `invisible` (aucun appareil vu récemment). Même `covered` ne garantit pas que tout est vu.
+- **Nouveaux appareils** : un seul événement par appareil, à sa première présence sur le LAN. Une simple attribution DHCP n'en crée pas. Au premier démarrage, tout le parc est nouveau. Une MAC privée renouvelée compte comme un nouvel appareil.
+
 ## Vérifications actives
 
 Facultatives, voir [examples/verifications.toml](examples/verifications.toml). Valider leur impact avec l'équipe sécurité avant de les activer chez un client.
@@ -102,7 +114,7 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - **`reassigned`** : l'IP a depuis été utilisée par un autre appareil. **`conflict`** : utilisée par un autre dans la même période.
 - **`attributes`** : la valeur la plus fiable, puis la plus récente, avec source, confiance (`low`, `medium`, `high`), règle et date. Les valeurs contradictoires sont dans `conflicts`. Un attribut absent est inconnu.
 - **`type`** : conclusion des règles, ou `unknown` si rien n'est concluant ou si deux indices aussi fiables se contredisent. Le détail est dans `attributes.type`.
-- **`state`**, calculé à la date `generated_at` : `recent` (vu sur le LAN depuis moins de `recent_after`), `stale` (vu avant), `external` (seulement mentionné par une autre source, par exemple une attribution DHCP), `undetermined` (dates incohérentes, par exemple une horloge qui a reculé).
+- **`state`**, calculé à la date `generated_at` : `recent` (vu sur le LAN depuis moins de `recent_after`), `stale` (vu avant, puis absent alors que la sonde écoutait vraiment depuis au moins `recent_after`), `external` (seulement mentionné par une autre source, par exemple une attribution DHCP), `undetermined` (la sonde n'a pas assez écouté pour conclure : arrêt, câble débranché, redémarrage récent, ou horloge qui a reculé).
 - **`first_seen` et `last_seen`** ne concernent que le LAN. `documented_at` date la dernière mention par une source externe, qui ne prouve pas la présence.
 - **`roles`** : un appareil peut en cumuler, par exemple une box `dhcp_server` et `ipv6_router`.
 - **`services`** : ce que l'appareil annonce, avec quelques propriétés utiles à la classification. Un service d'impression ne prouve pas que l'appareil est une imprimante : un serveur peut partager la sienne.
@@ -154,3 +166,4 @@ Un PC Windows reste donc `unknown` avec l'OS Windows : la même annonce vient au
 | 1 | Échec d'exécution, par exemple une sortie impossible à écrire |
 | 2 | Erreur d'usage : commande, option ou argument inconnu, ou commande absente |
 | 3 | Configuration illisible ou invalide |
+| 4 | `status` a réussi et signale un problème |

@@ -66,6 +66,44 @@ var migrations = []string{
 		last_observed  INTEGER NOT NULL,
 		UNIQUE (device_id, type, instance, source)
 	) STRICT;`,
+
+	`CREATE TABLE events (
+		id        INTEGER PRIMARY KEY,
+		uuid      TEXT    NOT NULL UNIQUE,
+		type      TEXT    NOT NULL, -- 'device_new'
+		device_id INTEGER NOT NULL REFERENCES devices (id),
+		at        INTEGER NOT NULL,
+		UNIQUE (type, device_id)
+	) STRICT;
+	CREATE INDEX events_at ON events (at);
+
+	CREATE TABLE service_state (
+		id           INTEGER PRIMARY KEY CHECK (id = 1),
+		version      TEXT    NOT NULL,
+		started_at   INTEGER NOT NULL,
+		heartbeat_at INTEGER NOT NULL,
+		stopped_at   INTEGER, -- absent while running and after a crash
+		frames       INTEGER NOT NULL,
+		rejected     INTEGER NOT NULL,
+		lost         INTEGER NOT NULL
+	) STRICT;
+
+	CREATE TABLE collectors (
+		name         TEXT    PRIMARY KEY,
+		state        TEXT    NOT NULL,
+		cause        TEXT    NOT NULL,
+		since        INTEGER NOT NULL,
+		last_success INTEGER
+	) STRICT;
+
+	-- Periods during which frames were really received.
+	CREATE TABLE listened (
+		id         INTEGER PRIMARY KEY,
+		segment    TEXT    NOT NULL,
+		started_at INTEGER NOT NULL,
+		ended_at   INTEGER NOT NULL,
+		UNIQUE (segment, started_at)
+	) STRICT;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

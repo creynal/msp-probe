@@ -11,6 +11,7 @@ import (
 
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/decode"
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 )
 
@@ -19,7 +20,9 @@ const (
 	maxRefresh  = 5 * time.Minute
 	retryAfter  = 5 * time.Second
 	reportEvery = time.Minute
-	stopWithin  = 10 * time.Second
+	// HeartbeatEvery is the longest silence of a running service.
+	HeartbeatEvery = time.Minute
+	stopWithin     = 10 * time.Second
 
 	queueSize = 1024
 	maxFacts  = 10000
@@ -30,12 +33,19 @@ type Listener struct {
 	Interfaces  []string
 	RecentAfter time.Duration // sightings are confirmed often enough for it
 	Open        func(name string) (capture.Handle, error)
-	Write       func(ctx context.Context, list []inventory.Observation) error
+	Write       func(ctx context.Context, batch Batch) error
+	Version     string
 	Now         func() time.Time
 	Log         *slog.Logger
 	// Tasks are optional active collectors. They must return once their
 	// context ends; emit never blocks.
-	Tasks []func(ctx context.Context, emit func(inventory.Observation))
+	Tasks []func(ctx context.Context, sink Sink)
+}
+
+// Batch is saved in one transaction.
+type Batch struct {
+	Observations []inventory.Observation
+	Health       health.Snapshot
 }
 
 // counters never include names or addresses.
@@ -44,19 +54,23 @@ type counters struct {
 	rejected   atomic.Uint64 // malformed frames
 	queueLost  atomic.Uint64 // the writer was too slow
 	kernelLost atomic.Uint64 // the process was too slow
+	tableLost  atomic.Uint64 // too many distinct facts
 }
 
 type session struct {
 	*Listener
 	counters
-	queue chan inventory.Observation
+	*monitor
+	started time.Time
+	queue   chan inventory.Observation
 }
 
 // Run returns an error if capture is not permitted or if the last results
 // could not be written. An unavailable interface is retried and does not
 // affect the others.
 func (l *Listener) Run(ctx context.Context) error {
-	s := &session{Listener: l, queue: make(chan inventory.Observation, queueSize)}
+	s := &session{Listener: l, queue: make(chan inventory.Observation, queueSize), started: l.Now().UTC(),
+		monitor: newMonitor(l.Now, l.refresh())}
 	handles := make([]capture.Handle, len(l.Interfaces))
 	failures := make([]error, len(l.Interfaces))
 	for i, name := range l.Interfaces {
@@ -67,7 +81,8 @@ func (l *Listener) Run(ctx context.Context) error {
 					h.Close()
 				}
 			}
-			return failures[i]
+			s.Report(health.CapturePrefix+name, health.Denied, failures[i])
+			return errors.Join(failures[i], s.save(ctx, nil, true))
 		}
 	}
 
@@ -76,7 +91,7 @@ func (l *Listener) Run(ctx context.Context) error {
 		readers.Go(func() { s.listen(ctx, name, handles[i], failures[i]) })
 	}
 	for _, task := range l.Tasks {
-		readers.Go(func() { task(ctx, s.emit) })
+		readers.Go(func() { task(ctx, s) })
 	}
 	go func() {
 		readers.Wait()
@@ -85,6 +100,9 @@ func (l *Listener) Run(ctx context.Context) error {
 	return s.record(ctx)
 }
 
+// refresh is short enough for a device seen all the time to stay recent.
+func (l *Listener) refresh() time.Duration { return min(maxRefresh, l.RecentAfter/3) }
+
 // listen keeps one interface open, reporting only changes of state.
 func (s *session) listen(ctx context.Context, name string, h capture.Handle, err error) {
 	reported := ""
@@ -92,11 +110,13 @@ func (s *session) listen(ctx context.Context, name string, h capture.Handle, err
 		if err == nil {
 			s.Log.Info("écoute démarrée", "interface", name)
 			reported = ""
+			s.Report(health.CapturePrefix+name, health.Healthy, nil)
 			err = s.read(ctx, name, h)
 		}
 		if ctx.Err() != nil {
 			return
 		}
+		s.Report(health.CapturePrefix+name, health.Unreachable, err)
 		if text := err.Error(); text != reported {
 			s.Log.Warn("écoute indisponible, nouvelles tentatives en cours", "interface", name, "cause", text)
 			reported = text
@@ -137,6 +157,7 @@ func (s *session) read(ctx context.Context, name string, h capture.Handle) error
 			nextCount = now.Add(reportEvery)
 		}
 		s.frames.Add(1)
+		s.heard(name)
 		list, err := decode.Frame(buffer[:n], now, name)
 		if err != nil {
 			s.rejected.Add(1)
@@ -146,12 +167,13 @@ func (s *session) read(ctx context.Context, name string, h capture.Handle) error
 			if o.MAC == own {
 				continue // e.g. the lease granted to this host
 			}
-			s.emit(o)
+			s.Emit(o)
 		}
 	}
 }
 
-func (s *session) emit(o inventory.Observation) {
+// Emit implements part of Sink.
+func (s *session) Emit(o inventory.Observation) {
 	select {
 	case s.queue <- o:
 	default:
@@ -161,16 +183,20 @@ func (s *session) emit(o inventory.Observation) {
 
 // record is the only writer. A failed write is kept and tried again.
 func (s *session) record(ctx context.Context) error {
-	r := newRecorder(min(maxRefresh, s.RecentAfter/3), maxFacts)
+	r := newRecorder(s.refresh(), maxFacts)
+	var saved time.Time
 	flush := func(ctx context.Context, all bool) error {
-		list, done := r.due(s.Now(), all)
-		if len(list) == 0 {
+		now := s.Now()
+		list, done := r.due(now, all)
+		if !all && len(list) == 0 && !s.pending() && now.Sub(saved) < HeartbeatEvery {
 			return nil
 		}
-		if err := s.Write(ctx, list); err != nil {
+		s.tableLost.Store(r.dropped)
+		if err := s.save(ctx, list, all); err != nil {
 			return err
 		}
 		done()
+		saved = now
 		return nil
 	}
 	ticker := time.NewTicker(flushEvery)
@@ -189,7 +215,7 @@ func (s *session) record(ctx context.Context) error {
 			last, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopWithin)
 			defer cancel()
 			err := flush(last, true)
-			s.summary(r)
+			s.summary()
 			if err != nil {
 				return fmt.Errorf("dernières observations non enregistrées : %w", err)
 			}
@@ -207,18 +233,37 @@ func (s *session) record(ctx context.Context) error {
 				s.Log.Info("enregistrement rétabli")
 				failing = false
 			}
-			if lost := s.lost(r); lost > reported && !s.Now().Before(nextReport) {
-				s.Log.Warn("observations perdues", "noyau", s.kernelLost.Load(), "file", s.queueLost.Load(), "table", r.dropped)
+			if lost := s.lost(); lost > reported && !s.Now().Before(nextReport) {
+				s.Log.Warn("observations perdues", "noyau", s.kernelLost.Load(), "file", s.queueLost.Load(), "table", s.tableLost.Load())
 				reported, nextReport = lost, s.Now().Add(reportEvery)
 			}
 		}
 	}
 }
 
-func (s *session) lost(r *recorder) uint64 {
-	return s.kernelLost.Load() + s.queueLost.Load() + r.dropped
+// save writes observations and health together.
+func (s *session) save(ctx context.Context, list []inventory.Observation, stopped bool) error {
+	now := s.Now().UTC()
+	collectors, listened, done := s.snapshot()
+	service := health.Service{
+		Version: s.Version, StartedAt: s.started, Heartbeat: now,
+		Frames: s.frames.Load(), Rejected: s.rejected.Load(), Lost: s.lost(),
+	}
+	if stopped {
+		service.StoppedAt = &now
+	}
+	if err := s.Write(ctx, Batch{list, health.Snapshot{Service: service, Collectors: collectors, Listened: listened}}); err != nil {
+		s.touch()
+		return err
+	}
+	done()
+	return nil
 }
 
-func (s *session) summary(r *recorder) {
-	s.Log.Info("écoute arrêtée", "trames", s.frames.Load(), "refusées", s.rejected.Load(), "perdues", s.lost(r))
+func (s *session) lost() uint64 {
+	return s.kernelLost.Load() + s.queueLost.Load() + s.tableLost.Load()
+}
+
+func (s *session) summary() {
+	s.Log.Info("écoute arrêtée", "trames", s.frames.Load(), "refusées", s.rejected.Load(), "perdues", s.lost())
 }

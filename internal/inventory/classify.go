@@ -228,15 +228,56 @@ type State string
 
 const (
 	StateRecent       State = "recent"       // seen on the LAN within the threshold
-	StateStale        State = "stale"        // seen on the LAN before
+	StateStale        State = "stale"        // not seen any more, although the probe was listening
 	StateExternal     State = "external"     // only mentioned by another source
-	StateUndetermined State = "undetermined" // the dates do not allow a conclusion
+	StateUndetermined State = "undetermined" // the probe did not listen enough to tell
 )
+
+// Interval is a period of time.
+type Interval struct{ Start, End time.Time }
 
 // Freshness sets the reference point of device states.
 type Freshness struct {
 	Now         time.Time
-	RecentAfter time.Duration // age at which a sighting stops being recent
+	RecentAfter time.Duration         // age at which a sighting stops being recent
+	Listened    map[string][]Interval // when each segment was really heard
+}
+
+// missed reports whether the probe listened long enough since the device was
+// last seen. Without that, silence says nothing: an interruption must not
+// make every device disappear.
+func (f Freshness) missed(d Device) bool {
+	segments := make(map[string]bool)
+	for _, a := range d.Addresses {
+		segments[a.Segment] = true
+	}
+	for _, i := range d.Interfaces {
+		if i.Segment != "" {
+			segments[i.Segment] = true
+		}
+	}
+	if len(segments) == 0 { // the segment of a universal MAC is not kept
+		for name := range f.Listened {
+			segments[name] = true
+		}
+	}
+	for name := range segments {
+		var heard time.Duration
+		for _, p := range f.Listened[name] {
+			start, end := p.Start, p.End
+			if start.Before(*d.LastSeen) {
+				start = *d.LastSeen
+			}
+			if end.After(f.Now) {
+				end = f.Now
+			}
+			heard += max(0, end.Sub(start))
+		}
+		if heard < f.RecentAfter {
+			return false
+		}
+	}
+	return len(segments) > 0
 }
 
 func (f Freshness) state(d Device) State {
@@ -249,6 +290,8 @@ func (f Freshness) state(d Device) State {
 		return StateUndetermined
 	case f.Now.Sub(*d.LastSeen) <= f.RecentAfter:
 		return StateRecent
+	case !f.missed(d):
+		return StateUndetermined
 	}
 	return StateStale
 }

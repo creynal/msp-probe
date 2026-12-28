@@ -18,6 +18,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/creynal/msp-probe/internal/capture"
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 )
 
@@ -81,10 +82,16 @@ func newVerifier(w *wireSim, log *bytes.Buffer) *Verifier {
 	}
 }
 
-func runFor(t *testing.T, d time.Duration, run func(context.Context, func(inventory.Observation)), emit func(inventory.Observation)) {
+// testSink ignores the reports, tested through the listener.
+type testSink func(inventory.Observation)
+
+func (s testSink) Emit(o inventory.Observation)     { s(o) }
+func (testSink) Report(string, health.State, error) {}
+
+func runFor(t *testing.T, d time.Duration, run func(context.Context, Sink)) {
 	ctx, cancel := context.WithTimeout(t.Context(), d)
 	defer cancel()
-	run(ctx, emit)
+	run(ctx, testSink(nil))
 }
 
 func TestDiscoveryStaysInScopeAndBudget(t *testing.T) {
@@ -94,7 +101,7 @@ func TestDiscoveryStaysInScopeAndBudget(t *testing.T) {
 		v := newVerifier(&w, &log)
 		v.Discovery = networks("192.168.1.0/24")
 		start := time.Now()
-		runFor(t, 25*time.Hour, v.Run, nil)
+		runFor(t, 25*time.Hour, v.Run)
 
 		// 254 hosts, minus this one and 17 exclusions, on two days.
 		if len(w.sent) != 2*236 {
@@ -131,7 +138,7 @@ func TestDiscoveryNeedsALocalAddress(t *testing.T) {
 			v := newVerifier(&w, &log)
 			v.Discovery, v.DiscoveryEvery = networks("192.168.1.0/24"), time.Hour
 			v.Addresses = func(string) ([]netip.Prefix, error) { return own, nil }
-			runFor(t, 5*time.Hour, v.Run, nil)
+			runFor(t, 5*time.Hour, v.Run)
 			if len(w.sent) != 0 {
 				t.Errorf("%s: %d requests", name, len(w.sent))
 			}
@@ -168,7 +175,7 @@ func TestKnownDevicesAreCheckedInScope(t *testing.T) {
 				at("fe80::1", time.Hour, "eth0"),
 			}, nil
 		}
-		runFor(t, startDelay+time.Minute, v.Run, nil)
+		runFor(t, startDelay+time.Minute, v.Run)
 		if got := w.targets(); !slices.Equal(got, []string{"192.168.1.10", "192.168.1.11"}) {
 			t.Errorf("targets = %v", got)
 		}
@@ -241,7 +248,7 @@ func TestResolver(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() {
-			r.Run(ctx, func(o inventory.Observation) { mu.Lock(); names = append(names, o); mu.Unlock() })
+			r.Run(ctx, testSink(func(o inventory.Observation) { mu.Lock(); names = append(names, o); mu.Unlock() }))
 			close(done)
 		}()
 
@@ -381,8 +388,8 @@ func TestTaskFailureDoesNotBlockListening(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHandle()
 		l := newLab(t, only(h), "eth0")
-		l.Tasks = append(l.Tasks, func(ctx context.Context, emit func(inventory.Observation)) {
-			emit(inventory.Observation{MAC: "00:11:22:00:00:77", ObservedAt: time.Now()})
+		l.Tasks = append(l.Tasks, func(ctx context.Context, sink Sink) {
+			sink.Emit(inventory.Observation{MAC: "00:11:22:00:00:77", ObservedAt: time.Now()})
 			<-ctx.Done()
 		})
 		l.start()

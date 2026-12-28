@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/net/dns/dnsmessage"
 
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 )
 
@@ -45,15 +46,15 @@ type question struct {
 }
 
 // Run asks one question at a time until ctx ends.
-func (r *Resolver) Run(ctx context.Context, emit func(inventory.Observation)) {
+func (r *Resolver) Run(ctx context.Context, sink Sink) {
 	next := make(map[question]time.Time)
 	var pausedUntil time.Time
 	down := false
-	repeat(ctx, resolveEvery, r.Log, "résolution DNS inverse", func() error {
+	repeat(ctx, resolveEvery, r.Log, "résolution DNS inverse", reporter(sink, health.ReverseDNS, health.Unreachable), func() error {
 		if r.Now().Before(pausedUntil) {
 			return errDNSDown // same cause: not reported again
 		}
-		answers, err := r.round(ctx, next, emit)
+		answers, err := r.round(ctx, next, sink)
 		if errors.Is(err, errDNSDown) {
 			pausedUntil = r.Now().Add(resolveBackoff)
 			down = true
@@ -69,7 +70,7 @@ func (r *Resolver) Run(ctx context.Context, emit func(inventory.Observation)) {
 
 var errDNSDown = errors.New("serveur DNS sans réponse valide")
 
-func (r *Resolver) round(ctx context.Context, next map[question]time.Time, emit func(inventory.Observation)) (answers int, err error) {
+func (r *Resolver) round(ctx context.Context, next map[question]time.Time, sink Sink) (answers int, err error) {
 	known, err := r.Known(ctx)
 	if err != nil {
 		return 0, err
@@ -101,7 +102,7 @@ func (r *Resolver) round(ctx context.Context, next map[question]time.Time, emit 
 		answers++
 		next[q] = r.Now().Add(r.Every)
 		if name != "" {
-			emit(inventory.Observation{
+			sink.Emit(inventory.Observation{
 				Source: "dns", Kind: inventory.Documentary, ObservedAt: r.Now().UTC(), Segment: l.Segment, MAC: l.MAC,
 				Attributes: []inventory.Attribute{{Name: inventory.AttrName, Value: name, Confidence: inventory.Low, Rule: "dns-ptr"}},
 			})

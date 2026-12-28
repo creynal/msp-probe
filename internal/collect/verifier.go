@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/creynal/msp-probe/internal/capture"
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 )
 
@@ -51,26 +52,30 @@ type Verifier struct {
 }
 
 // Run asks until ctx ends. It has nothing to emit by itself.
-func (v *Verifier) Run(ctx context.Context, _ func(inventory.Observation)) {
+func (v *Verifier) Run(ctx context.Context, sink Sink) {
 	budget := time.NewTicker(time.Second / time.Duration(v.PerSecond))
 	defer budget.Stop()
 	var rounds sync.WaitGroup
 	defer rounds.Wait()
 	if v.KnownEvery > 0 {
 		rounds.Go(func() {
-			repeat(ctx, v.KnownEvery, v.Log, "vérification des appareils connus", func() error { return v.checkKnown(ctx, budget.C) })
+			repeat(ctx, v.KnownEvery, v.Log, "vérification des appareils connus", reporter(sink, health.KnownDevices, health.Partial), func() error { return v.checkKnown(ctx, budget.C) })
 		})
 	}
 	if len(v.Discovery) > 0 {
 		rounds.Go(func() {
-			repeat(ctx, v.DiscoveryEvery, v.Log, "découverte", func() error { return v.discover(ctx, budget.C) })
+			repeat(ctx, v.DiscoveryEvery, v.Log, "découverte", reporter(sink, health.Discovery, health.Partial), func() error { return v.discover(ctx, budget.C) })
 		})
 	}
 }
 
+func reporter(sink Sink, name string, failure health.State) func(error) {
+	return func(err error) { sink.Report(name, failure, err) }
+}
+
 // repeat runs a round after startDelay, then periodically. It reports
 // failures only when their cause changes.
-func repeat(ctx context.Context, every time.Duration, log *slog.Logger, what string, round func() error) {
+func repeat(ctx context.Context, every time.Duration, log *slog.Logger, what string, report func(error), round func() error) {
 	timer := time.NewTimer(startDelay)
 	defer timer.Stop()
 	reported := ""
@@ -84,6 +89,7 @@ func repeat(ctx context.Context, every time.Duration, log *slog.Logger, what str
 		if ctx.Err() != nil {
 			return
 		}
+		report(err)
 		switch {
 		case err != nil && err.Error() != reported:
 			reported = err.Error()

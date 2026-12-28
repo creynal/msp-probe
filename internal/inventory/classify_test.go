@@ -143,7 +143,7 @@ func TestPrintServerRole(t *testing.T) {
 
 func TestState(t *testing.T) {
 	when := func(minute int) *time.Time { v := at(minute); return &v }
-	f := Freshness{Now: at(60), RecentAfter: 15 * time.Minute}
+	f := Freshness{Now: at(60), RecentAfter: 15 * time.Minute, Listened: map[string][]Interval{"eth0": {{at(0), at(60)}}}}
 	for _, tt := range []struct {
 		name             string
 		seen, documented *time.Time
@@ -158,6 +158,40 @@ func TestState(t *testing.T) {
 		{"no date", nil, nil, StateUndetermined},
 	} {
 		if got := f.state(Device{LastSeen: tt.seen, DocumentedAt: tt.documented}); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+// Silence only counts while the probe was really listening.
+func TestStateAfterAnInterruption(t *testing.T) {
+	on := func(segment string) Device {
+		last := at(10)
+		return Device{LastSeen: &last, Addresses: []Address{{IP: "192.168.1.10", Segment: segment}}}
+	}
+	macOnly := on("eth0")
+	macOnly.Addresses = nil
+	moved := on("eth0")
+	moved.Interfaces = []Interface{{Private: true, Segment: "eth1"}}
+	for _, tt := range []struct {
+		name     string
+		device   Device
+		listened map[string][]Interval
+		want     State
+	}{
+		{"never listened", on("eth0"), nil, StateUndetermined},
+		{"stopped right after", on("eth0"), map[string][]Interval{"eth0": {{at(0), at(12)}}}, StateUndetermined},
+		{"just restarted", on("eth0"), map[string][]Interval{"eth0": {{at(0), at(12)}, {at(48), at(60)}}}, StateUndetermined},
+		{"listened long enough before stopping", on("eth0"), map[string][]Interval{"eth0": {{at(0), at(25)}}}, StateStale},
+		{"listened long enough in several parts", on("eth0"), map[string][]Interval{"eth0": {{at(0), at(12)}, {at(20), at(28)}, {at(50), at(60)}}}, StateStale},
+		{"another segment was heard", on("eth1"), map[string][]Interval{"eth0": {{at(0), at(60)}}}, StateUndetermined},
+		{"unknown segment, all heard", macOnly, map[string][]Interval{"eth0": {{at(0), at(60)}}}, StateStale},
+		{"unknown segment, one silent", macOnly, map[string][]Interval{"eth0": {{at(0), at(60)}}, "eth1": {{at(0), at(12)}}}, StateUndetermined},
+		{"moved, one segment silent", moved, map[string][]Interval{"eth0": {{at(0), at(60)}}}, StateUndetermined},
+		{"periods in the future", on("eth0"), map[string][]Interval{"eth0": {{at(0), at(12)}, {at(58), at(90)}}}, StateUndetermined},
+	} {
+		f := Freshness{Now: at(60), RecentAfter: 15 * time.Minute, Listened: tt.listened}
+		if got := f.state(tt.device); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
 	}

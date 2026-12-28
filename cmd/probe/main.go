@@ -23,6 +23,7 @@ import (
 	"github.com/creynal/msp-probe/internal/capture"
 	"github.com/creynal/msp-probe/internal/collect"
 	"github.com/creynal/msp-probe/internal/config"
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/store"
 )
@@ -33,6 +34,8 @@ const (
 	exitFailure = 1
 	exitUsage   = 2
 	exitConfig  = 3
+	// exitDegraded means that the command succeeded and found a problem.
+	exitDegraded = 4
 )
 
 const defaultConfigPath = "/etc/probe/config.toml"
@@ -51,6 +54,7 @@ Commandes :
   version       Afficher la version, la révision, l'OS et l'architecture
   check-config  Valider un fichier de configuration
   run           Observer le réseau au premier plan jusqu'à SIGTERM
+  status        Afficher la santé et la couverture
   inventory     Afficher l'inventaire local
   help          Afficher cette aide
 `
@@ -101,6 +105,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheckConfig(rest, stdout, stderr)
 	case command == "run":
 		return runService(rest, stdout, stderr)
+	case command == "status":
+		return runStatus(rest, stdout, stderr)
 	case command == "inventory":
 		return runInventory(rest, stdout, stderr)
 	case strings.HasPrefix(command, "-"):
@@ -165,15 +171,15 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 	defer func() { err = errors.Join(err, s.Close()) }()
 	listener := collect.Listener{
 		Interfaces: cfg.Inventory.Interfaces, RecentAfter: cfg.Inventory.RecentAfter.Duration,
-		Open: open, Now: clock, Log: log,
-		Write: func(ctx context.Context, list []inventory.Observation) error {
+		Open: open, Now: clock, Log: log, Version: version,
+		Write: func(ctx context.Context, batch collect.Batch) error {
 			return s.Update(ctx, func(tx *sql.Tx) error {
-				for _, o := range list {
+				for _, o := range batch.Observations {
 					if _, err := inventory.Apply(ctx, tx, o); err != nil {
 						return err
 					}
 				}
-				return nil
+				return health.Record(ctx, tx, batch.Health)
 			})
 		},
 	}
@@ -256,7 +262,7 @@ func inventoryDocument(ctx context.Context, cfg config.Config) (string, error) {
 			return err
 		}
 		document.GeneratedAt = clock().UTC().Truncate(time.Millisecond)
-		document.Devices, err = inventory.Read(ctx, tx, inventory.Freshness{Now: document.GeneratedAt, RecentAfter: cfg.Inventory.RecentAfter.Duration})
+		document.Devices, err = devicesAt(ctx, tx, cfg, document.GeneratedAt)
 		return err
 	}); err != nil {
 		return "", err
@@ -266,6 +272,14 @@ func inventoryDocument(ctx context.Context, cfg config.Config) (string, error) {
 	encoder.SetIndent("", "  ")
 	err = encoder.Encode(document)
 	return text.String(), err
+}
+
+func devicesAt(ctx context.Context, tx *sql.Tx, cfg config.Config, now time.Time) ([]inventory.Device, error) {
+	listened, err := health.ReadListened(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	return inventory.Read(ctx, tx, inventory.Freshness{Now: now, RecentAfter: cfg.Inventory.RecentAfter.Duration, Listened: listened})
 }
 
 // parseFlags reports whether the command is already finished, and its code.

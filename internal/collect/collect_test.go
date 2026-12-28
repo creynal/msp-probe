@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/creynal/msp-probe/internal/capture"
+	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 )
 
@@ -58,6 +59,7 @@ type lab struct {
 	log     bytes.Buffer
 	mu      sync.Mutex // protects the fields below
 	written []inventory.Observation
+	health  []health.Snapshot
 	fail    error
 	cancel  context.CancelFunc
 	done    chan error
@@ -68,13 +70,14 @@ func newLab(t *testing.T, open func(string) (capture.Handle, error), interfaces 
 	l.Listener = Listener{
 		Interfaces: interfaces, RecentAfter: 15 * time.Minute, Open: open, Now: time.Now,
 		Log: slog.New(slog.NewTextHandler(&l.log, nil)),
-		Write: func(ctx context.Context, list []inventory.Observation) error {
+		Write: func(ctx context.Context, b Batch) error {
 			l.mu.Lock()
 			defer l.mu.Unlock()
 			if l.fail != nil {
 				return l.fail
 			}
-			l.written = append(l.written, list...)
+			l.written = append(l.written, b.Observations...)
+			l.health = append(l.health, b.Health)
 			return ctx.Err()
 		},
 	}

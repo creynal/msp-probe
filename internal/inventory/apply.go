@@ -16,6 +16,9 @@ const (
 	extPrefix = "ext:"
 )
 
+// EventDeviceNew is recorded once, in the transaction of the first sighting.
+const EventDeviceNew = "device_new"
+
 // Result tells which device received an observation.
 type Result struct {
 	Device  uuid.UUID
@@ -271,6 +274,13 @@ func (a applier) record(device int64) error {
 	}
 	if a.o.Kind == Documentary {
 		return a.exec("UPDATE devices SET documented_at = max(coalesce(documented_at, ?1), ?1) WHERE id = ?2", now, device)
+	}
+	// The first sighting on the LAN makes a device new, not a mention in a
+	// directory. A device merged since keeps its own event.
+	if err := a.exec(`INSERT INTO events (uuid, type, device_id, at)
+		SELECT ?, ?, id, ? FROM devices WHERE id = ? AND first_seen IS NULL ON CONFLICT (type, device_id) DO NOTHING`,
+		uuid.NewV4().String(), EventDeviceNew, now, device); err != nil {
+		return err
 	}
 	return a.exec(`UPDATE devices SET first_seen = min(coalesce(first_seen, ?1), ?1),
 		last_seen = max(coalesce(last_seen, ?1), ?1) WHERE id = ?2`, now, device)
