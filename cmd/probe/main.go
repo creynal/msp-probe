@@ -31,6 +31,7 @@ import (
 	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/store"
 	"github.com/creynal/msp-probe/internal/syncer"
+	"github.com/creynal/msp-probe/internal/tailnet"
 )
 
 // Exit codes are a stable contract used by the RMM; see README.md.
@@ -160,21 +161,15 @@ func runService(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second signal ends the process at once
-	if err := observe(ctx, cfg, slog.New(slog.NewTextHandler(stderr, nil)), capture.Open, noTransport); err != nil {
+	if err := observe(ctx, cfg, slog.New(slog.NewTextHandler(stderr, nil)), capture.Open, nil); err != nil {
 		fmt.Fprintf(stderr, "probe : arrêt sur erreur : %v\n", err)
 		return exitFailure
 	}
 	return exitOK
 }
 
-// noTransport stands for the private network until it is available. Sending
-// through the network of the host is not a fallback.
-func noTransport(context.Context, string, string) (net.Conn, error) {
-	return nil, syncer.ErrNoTransport
-}
-
 // observe runs the collectors until ctx ends, then closes the database.
-// Only the transmission uses dial.
+// Only the transmission uses dial, by default through the private network.
 func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func(string) (capture.Handle, error), dial syncer.Dialer) (err error) {
 	s, err := store.Open(ctx, cfg.Storage.StateDir, clock)
 	if err != nil {
@@ -221,6 +216,12 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { runner.Run(ctx, sink) })
 	}
 	if cfg.Mode == config.ModeSync {
+		if dial == nil {
+			id := s.Probe().UUID.String()
+			transport := &tailnet.Transport{StateDir: cfg.Storage.StateDir, Hostname: "probe-" + id[:8], Log: log}
+			defer transport.Close()
+			dial = transport.Dial
+		}
 		transmission := syncer.Syncer{Access: syncer.Access(cfg.Sync), Probe: s.Probe().UUID, Dial: dial, Update: s.Update, Now: clock, Log: log}
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { transmission.Run(ctx, sink) })
 	}

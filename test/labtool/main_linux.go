@@ -27,6 +27,7 @@ const usage = `Usage :
   labtool dns <ip> <ip=nom>...              simuler un serveur DNS, direct et inverse
   labtool https <ip:port> <ip certifiée> <certificat.pem>
                                             simuler un site, certificat ajouté au fichier
+  labtool tailnet <répertoire>             valider le transport privé, voir scripts/lab-p14.sh
   labtool audit <trames> <ip sonde> <segment> <exclusions> <ip dns> <max/s>
                                             vérifier tout ce que la sonde a émis
   labtool summary <inventaire.json> <voisins>   résumer sans nom ni adresse
@@ -51,6 +52,8 @@ func main() {
 		err = serveDNS(args[1], args[2:])
 	case len(args) == 4 && args[0] == "https":
 		err = serveHTTPS(args[1], args[2], args[3])
+	case len(args) == 2 && args[0] == "tailnet":
+		err = checkTailnet(args[1])
 	case len(args) == 7 && args[0] == "audit":
 		err = audit(args[1], args[2:])
 	case len(args) == 3 && args[0] == "summary":

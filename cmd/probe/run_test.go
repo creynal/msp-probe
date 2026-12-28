@@ -47,7 +47,7 @@ func TestObserveSavesOnShutdown(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	h := &replayHandle{frames: readFrames(t, filepath.Join(boxDir, "frames.txt")), end: cancel, closed: make(chan struct{})}
-	if err := observe(ctx, cfg, slog.New(slog.DiscardHandler), func(string) (capture.Handle, error) { return h, nil }, noTransport); err != nil {
+	if err := observe(ctx, cfg, slog.New(slog.DiscardHandler), func(string) (capture.Handle, error) { return h, nil }, nil); err != nil {
 		t.Fatal(err)
 	}
 	text, err := inventoryDocument(t.Context(), cfg)
@@ -71,7 +71,8 @@ func (h *quietHandle) Read(b []byte) (int, error) {
 }
 
 // TestObserveSynchronizes runs the whole service against the local server,
-// first without any transport, then with one.
+// first with the real transport before its enrolment, which must not emit
+// anything, then with a working one.
 func TestObserveSynchronizes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		setClock(t, time.Now())
@@ -108,9 +109,9 @@ func TestObserveSynchronizes(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		serve(readFrames(t, filepath.Join(boxDir, "frames.txt")), noTransport, func(s *status) {
+		serve(readFrames(t, filepath.Join(boxDir, "frames.txt")), nil, func(s *status) {
 			if s.Healthy || !s.Sync.Enabled || s.Sync.Last != nil || s.Sync.Queue.Pending < 9 ||
-				!strings.Contains(s.text(), "transmission : inaccessible (transport privé non disponible)") || !strings.Contains(s.text(), "aucun envoi réussi") {
+				!strings.Contains(s.text(), "transmission : accès refusé (sonde non enrôlée, clé d'enrôlement attendue)") || !strings.Contains(s.text(), "aucun envoi réussi") {
 				t.Errorf("without transport:\n%s", s.text())
 			}
 		})

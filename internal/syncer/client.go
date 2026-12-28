@@ -33,8 +33,16 @@ const (
 // else may resolve it, nor serve as a fallback.
 type Dialer func(ctx context.Context, network, address string) (net.Conn, error)
 
-// ErrNoTransport means that the private transport does not exist.
-var ErrNoTransport = errors.New("transport privé non disponible")
+// TransportError explains why the private transport is not available. The
+// cause is stable, the detail is only for the log.
+type TransportError struct {
+	State  health.State
+	Cause  string
+	Detail error
+}
+
+func (e *TransportError) Error() string { return e.Cause }
+func (e *TransportError) Unwrap() error { return e.Detail }
 
 type kind int
 
@@ -147,9 +155,11 @@ func (c *client) unreachable(err error) *failure {
 	f := &failure{state: health.Unreachable, cause: "API injoignable", detail: err}
 	var certificate *tls.CertificateVerificationError
 	var op *net.OpError
+	if e, ok := errors.AsType[*TransportError](err); ok {
+		f.state, f.cause, f.detail = e.State, e.Cause, e.Detail
+		return f
+	}
 	switch {
-	case errors.Is(err, ErrNoTransport):
-		f.cause = ErrNoTransport.Error()
 	case errors.As(err, &certificate):
 		f.cause = "certificat de l'API refusé"
 	case c.hasCert && errors.As(err, &op) && op.Op == "remote error": // TLS alert

@@ -18,7 +18,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P11 | validée |
 | P12 | validée |
 | P13 | validée |
-| P14 à P23 | à faire |
+| P14 | validée |
+| P15 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -488,3 +489,38 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun pour P13. P14 exige un tailnet de test réel.
 
 **Prochaine action** : P14, tsnet et enrôlement privé.
+
+## P14 — Transport privé et enrôlement (2026-12-28)
+
+**Plateforme** : identique à P09. Tests avec un serveur de coordination, un relais et des nœuds Tailscale locaux, sur la boucle locale. Puis essai dans un tailnet réel réservé aux tests, avec la politique proposée.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make fmt-check mod-check vet` | Réussi |
+| `make test` et `make test-race` | Réussis |
+| `make build-linux` | Réussi : 25,4 Mo (AMD64), 23,7 Mo (ARM64), symboles de débogage retirés. Étiquettes de compilation vérifiées dans les deux livrables |
+| Tests `internal/tailnet` | Réussis : sans clé rien n'est émis, enrôlement, clé supprimée, même adresse après redémarrage, révocation à l'arrêt et en marche, nouvelle clé, clé refusée, clé OAuth ou lisible par d'autres refusée avant tout contact, identité sans étiquette refusée |
+| Aucune sortie du tunnel | Réussi : adresses locales, publiques ou absentes du tailnet refusées |
+| Connexions entrantes, politique locale permissive | Refusées, depuis l'API et depuis une autre sonde |
+| 2 mutations volontaires du code | Détectées : protection entrante retirée, et `tsnet.Dial` utilisé directement, qui a bien ouvert une connexion hors tunnel |
+| Répétition de `labtool tailnet` avec le serveur local | Enrôlement, ingestion HTTPS, redémarrage et révocation réussis. Les 5 contrôles de politique échouent, comme attendu : ce serveur autorise tout |
+| `scripts/lab-p14.sh`, tailnet réel, lancé par l'utilisateur (AMD64) | 14 contrôles sur 14 : enrôlement et ingestion HTTPS, clés supprimées, redémarrage sans clé, sondes invisibles entre elles, port 80 de l'API et connexions API → sonde refusés par la politique seule, sonde révoquée refusée et signalée, l'autre sonde toujours fonctionnelle |
+| Coût mesuré de tsnet (AMD64, serveur local) | Mémoire : 20 Mo avant, 28 Mo connecté, 30 Mo après 45 s. Processeur : 60 ms pour 45 s d'attente |
+
+**Décisions**
+
+- `tailscale.com` v1.106.8 (licence BSD 3 clauses). Go 1.27.4 au minimum.
+- `tsnet.Dial` n'est pas utilisé : il passe par le réseau de la machine pour une adresse hors tailnet. La sonde cherche l'API parmi les machines du tailnet et se connecte par la pile réseau interne.
+- Journaux vers Tailscale, UPnP, commandes du serveur de coordination, Serve, SSH et routes retirés à la compilation. Le `Makefile` vérifie les étiquettes du livrable.
+- Clé d'enrôlement dans `<state_dir>/enroll.key`, supprimée après succès. Aucune option de configuration.
+- Seule l'étiquette `tag:probe` est acceptée : une clé sans étiquette donnerait les droits d'une personne.
+- Politique proposée dans `docs/tailscale-policy.hujson`, jamais appliquée automatiquement.
+
+**Tests manquants**
+
+- ARM64, coût sur Raspberry Pi, mémoire sur 24 h.
+- `probe run` complet avec capture réelle et transport réel en même temps.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P15, installation systemd, diagnostics et RMM. Une VM Linux jetable est nécessaire.

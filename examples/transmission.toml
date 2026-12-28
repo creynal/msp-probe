@@ -1,8 +1,7 @@
 # Site « box seule » dont les résultats sont aussi transmis à l'API privée.
 #
-# Le transport privé arrive avec une prochaine version : d'ici là, la sonde
-# garde tout en file et « probe status » signale l'absence de transmission.
-# Rien ne part par Internet. Aucun secret ne s'écrit dans ce fichier.
+# La sonde doit d'abord être enrôlée dans le réseau privé, voir docs/tailnet.md.
+# Aucun secret ne s'écrit dans ce fichier.
 mode = "sync"
 
 [inventory]

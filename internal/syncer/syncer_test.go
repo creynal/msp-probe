@@ -527,15 +527,17 @@ func TestStreamConflict(t *testing.T) {
 	})
 }
 
-func TestNoTransport(t *testing.T) {
+func TestTransportError(t *testing.T) {
 	simulate(t, false, func(f *fixture) {
 		f.stop()
-		f.syncer.Dial = func(context.Context, string, string) (net.Conn, error) { return nil, ErrNoTransport }
+		f.syncer.Dial = func(context.Context, string, string) (net.Conn, error) {
+			return nil, &TransportError{State: health.Denied, Cause: "sonde non enrôlée"}
+		}
 		t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 		f.start()
 		f.fill(1, 10)
 		f.wait(sendEvery)
-		f.want(1, 0, report{health.Unreachable, "transport privé non disponible"})
+		f.want(1, 0, report{health.Denied, "sonde non enrôlée"})
 	})
 }
 

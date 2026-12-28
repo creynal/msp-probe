@@ -20,7 +20,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"testing"
 	"time"
 	"uuid"
 
@@ -35,8 +34,18 @@ const Token = "synthetic-token-for-tests"
 
 const maxBody = 2 << 20
 
-// Server is a local API with programmable failures. It is reachable only
-// through Dial, on memory pipes: no test can leave the process.
+// T is the part of testing.TB used here, so that a laboratory can also run
+// the server.
+type T interface {
+	Helper()
+	Fatal(args ...any)
+	TempDir() string
+	Cleanup(fn func())
+}
+
+// Server is a local API with programmable failures. Unless it is
+// given a listener, it is reachable only through Dial, on memory pipes: no
+// test can leave the process.
 type Server struct {
 	*Receiver // guarded by mu
 
@@ -46,6 +55,7 @@ type Server struct {
 	conns    chan net.Conn
 	closed   chan struct{}
 
+	host      string
 	dir       string
 	authority *x509.Certificate
 	key       *ecdsa.PrivateKey
@@ -92,11 +102,17 @@ func (discard) Header() http.Header         { return http.Header{} }
 func (discard) Write(b []byte) (int, error) { return len(b), nil }
 func (discard) WriteHeader(int)             {}
 
-// NewServer starts a server for one probe, stopped by Close. With clients,
-// it authenticates certificates instead of Token.
-func NewServer(t testing.TB, probe uuid.UUID, clients bool) *Server {
+// NewServer starts a server for one probe, reachable through Dial. With
+// clients, it authenticates certificates instead of Token.
+func NewServer(t T, probe uuid.UUID, clients bool) *Server {
 	t.Helper()
-	s := &Server{Receiver: New(probe), conns: make(chan net.Conn), closed: make(chan struct{}), dir: t.TempDir(), clients: clients}
+	return Serve(t, probe, clients, Host, nil)
+}
+
+// Serve starts a server under another name, on a listener if not nil.
+func Serve(t T, probe uuid.UUID, clients bool, host string, listener net.Listener) *Server {
+	t.Helper()
+	s := &Server{Receiver: New(probe), host: host, conns: make(chan net.Conn), closed: make(chan struct{}), dir: t.TempDir(), clients: clients}
 	var err error
 	if s.key, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader); err != nil {
 		t.Fatal(err)
@@ -106,18 +122,22 @@ func NewServer(t testing.TB, probe uuid.UUID, clients bool) *Server {
 	s.write(t, "token", 0o600, []byte(Token+"\n"))
 	server := http.Server{Handler: http.HandlerFunc(s.serve), ErrorLog: log.New(io.Discard, "", 0),
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, addressKey{}, c.(*tls.Conn).NetConn().(pipe).address)
+			p, _ := c.(*tls.Conn).NetConn().(pipe)
+			return context.WithValue(ctx, addressKey{}, p.address)
 		},
-		TLSConfig: &tls.Config{Certificates: []tls.Certificate{s.Issue(t, "server", Host)}}}
+		TLSConfig: &tls.Config{Certificates: []tls.Certificate{s.Issue(t, "server", host)}}}
 	if clients {
 		pool := x509.NewCertPool()
 		pool.AddCert(s.authority)
 		server.TLSConfig.ClientAuth, server.TLSConfig.ClientCAs = tls.RequireAndVerifyClientCert, pool
 	}
+	if listener == nil {
+		listener = s
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		server.ServeTLS(s, "", "")
+		server.ServeTLS(listener, "", "")
 	}()
 	t.Cleanup(func() {
 		server.Close()
@@ -130,7 +150,7 @@ func NewServer(t testing.TB, probe uuid.UUID, clients bool) *Server {
 // name.pem and name.key.
 func (s *Server) File(name string) string { return filepath.Join(s.dir, name) }
 
-func (s *Server) write(t testing.TB, name string, mode os.FileMode, data []byte) {
+func (s *Server) write(t T, name string, mode os.FileMode, data []byte) {
 	t.Helper()
 	if err := os.WriteFile(s.File(name), data, mode); err != nil {
 		t.Fatal(err)
@@ -138,7 +158,7 @@ func (s *Server) write(t testing.TB, name string, mode os.FileMode, data []byte)
 }
 
 // Issue writes a certificate signed by the authority of the server.
-func (s *Server) Issue(t testing.TB, name, host string) tls.Certificate {
+func (s *Server) Issue(t T, name, host string) tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -160,7 +180,7 @@ func (s *Server) Issue(t testing.TB, name, host string) tls.Certificate {
 	return pair
 }
 
-func (s *Server) sign(t testing.TB, c *x509.Certificate, public *ecdsa.PublicKey) []byte {
+func (s *Server) sign(t T, c *x509.Certificate, public *ecdsa.PublicKey) []byte {
 	t.Helper()
 	c.SerialNumber, c.NotBefore, c.NotAfter = big.NewInt(time.Now().UnixNano()), time.Now().Add(-time.Hour), time.Now().AddDate(1, 0, 0)
 	der, err := x509.CreateCertificate(rand.Reader, c, s.authority, public, s.key)
@@ -291,7 +311,7 @@ func (s *Server) read(r *http.Request) (b outbox.Batch, code int) {
 	if !s.clients && h.Get("Authorization") != "Bearer "+Token {
 		return b, http.StatusUnauthorized
 	}
-	if r.Method != http.MethodPost || r.URL.String() != "/v1/probe/batches" || r.Host != Host ||
+	if r.Method != http.MethodPost || r.URL.String() != "/v1/probe/batches" || r.Host != s.host ||
 		h.Get("Content-Type") != "application/json" || h.Get("Content-Encoding") != "gzip" {
 		return b, http.StatusBadRequest
 	}

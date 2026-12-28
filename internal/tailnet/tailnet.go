@@ -1,0 +1,254 @@
+// Package tailnet is the private transport to the ingestion API: an embedded
+// Tailscale node that only opens connections, and only to nodes of the
+// tailnet.
+package tailnet
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"tailscale.com/envknob"
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tsnet"
+	"tailscale.com/types/opt"
+	"tailscale.com/wgengine/netstack"
+
+	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/syncer"
+)
+
+const (
+	// Tag is the only identity under which the probe accepts to send.
+	Tag = "tag:probe"
+
+	// KeyFile is where the RMM leaves the single-use enrolment key, in the
+	// state directory. It is removed once used.
+	KeyFile = "enroll.key"
+
+	nodeDir      = "tsnet"
+	enrolledFile = "enrolled" // in nodeDir: this node was accepted once
+
+	apiPort = "443"
+	upFor   = 45 * time.Second // shorter than a request
+)
+
+// Transport connects to the API. The node starts at the first use.
+type Transport struct {
+	StateDir string // private directory of the probe
+	Hostname string // shown in the administration console
+	Log      *slog.Logger
+
+	controlURL string // replaced by tests
+
+	mu     sync.Mutex
+	server *tsnet.Server
+}
+
+func failure(state health.State, cause string, detail error) error {
+	return &syncer.TransportError{State: state, Cause: cause, Detail: detail}
+}
+
+// Dial connects to a node of the tailnet, designated by its full name. The
+// name is not asked to any DNS server, and the connection only exists inside
+// the tunnel: tsnet.Server.Dial would use the network of the host for an
+// address that is not in the tailnet.
+func (t *Transport) Dial(ctx context.Context, _, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	if port != apiPort {
+		return nil, fmt.Errorf("port %s interdit", port)
+	}
+	ctx, cancel := context.WithTimeout(ctx, upFor)
+	defer cancel()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	status, err := t.up(ctx)
+	if err != nil {
+		return nil, err
+	}
+	target, ok := lookup(status, host)
+	if !ok {
+		return nil, failure(health.Unreachable, "API absente du réseau privé, ou non autorisée pour cette sonde", nil)
+	}
+	source, ok := sameFamily(status.TailscaleIPs, target)
+	if !ok {
+		return nil, errors.New("aucune adresse compatible avec celle de l'API")
+	}
+	stack, ok := t.server.Sys().Netstack.Get().(*netstack.Impl)
+	if !ok {
+		return nil, errors.New("pile réseau interne indisponible")
+	}
+	conn, err := stack.DialContextTCPWithBind(ctx, source, netip.AddrPortFrom(target, 443))
+	if err != nil {
+		return nil, err // not conn, which is a typed nil
+	}
+	return conn, nil
+}
+
+func lookup(status *ipnstate.Status, host string) (netip.Addr, bool) {
+	for _, p := range status.Peer {
+		if name := strings.TrimSuffix(p.DNSName, "."); name != "" && strings.EqualFold(name, host) && len(p.TailscaleIPs) > 0 {
+			return p.TailscaleIPs[0], true
+		}
+	}
+	return netip.Addr{}, false
+}
+
+func sameFamily(list []netip.Addr, as netip.Addr) (netip.Addr, bool) {
+	i := slices.IndexFunc(list, func(a netip.Addr) bool { return a.Is4() == as.Is4() })
+	if i < 0 {
+		return netip.Addr{}, false
+	}
+	return list[i], true
+}
+
+// up returns the state of a running node, starting it if needed.
+func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
+	dir := filepath.Join(t.StateDir, nodeDir)
+	keyPath := filepath.Join(t.StateDir, KeyFile)
+	marker := filepath.Join(dir, enrolledFile)
+	_, err := os.Stat(marker)
+	enrolled := err == nil
+	key, err := readKey(keyPath)
+	if err != nil {
+		return nil, failure(health.Denied, "clé d'enrôlement inutilisable", err)
+	}
+	if t.server == nil {
+		if key == "" && !enrolled {
+			return nil, failure(health.Denied, "sonde non enrôlée, clé d'enrôlement attendue", nil) // nothing was emitted
+		}
+		if err := t.start(ctx, dir, key); err != nil {
+			t.stop()
+			return nil, failure(health.Partial, "transport privé impossible à démarrer", err)
+		}
+	}
+	status, err := t.server.Up(ctx)
+	if err != nil {
+		return nil, t.explain(err, key != "", enrolled)
+	}
+	// A key without the tag would give the rights of a person.
+	if status.Self == nil || status.Self.Tags == nil || !slices.Equal(status.Self.Tags.AsSlice(), []string{Tag}) {
+		t.stop()
+		return nil, failure(health.Denied, "identité Tailscale sans la seule étiquette "+Tag, nil)
+	}
+	if !enrolled {
+		if err := os.WriteFile(marker, nil, 0o600); err != nil {
+			return nil, failure(health.Partial, "enrôlement impossible à enregistrer", err)
+		}
+		t.Log.Info("sonde enrôlée dans le réseau privé")
+	}
+	if key != "" {
+		if err := os.Remove(keyPath); err != nil {
+			t.Log.Warn("clé d'enrôlement utilisée mais impossible à supprimer", "cause", err)
+		}
+	}
+	return status, nil
+}
+
+func (t *Transport) start(ctx context.Context, dir, key string) error {
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	// The release is built without these features (see the Makefile). This
+	// also covers a binary built by hand.
+	envknob.SetNoLogsNoSupport()                    // no log sent to Tailscale
+	envknob.Setenv("TS_DISABLE_PORTMAPPER", "true") // no request to the router of the site
+	envknob.Setenv("TS_DISABLE_UPNP", "true")
+	// Only the configuration decides of the identity.
+	for _, name := range []string{"TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN", "TS_AUDIENCE", "TS_CONTROL_URL"} {
+		if err := os.Unsetenv(name); err != nil {
+			return err
+		}
+	}
+	control := t.controlURL
+	if control == "" {
+		control = ipn.DefaultControlURL
+	}
+	discard := func(string, ...any) {} // would show the login link
+	t.server = &tsnet.Server{Dir: dir, Hostname: t.Hostname, AuthKey: key, ControlURL: control, AdvertiseTags: []string{Tag}, UserLogf: discard, Logf: discard}
+	client, err := t.server.LocalClient() // starts
+	if err != nil {
+		return err
+	}
+	// Whatever the policy of the tailnet, nothing comes in.
+	_, err = client.EditPrefs(ctx, &ipn.MaskedPrefs{
+		Prefs:        ipn.Prefs{ShieldsUp: true, AutoUpdate: ipn.AutoUpdatePrefs{Apply: opt.NewBool(false)}},
+		ShieldsUpSet: true, RouteAllSet: true, CorpDNSSet: true, RunSSHSet: true, RunWebClientSet: true,
+		AdvertiseRoutesSet: true, ExitNodeIDSet: true, ExitNodeIPSet: true,
+		AutoUpdateSet: ipn.AutoUpdatePrefsMask{ApplySet: true, CheckSet: true},
+	})
+	return err
+}
+
+// explain keeps the node running unless its identity is the problem: a new
+// key is only read at start.
+func (t *Transport) explain(err error, key, enrolled bool) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	state := ""
+	if client, clientErr := t.server.LocalClient(); clientErr == nil {
+		if s, statusErr := client.StatusWithoutPeers(ctx); statusErr == nil {
+			state = s.BackendState
+		}
+	}
+	err = fmt.Errorf("état %q : %w", state, err)
+	switch state {
+	case ipn.NeedsMachineAuth.String():
+		return failure(health.Denied, "sonde en attente d'approbation dans la console Tailscale", err)
+	case ipn.NeedsLogin.String():
+		t.stop()
+		switch {
+		case enrolled && !key:
+			return failure(health.Denied, "identité Tailscale révoquée ou expirée, nouvelle clé d'enrôlement attendue", err)
+		case errors.Is(err, context.DeadlineExceeded):
+			return failure(health.Unreachable, "enrôlement sans réponse, clé refusée ou Tailscale injoignable", err)
+		}
+		return failure(health.Denied, "clé d'enrôlement refusée", err)
+	}
+	return failure(health.Unreachable, "réseau privé injoignable", err)
+}
+
+// readKey returns "" if there is no key.
+func readKey(path string) (string, error) {
+	text, err := syncer.ReadFile(path, true)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	key := strings.TrimSpace(string(text))
+	// An OAuth secret or an API key would open much more than an enrolment.
+	if !strings.HasPrefix(key, "tskey-auth-") || strings.ContainsAny(key, " \t\r\n?") {
+		return "", fmt.Errorf("%s : clé « tskey-auth-… » attendue", path)
+	}
+	return key, nil
+}
+
+func (t *Transport) stop() {
+	if t.server != nil {
+		t.server.Close()
+		t.server = nil
+	}
+}
+
+// Close stops the node and keeps its identity.
+func (t *Transport) Close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.stop()
+}

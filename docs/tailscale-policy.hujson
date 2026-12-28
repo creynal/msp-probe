@@ -1,0 +1,30 @@
+// Politique minimale proposée pour un tailnet réservé aux sondes du MSP.
+// À relire puis à appliquer à la main : ni la sonde ni ses outils ne la
+// modifient. Une politique existante plus permissive annulerait cet
+// isolement, car les règles s'additionnent.
+{
+	"tagOwners": {
+		"tag:probe": ["autogroup:admin"],
+		"tag:ingest": ["autogroup:admin"],
+	},
+
+	// Seule connexion autorisée. Rien vers une sonde, rien entre sondes.
+	"grants": [
+		{"src": ["tag:probe"], "dst": ["tag:ingest"], "ip": ["tcp:443"]},
+	],
+
+	// Tailscale refuse d'enregistrer la politique si un de ces tests échoue.
+	"tests": [
+		{
+			"src": "tag:probe",
+			"proto": "tcp",
+			"accept": ["tag:ingest:443"],
+			"deny": ["tag:ingest:22", "tag:ingest:80", "tag:probe:443", "tag:probe:22"],
+		},
+		{
+			"src": "tag:ingest",
+			"proto": "tcp",
+			"deny": ["tag:probe:443", "tag:probe:22", "tag:probe:80"],
+		},
+	],
+}

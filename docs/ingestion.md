@@ -6,7 +6,7 @@ Un récepteur de référence et un faux serveur HTTPS, utilisés par les tests, 
 
 ## Requête
 
-`POST /v1/probe/batches` en HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, un lot par requête, port 443. TLS 1.2 au minimum. Le transport privé arrive en P14 : d'ici là, la sonde n'envoie rien.
+`POST /v1/probe/batches` en HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, un lot par requête, port 443. TLS 1.2 au minimum. Uniquement par le réseau privé, voir [tailnet.md](tailnet.md).
 
 - **Fréquence** : toutes les 5 min, avec un décalage propre à chaque sonde. S'il reste des événements, les lots suivants partent à une seconde d'intervalle.
 - **Taille** : 500 événements et 1 Mio de données au plus avant compression. Un événement seul plus gros forme son propre lot. L'API devrait accepter 2 Mio décompressés.

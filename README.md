@@ -2,9 +2,11 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P13.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a pas encore de service systemd. Le client de transmission existe, mais pas le transport privé : rien n'est encore envoyé. Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P14.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. Il n'y a pas encore de service systemd. La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
+
+**Toujours compiler avec `make`** : il retire des fonctions de Tailscale indésirables, voir [docs/tailnet.md](docs/tailnet.md). Pour une commande `go` directe, reprendre les étiquettes avec `export GOFLAGS=$(make -s goflags)`.
 
 Prérequis : Go (version minimale dans `go.mod`), un compilateur C pour les tests de concurrence, `make` et `file`.
 
@@ -24,6 +26,7 @@ sudo scripts/lab-p07.sh    # écoute passive, 40 s
 sudo scripts/lab-p08.sh    # vérifications ARP et DNS inverse, 2 min
 sudo scripts/lab-p09.sh    # santé et interruptions de l'écoute, 4 min
 sudo scripts/lab-p11.sh    # mesures ICMP, DNS, HTTPS et chute d'un VPN, 2 à 4 min
+scripts/lab-p14.sh         # transport privé, sans sudo, dans un vrai tailnet de test
 ```
 
 ## Utilisation
@@ -118,7 +121,7 @@ Facultatives, voir [examples/liens.toml](examples/liens.toml). Chaque section `[
 
 ## Transmission
 
-`mode = "sync"` et la section `[sync]`, voir [examples/transmission.toml](examples/transmission.toml). **Ne pas l'activer chez un client avant P14** : le transport privé (tsnet) n'existe pas encore. La sonde garde alors tout en file, sans limite de taille avant P16, et `probe status` signale le défaut avec le code 4. Rien ne part par le réseau de la machine.
+`mode = "sync"` et la section `[sync]`, voir [examples/transmission.toml](examples/transmission.toml). L'enrôlement dans le réseau privé est décrit dans [docs/tailnet.md](docs/tailnet.md). Si l'API est injoignable, tout reste en file et `probe status` signale le défaut avec le code 4 : aucun envoi ne contourne le réseau privé. **Ne pas l'activer chez un client avant P16** : la file n'a pas encore de taille maximale.
 
 | Clé | Obligatoire | Règle |
 |---|---|---|

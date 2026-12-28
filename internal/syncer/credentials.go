@@ -41,7 +41,7 @@ func (a Access) load() (c credentials, err error) {
 			return nil
 		}
 		var data []byte
-		if data, err = readFile(path, secret); err == nil {
+		if data, err = ReadFile(path, secret); err == nil {
 			fmt.Fprintf(hash, "%d:", len(data))
 			hash.Write(data)
 		}
@@ -77,7 +77,8 @@ func (a Access) load() (c credentials, err error) {
 	return c, nil
 }
 
-func readFile(path string, secret bool) ([]byte, error) {
+// ReadFile reads a small file. A secret must not be readable by others.
+func ReadFile(path string, secret bool) ([]byte, error) {
 	info, err := os.Stat(path) // before opening: a FIFO would block
 	if err != nil {
 		return nil, err
