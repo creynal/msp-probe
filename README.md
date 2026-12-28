@@ -150,11 +150,17 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | IPP avec la file `ipp/print` | Imprimante, constructeur et modèle annoncés | moyenne |
 | Port d'impression brut (`_pdl-datastream`) seul | Imprimante | faible |
 | File `printers/…` ou `classes/…` | Rôle `print_server`, sans type ni modèle | moyenne |
-| Modèle Apple dans `_airplay` | Poste, smartphone, tablette ou IoT, avec OS | moyenne |
+| Liste d'options DHCP d'Apple | Constructeur Apple, sans type | faible |
+| La même avec les options 95, 44 et 46 | Poste sous macOS | faible |
+| Modèle Apple dans `_airplay`, `_raop` ou `_companion-link` | Poste, smartphone, tablette ou IoT, avec OS | moyenne |
 | Modèle Apple dans `_device-info` | Idem, mais un Mac peut y être imité par un NAS | faible pour un Mac |
 | `_googlecast` | IoT et modèle | moyenne |
+| Catégorie HomeKit (`_hap`) | IoT ou caméra, et modèle | moyenne |
+| `_matter` | IoT | faible |
 
 Le nom d'un appareil et le préfixe de son adresse MAC ne servent jamais à deviner son type.
+
+Un pont HomeKit, ou un service HomeKit ou Matter annoncé par une machine qui propose aussi `_smb`, `_ssh` ou `_workstation`, ne donne aucun type : il s'agit souvent d'un logiciel domotique sur un serveur.
 
 Un PC Windows reste donc `unknown` avec l'OS Windows : la même annonce vient aussi des serveurs. Une box sans IPv6 n'a que le rôle `dhcp_server`.
 

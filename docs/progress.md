@@ -335,4 +335,26 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 
 **Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
 
-**Prochaine action** : P10, calcul des mesures et agrégats. Petit lot possible à part : règles HomeKit, Matter et options DHCP d'Apple.
+## Lot complémentaire — Règles HomeKit, Matter et Apple (2026-12-28)
+
+**Plateforme** : identique à P09. `rules_version` passe à 2.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `make -j4 check` | Réussi, tests `-race` compris |
+| `TestClassification` | 46 cas réussis, dont logiciels domotiques, ponts et listes DHCP voisines qui ne doivent rien conclure |
+| Rejeu « box seule » | Seul `rules_version` change |
+| Règles appliquées à une copie de la base de l'essai LAN | Appareils `unknown` : de 33 à 32 sur 37. Constructeur connu : de 3 à 5. Aucun conflit de type |
+
+**Décisions**
+
+- Liste DHCP d'Apple relevée sur trames réelles : elle vient aussi d'un appareil Apple classé IoT, elle ne prouve donc que le constructeur. La variante des Mac donne un poste sous macOS, en confiance faible.
+- Catégories HomeKit vérifiées dans le code public de HAP-NodeJS, clé `rpMd` et `am` dans la documentation de pyatv.
+- Un pont HomeKit ou une machine offrant aussi `_smb`, `_ssh` ou `_workstation` ne donne aucun type.
+
+**Limites**
+
+- La catégorie HomeKit n'était pas conservée pendant l'essai LAN : l'effet de cette règle reste à mesurer sur une nouvelle écoute.
+- La plupart des appareils inconnus ne se montrent qu'en ARP : aucune règle passive ne peut les typer. Les progrès viendront de P17, de P19 à P21 et de l'écoute prolongée des demandes DHCP.
+
+**Prochaine action** : P10, calcul des mesures et agrégats.

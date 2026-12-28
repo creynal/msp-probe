@@ -23,7 +23,8 @@ const deviceInfo = "_device-info._tcp"
 // URLs, serial numbers and free notes are deliberately left out.
 var serviceProperties = map[string]bool{
 	"ty": true, "usb_mfg": true, "usb_mdl": true, "rp": true, // printers
-	"model": true, "md": true, // other devices
+	"model": true, "md": true, "ci": true, // other devices; "ci" is a HomeKit category
+	"am": true, "rpmd": true, // Apple models
 }
 
 // mdns attributes records to the sender only when the message ties them to

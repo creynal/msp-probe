@@ -220,6 +220,16 @@ func TestMDNS(t *testing.T) {
 		{"device information", response(txt("Mac de test", "_device-info", "model=MacBookPro18,1"), address("mac", clientIP)),
 			[]inventory.Observation{offers(host("mac"), "Mac de test", "_device-info", map[string]string{"model": "MacBookPro18,1"})}},
 
+		{"homekit and apple hints", response(
+			srv("Lamp", "_hap", "lamp"), txt("Lamp", "_hap", "ci=5", "md=Lamp", "id=00:11:22:00:00:0A"),
+			srv("Lamp", "_companion-link", "lamp"), txt("Lamp", "_companion-link", "rpMd=Mac14,2", "rpHN=0a1b2c"),
+			srv("Lamp", "_raop", "lamp"), txt("Lamp", "_raop", "am=AppleTV6,2", "pk=00"),
+			address("lamp", clientIP),
+		), []inventory.Observation{offers(offers(offers(host("lamp"),
+			"Lamp", "_companion-link", map[string]string{"rpmd": "Mac14,2"}),
+			"Lamp", "_hap", map[string]string{"ci": "5", "md": "Lamp"}),
+			"Lamp", "_raop", map[string]string{"am": "AppleTV6,2"})}},
+
 		{"reflected records of another host", response(srv("Laser", "_ipp", "printer"), address("printer", "192.168.9.9")), bare},
 		{"records without address", response(srv("Laser", "_ipp", "printer")), bare},
 		{"mixed hosts", response(

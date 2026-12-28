@@ -9,7 +9,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 1
+const RulesVersion = 2
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -62,11 +62,13 @@ func (d deductions) add(fact Evidence, attribute, value string, c Confidence, ru
 
 // deduce applies the rules to raw facts. A rule that cannot tell between
 // several types stays silent: a wrong type is worse than an unknown one.
-func deduce(vendorClass Evidence, roles []Evidence, services []SeenService) deductions {
+func deduce(attributes map[string]Value, roles []Evidence, services []SeenService) deductions {
 	d := make(deductions)
-	d.fromVendorClass(vendorClass)
+	d.fromVendorClass(attributes[AttrDHCPVendorClass].Evidence)
+	d.fromParameters(attributes[AttrDHCPParameters].Evidence)
 	d.fromRoles(roles)
 	d.fromPrinting(services)
+	d.fromHome(services)
 	for _, s := range services {
 		d.fromService(s)
 	}
@@ -91,6 +93,23 @@ func (d deductions) fromVendorClass(e Evidence) {
 		d.add(e, AttrType, TypeIPPhone, Medium, "dhcp-class-cisco-phone")
 		d.add(e, AttrVendor, "Cisco", Medium, "dhcp-class-cisco-phone")
 		d.add(e, AttrModel, strings.TrimSpace(model), Medium, "dhcp-class-cisco-phone")
+	}
+}
+
+// appleOptions matches the ordered list requested by Apple systems. Phones,
+// tablets, televisions and speakers share the short one; only Macs add the
+// directory and NetBIOS options.
+var appleOptions = regexp.MustCompile(`^1,121,3,6,15(?:,108)?(?:,114)?,119(?:,162)?,252(,95,44,46)?$`)
+
+func (d deductions) fromParameters(e Evidence) {
+	m := appleOptions.FindStringSubmatch(e.Value)
+	if m == nil {
+		return
+	}
+	d.add(e, AttrVendor, "Apple", Low, "dhcp-options-apple")
+	if m[1] != "" {
+		d.add(e, AttrType, TypeWorkstation, Low, "dhcp-options-mac")
+		d.add(e, AttrOS, "macOS", Low, "dhcp-options-mac")
 	}
 }
 
@@ -166,6 +185,45 @@ func (d deductions) printer(s SeenService, c Confidence, rule string) {
 	d.add(e, AttrModel, model, c, rule)
 }
 
+// homeKitTypes maps the accessory categories ("ci") that name a product.
+// "Other" (1), remote controls (32) and network equipment are left out.
+var homeKitTypes = map[string]string{
+	"3": TypeIoT, "4": TypeIoT, "5": TypeIoT, "6": TypeIoT, "7": TypeIoT, "8": TypeIoT, "9": TypeIoT, "10": TypeIoT,
+	"11": TypeIoT, "12": TypeIoT, "13": TypeIoT, "14": TypeIoT, "15": TypeIoT, "19": TypeIoT, "20": TypeIoT, "21": TypeIoT,
+	"22": TypeIoT, "23": TypeIoT, "24": TypeIoT, "25": TypeIoT, "26": TypeIoT, "28": TypeIoT, "29": TypeIoT, "30": TypeIoT,
+	"31": TypeIoT, "34": TypeIoT, "35": TypeIoT, "36": TypeIoT,
+	"17": TypeCamera, "18": TypeCamera, // camera, video doorbell
+}
+
+const homeKitBridge = "2"
+
+// fromHome recognizes home automation products. Home automation software
+// announces the same services from a computer, on behalf of others: a bridge
+// or a service typical of a computer silences the rule.
+func (d deductions) fromHome(services []SeenService) {
+	for _, s := range services {
+		switch s.Type {
+		case "_smb._tcp", "_ssh._tcp", "_sftp-ssh._tcp", "_workstation._tcp":
+			return
+		case "_hap._tcp":
+			if s.Properties["ci"] == homeKitBridge {
+				return
+			}
+		}
+	}
+	for _, s := range services {
+		switch s.Type {
+		case "_hap._tcp":
+			if kind := homeKitTypes[s.Properties["ci"]]; kind != "" {
+				d.add(s.evidence(), AttrType, kind, Medium, "mdns-homekit")
+				d.add(s.evidence(), AttrModel, s.Properties["md"], Medium, "mdns-homekit")
+			}
+		case "_matter._tcp":
+			d.add(s.evidence(), AttrType, TypeIoT, Low, "mdns-matter")
+		}
+	}
+}
+
 // appleFamilies maps the letters of an Apple model to a type and an OS.
 // Samba servers announce other values, such as "Xserve" or "MacSamba".
 var appleFamilies = map[string]struct{ kind, os string }{
@@ -183,11 +241,15 @@ var appleFamilies = map[string]struct{ kind, os string }{
 	"AudioAccessory": {TypeIoT, ""},
 }
 
+var appleModelKeys = map[string]string{
+	"_device-info._tcp": "model", "_airplay._tcp": "model", "_raop._tcp": "am", "_companion-link._tcp": "rpmd",
+}
+
 func (d deductions) fromService(s SeenService) {
 	e := s.evidence()
 	switch s.Type {
-	case "_device-info._tcp", "_airplay._tcp":
-		model := s.Properties["model"]
+	case "_device-info._tcp", "_airplay._tcp", "_raop._tcp", "_companion-link._tcp":
+		model := s.Properties[appleModelKeys[s.Type]]
 		m := appleModel.FindStringSubmatch(model)
 		if m == nil {
 			return

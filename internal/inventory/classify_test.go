@@ -36,6 +36,7 @@ func TestClassification(t *testing.T) {
 	type props = map[string]string
 	class := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPVendorClass, value, Medium) }
 	service := func(kind string, properties props) Observation { return offering(seen(1, macA), kind, properties) }
+	options := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPParameters, value, Medium) }
 	role := func(source, value string) Observation { return seen(1, macA).attr(source, AttrRole, value, Medium) }
 
 	for _, tt := range []struct {
@@ -85,6 +86,37 @@ func TestClassification(t *testing.T) {
 		{name: "model of another service", kind: TypeUnknown, facts: []Observation{service("_smb._tcp", props{"model": "Mac14,2"})}},
 		{name: "cast", kind: TypeIoT, model: "TV", by: "mdns-googlecast", confidence: Medium,
 			facts: []Observation{service("_googlecast._tcp", props{"md": "TV"})}},
+
+		{name: "airplay audio", kind: TypeIoT, vendor: "Apple", model: "AppleTV6,2", os: "tvOS", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{service("_raop._tcp", props{"am": "AppleTV6,2"})}},
+		{name: "airplay audio software", kind: TypeUnknown, facts: []Observation{service("_raop._tcp", props{"am": "ShairportSync"})}},
+		{name: "apple companion", kind: TypeWorkstation, vendor: "Apple", model: "Mac14,2", os: "macOS", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{service("_companion-link._tcp", props{"rpmd": "Mac14,2"})}},
+
+		{name: "apple dhcp options", kind: TypeUnknown, vendor: "Apple", facts: []Observation{options("1,121,3,6,15,108,114,119,162,252")}},
+		{name: "older apple dhcp options", kind: TypeUnknown, vendor: "Apple", facts: []Observation{options("1,121,3,6,15,119,252")}},
+		{name: "mac dhcp options", kind: TypeWorkstation, vendor: "Apple", os: "macOS", by: "dhcp-options-mac", confidence: Low,
+			facts: []Observation{options("1,121,3,6,15,108,114,119,162,252,95,44,46")}},
+		{name: "same options in another order", kind: TypeUnknown, facts: []Observation{options("1,3,6,15,119,121,252")}},
+		{name: "longer list", kind: TypeUnknown, facts: []Observation{options("1,121,3,6,15,119,252,42")}},
+		{name: "apple options of a known device", kind: TypeIoT, vendor: "Apple", model: "AppleTV6,2", os: "tvOS", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{options("1,121,3,6,15,119,252"), service("_airplay._tcp", props{"model": "AppleTV6,2"})}},
+
+		{name: "homekit lamp", kind: TypeIoT, model: "Lamp", by: "mdns-homekit", confidence: Medium,
+			facts: []Observation{service("_hap._tcp", props{"ci": "5", "md": "Lamp"})}},
+		{name: "homekit camera", kind: TypeCamera, model: "Cam", by: "mdns-homekit", confidence: Medium,
+			facts: []Observation{service("_hap._tcp", props{"ci": "17", "md": "Cam"})}},
+		{name: "homekit bridge may be software", kind: TypeUnknown, facts: []Observation{service("_hap._tcp", props{"ci": "2", "md": "homebridge"})}},
+		{name: "accessories behind a bridge", kind: TypeUnknown,
+			facts: []Observation{service("_hap._tcp", props{"ci": "2"}), service("_hap._tcp", props{"ci": "17", "md": "Cam"})}},
+		{name: "homekit without category", kind: TypeUnknown, facts: []Observation{service("_hap._tcp", props{"md": "Lamp"})}},
+		{name: "homekit other category", kind: TypeUnknown, facts: []Observation{service("_hap._tcp", props{"ci": "1"})}},
+		{name: "homekit invalid category", kind: TypeUnknown, facts: []Observation{service("_hap._tcp", props{"ci": "5x"})}},
+		{name: "homekit on a computer", kind: TypeUnknown,
+			facts: []Observation{service("_hap._tcp", props{"ci": "5"}), service("_smb._tcp", nil)}},
+		{name: "matter", kind: TypeIoT, by: "mdns-matter", confidence: Low, facts: []Observation{service("_matter._tcp", nil)}},
+		{name: "matter on a computer", kind: TypeUnknown,
+			facts: []Observation{service("_matter._tcp", nil), service("_workstation._tcp", nil)}},
 
 		{name: "a managed source wins", kind: TypeServer, os: "Windows Server 2025", by: "test", confidence: High,
 			facts: []Observation{service("_ipp._tcp", props{"rp": "ipp/print"}), class("MSFT 5.0"),
