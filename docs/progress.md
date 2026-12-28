@@ -20,7 +20,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P13 | validée |
 | P14 | validée |
 | P15 | validée |
-| P16 à P23 | à faire |
+| P16 | validée |
+| P17 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -553,11 +554,48 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Tests manquants**
 
 - Ubuntu, Raspberry Pi OS et systemd plus ancien : seule Debian 13 a été essayée.
-- `scripts/lab-p15.sh arm64` : essai émulé lancé, résultat pas encore obtenu. Machine ARM64 réelle et processeur non émulé : à faire.
-- Contrôle renforcé du système de fichiers en lecture seule, ajouté après l'essai AMD64 : à rejouer.
+- `scripts/lab-p15.sh arm64` : premier essai échoué, l'OS émulé n'avait pas fini de démarrer en 15 min. Aucun contrôle de la sonde exécuté. Délai porté à une heure, à relancer. Machine ARM64 réelle et processeur non émulé : à faire.
 - Conservation de l'identité Tailscale pendant une mise à niveau : le répertoire est sauvegardé, mais l'essai n'a utilisé aucun nœud enrôlé.
 - Archive RMM, sommes publiées et signature : P23.
 
 **Blocages** : aucun.
 
 **Prochaine action** : P16, rétention, saturation et reprise.
+
+## P16 — Rétention, saturation et reprise (2026-12-28)
+
+**Plateforme** : identique à P15, VM Debian 13 émulée comprise.
+
+| Commande exécutée | Résultat |
+|---|---|
+| Une semaine sans API, 10 liens | Aucune perte. 21 Mo sur disque, vidés en 49 lots, au rythme réel de 5 min |
+| Quota réduit : 4 Mo de base, une semaine sans API | Quota respecté, journal compris. Toutes les nouveautés reçues ensuite. Mesures reçues + perdues = mesures produites. Inventaire de l'API identique à l'inventaire local |
+| Quota extrême et afflux de 3 000 appareils | Collecte réduite, refus comptés un par un, appareils connus toujours présents, inventaire réconcilié après retour de la place |
+| `SIGKILL` d'un processus qui écrit et purge, 12 fois | Base intègre, UUID stable, aucun appareil sans événement, numéros jamais réutilisés |
+| `scripts/lab-p15.sh amd64 p16` | 16 contrôles sur 16. Disque réellement plein (0 octet libre) : service jamais arrêté, défaut signalé, reprise seule, base intègre. VM tuée pendant l'activité : service relancé, même UUID, base intègre, appareils conservés |
+| `scripts/lab-p15.sh amd64`, rejoué avec la nouvelle migration | 48 contrôles sur 48, dont le système de fichiers en lecture seule contrôlé en root |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+
+**Défauts trouvés par ces essais, corrigés**
+
+- Une écriture qui atteignait le plafond échouait sans fin, car la purge attendait sa réussite.
+- Une mesure horaire effacée comptait pour une seule période perdue au lieu de douze.
+- `probe-rmm.sh` pouvait ignorer un signe de vie : `grep -q` associé à `pipefail`.
+
+**Décisions**
+
+- Plafond imposé par SQLite (`max_page_count`), avec 16 Mo réservés au journal et à Tailscale. Seuils à 75 % et 90 %.
+- Événements `device_new` et `device_merged` jamais sacrifiés. Ordre des sacrifices dans le README.
+- Disque rempli par un autre programme : collecte réduite, mais rien d'effacé dans la file.
+- Un appareil absent 30 jours est oublié, seulement si la sonde a écouté 5 des 7 derniers jours.
+- Contrat : `merged` dans `link_window` et `storage` dans `health`, ajoutés sans changer de version. À confirmer avec l'équipe de l'API.
+
+**Tests manquants**
+
+- Coupure électrique réelle et usure de la carte SD sur Raspberry Pi. Tuer la VM perd ses écritures en mémoire, mais ne reproduit pas une carte SD.
+- Reprise après panne avec le vrai transport Tailscale.
+- Une base corrompue n'est pas réparée automatiquement : restaurer une sauvegarde.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P17, LLMNR, NetBIOS, SSDP et LLDP passifs.

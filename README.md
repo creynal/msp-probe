@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P15.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P16.** `probe run` écoute ARP, DHCPv4, mDNS/DNS-SD et NDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -28,6 +28,7 @@ sudo scripts/lab-p09.sh    # santé et interruptions de l'écoute, 4 min
 sudo scripts/lab-p11.sh    # mesures ICMP, DNS, HTTPS et chute d'un VPN, 2 à 4 min
 scripts/lab-p14.sh         # transport privé, sans sudo, dans un vrai tailnet de test
 scripts/lab-p15.sh         # installation et mise à niveau, sans sudo, dans une VM jetable (après make build-linux)
+scripts/lab-p15.sh amd64 p16   # disque plein et coupure de courant, même VM
 ```
 
 ## Utilisation
@@ -65,6 +66,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
 | `[sync]` | si `mode = "sync"` | Voir « Transmission ». Refusée en mode `local` |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
+| `storage.max_megabytes` | non | Taille maximale de ce répertoire, de 50 à 5000, par défaut 500 |
 
 Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globales, ne peut pas les déclarer comme segment. `check-config` ne vérifie pas que les interfaces existent sur la machine.
 
@@ -124,7 +126,7 @@ Facultatives, voir [examples/liens.toml](examples/liens.toml). Chaque section `[
 
 ## Transmission
 
-`mode = "sync"` et la section `[sync]`, voir [examples/transmission.toml](examples/transmission.toml). L'enrôlement dans le réseau privé est décrit dans [docs/tailnet.md](docs/tailnet.md). Si l'API est injoignable, tout reste en file et `probe status` signale le défaut avec le code 4 : aucun envoi ne contourne le réseau privé. **Ne pas l'activer chez un client avant P16** : la file n'a pas encore de taille maximale.
+`mode = "sync"` et la section `[sync]`, voir [examples/transmission.toml](examples/transmission.toml). L'enrôlement dans le réseau privé est décrit dans [docs/tailnet.md](docs/tailnet.md). Si l'API est injoignable, tout reste en file et `probe status` signale le défaut avec le code 4 : aucun envoi ne contourne le réseau privé. La file est bornée, voir « Rétention ».
 
 | Clé | Obligatoire | Règle |
 |---|---|---|
@@ -149,6 +151,32 @@ Le répertoire `storage.state_dir` contient `probe.db` (SQLite en mode WAL, avec
 - Une coupure de courant peut faire perdre les toutes dernières écritures, sans corrompre la base (`synchronous=NORMAL`, choisi pour ménager les cartes SD).
 
 La table `outbox` contient ce qui attend d'être transmis. En mode `local`, elle reste vide : personne ne la viderait. L'activation ultérieure de la transmission enverra d'abord un inventaire complet.
+
+## Rétention
+
+La taille du répertoire d'état est bornée par `storage.max_megabytes`, dont 16 Mo réservés au journal SQLite et à l'état Tailscale. SQLite refuse lui-même d'aller au-delà. Le fichier ne rétrécit pas après une purge : la place libérée est réutilisée.
+
+**En temps normal**, une purge par heure efface :
+
+- les mesures locales et les événements refusés par l'API, après 7 jours ;
+- les anciennes valeurs d'un nom, d'un service ou d'une adresse remplacés depuis 7 jours ;
+- les appareils absents depuis 30 jours, seulement si la sonde a vraiment écouté 5 des 7 derniers jours. S'ils reviennent, ils sont nouveaux.
+
+Un événement en attente d'envoi n'expire jamais.
+
+**Si la base dépasse 75 % de sa limite**, la sonde sacrifie dans cet ordre, jusqu'à redescendre à 65 % :
+
+1. les copies locales des mesures de plus de 24 h ;
+2. la précision des mesures en attente de plus de 24 h, regroupées par heure ;
+3. les états d'appareils dépassés et les états de santé de plus de 24 h ;
+4. les mesures en attente, des plus anciennes aux plus récentes ;
+5. les états d'appareils en attente, remplacés ensuite par un inventaire complet.
+
+Les événements d'identité (nouvel appareil, fusion) ne sont jamais effacés avant leur acquittement.
+
+**Au-delà de 90 %, ou s'il reste moins de 64 Mio sur le disque**, la collecte est réduite : seule la présence des appareils déjà connus est enregistrée. Si le disque est rempli par un autre programme, rien n'est sacrifié dans la file, car cela ne libérerait pas le disque.
+
+`probe status` affiche la place utilisée et le total des pertes, avec le code 4 pendant 24 h après une perte. `health` les transmet aussi à l'API.
 
 ## Inventaire
 

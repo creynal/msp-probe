@@ -1,0 +1,238 @@
+package retention
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/measure"
+	"github.com/creynal/msp-probe/internal/store"
+)
+
+const day = 24 * time.Hour
+
+var start = time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
+
+type fixture struct {
+	t   *testing.T
+	s   *store.Store
+	k   *Keeper
+	now time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Parallel()
+	f := &fixture{t: t, now: start}
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "s"), func() time.Time { return start })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	f.s = s
+	f.k = &Keeper{Update: s.Update, MaxBytes: 500e6, Free: func() (int64, error) { return 1 << 40, nil },
+		Now: func() time.Time { return f.now }, Log: slog.New(slog.DiscardHandler)}
+	return f
+}
+
+func (f *fixture) update(fn func(tx *sql.Tx) error) {
+	f.t.Helper()
+	if err := f.s.Update(f.t.Context(), fn); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) exec(query string, args ...any) {
+	f.t.Helper()
+	f.update(func(tx *sql.Tx) error { _, err := tx.Exec(query, args...); return err })
+}
+
+func (f *fixture) count(query string) (n int) {
+	f.t.Helper()
+	f.update(func(tx *sql.Tx) error { return tx.QueryRow("SELECT count(*) FROM " + query).Scan(&n) })
+	return n
+}
+
+func (f *fixture) seen(at time.Time, mac byte, ip, name string) {
+	f.t.Helper()
+	o := inventory.Observation{Source: "arp", Kind: inventory.Presence, ObservedAt: at, Segment: "eth0", MAC: fmt.Sprintf("00:11:22:00:00:%02x", mac),
+		IPs: []netip.Addr{netip.MustParseAddr(ip)}}
+	if name != "" {
+		o.Attributes = []inventory.Attribute{{Name: inventory.AttrName, Value: name, Confidence: inventory.Medium, Rule: "test"}}
+	}
+	f.update(func(tx *sql.Tx) error { _, err := inventory.Apply(f.t.Context(), tx, o); return err })
+}
+
+func (f *fixture) listened(segment string, from, to time.Time) {
+	f.exec("INSERT INTO listened (segment, started_at, ended_at) VALUES (?, ?, ?)", segment, from.UnixMilli(), to.UnixMilli())
+}
+
+func (f *fixture) purge() {
+	f.t.Helper()
+	f.k.next, f.k.steps = time.Time{}, nil
+	for first := true; first || f.k.steps != nil; first = false {
+		if err := f.k.Save(f.t.Context(), func(*sql.Tx, health.Storage) error { return nil }); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if f.k.next.IsZero() || f.count("pragma_foreign_key_check") != 0 {
+		f.t.Fatal("purge failed")
+	}
+}
+
+func TestExpired(t *testing.T) {
+	f := newFixture(t)
+	f.seen(start, 1, "192.168.1.10", "old name")
+	f.seen(start.Add(time.Hour), 1, "192.168.1.11", "new name")
+	f.seen(start, 2, "192.168.1.20", "silent")
+	f.seen(start.Add(9*day), 1, "192.168.1.11", "")
+	f.update(func(tx *sql.Tx) error {
+		return measure.Save(t.Context(), tx, []measure.Record{
+			{Link: "old", Aggregate: measure.Aggregate{Start: start, End: start.Add(measure.Window)}},
+			{Link: "new", Aggregate: measure.Aggregate{Start: start.Add(3 * day), End: start.Add(3*day + measure.Window)}}})
+	})
+	f.exec("INSERT INTO outbox (uuid, type, at, data, rejected) VALUES ('a', 'health', ?1, '{}', 'invalid'), ('b', 'health', ?1, '{}', NULL)", start.UnixMilli())
+
+	f.now = start.Add(6 * day)
+	f.purge()
+	if n := f.count("observations"); n != 3 || f.count("link_metrics") != 2 || f.count("outbox") != 2 {
+		t.Errorf("erased before seven days: %d observations", n)
+	}
+	f.now = start.Add(9 * day)
+	f.purge()
+	for query, want := range map[string]int{
+		"observations":                                    2, // the last name of each
+		"observations WHERE value = 'old name'":           0,
+		"device_identifiers WHERE kind = 'ip'":            2,
+		"device_identifiers WHERE value = '192.168.1.10'": 0,
+		"link_metrics":                                    1,
+		"outbox":                                          1, // never an event still waiting
+		"losses":                                          0,
+	} {
+		if n := f.count(query); n != want {
+			t.Errorf("%s: %d, want %d", query, n, want)
+		}
+	}
+}
+
+// A device is only forgotten when its absence was really observed.
+func TestForget(t *testing.T) {
+	for name, tt := range map[string]struct {
+		listen func(*fixture)
+		age    time.Duration
+		want   int
+	}{
+		"absent":            {func(f *fixture) { f.listened("eth0", f.now.Add(-10*day), f.now) }, 31 * day, 1},
+		"recent":            {func(f *fixture) { f.listened("eth0", f.now.Add(-10*day), f.now) }, 29 * day, 2},
+		"after a long stop": {func(f *fixture) { f.listened("eth0", f.now.Add(-day), f.now) }, 60 * day, 2},
+		"never listened":    {func(f *fixture) {}, 60 * day, 2},
+		"other interface": {func(f *fixture) {
+			f.listened("eth1", f.now.Add(-10*day), f.now)
+		}, 60 * day, 2},
+		"one interface unplugged": {func(f *fixture) {
+			f.listened("eth0", f.now.Add(-10*day), f.now)
+			f.listened("eth1", f.now.Add(-6*day), f.now.Add(-5*day))
+		}, 60 * day, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.seen(start, 1, "192.168.1.10", "gone")
+			f.now = start.Add(tt.age)
+			f.seen(f.now, 2, "192.168.1.20", "present")
+			tt.listen(f)
+			f.purge()
+			if n := f.count("devices"); n != tt.want || f.count("events") != tt.want || f.count("observations") != tt.want {
+				t.Errorf("%d devices left, want %d", n, tt.want)
+			}
+		})
+	}
+
+	t.Run("identified or not announced", func(t *testing.T) {
+		f := newFixture(t)
+		f.seen(start, 1, "192.168.1.10", "")
+		f.seen(start, 2, "192.168.1.20", "")
+		f.exec("INSERT INTO device_identifiers (device_id, kind, scope, value, first_seen, last_seen) VALUES (1, 'ext:ad', '', 'x', 0, 0)")
+		f.exec("INSERT INTO sync_state VALUES (1, 'x', 1, 0, 0)") // the second novelty is not queued yet
+		f.now = start.Add(60 * day)
+		f.listened("eth0", f.now.Add(-10*day), f.now)
+		f.purge()
+		if n := f.count("devices"); n != 2 {
+			t.Errorf("%d devices", n)
+		}
+		f.exec("UPDATE sync_state SET last_event = 2")
+		f.purge()
+		if n := f.count("devices"); n != 1 || f.count("events") != 1 {
+			t.Errorf("%d devices once announced, want 1", n)
+		}
+	})
+
+	t.Run("merged", func(t *testing.T) {
+		f := newFixture(t)
+		f.seen(start, 1, "192.168.1.10", "")
+		f.seen(start, 2, "192.168.1.20", "")
+		f.exec("UPDATE devices SET merged_into = 1 WHERE id = 2")
+		f.now = start.Add(60 * day)
+		f.listened("eth0", f.now.Add(-10*day), f.now)
+		f.purge()
+		if n := f.count("devices"); n != 0 {
+			t.Errorf("%d devices", n)
+		}
+	})
+}
+
+func TestLevels(t *testing.T) {
+	f := newFixture(t)
+	f.k.MaxBytes = auxiliary + 4.4e6
+	free := int64(1 << 40)
+	var diskErr error
+	f.k.Free = func() (int64, error) { return free, diskErr }
+	assess := func(want health.Level, disk bool) {
+		t.Helper()
+		var got health.Storage
+		f.update(func(tx *sql.Tx) (err error) { got, err = f.k.assess(t.Context(), tx); return err })
+		if got.Level != want || got.DiskFull != disk {
+			t.Errorf("level %s, disk %v, want %s, %v (%d of %d)", got.Level, got.DiskFull, want, disk, got.UsedBytes, got.LimitBytes)
+		}
+	}
+	assess(health.LevelNormal, false)
+	free = 100 << 20
+	assess(health.LevelHigh, true)
+	free = 10 << 20
+	assess(health.LevelCritical, true)
+	diskErr = errors.New("unknown")
+	assess(health.LevelNormal, false)
+
+	f.exec("CREATE TABLE filler (v BLOB)")
+	f.exec("INSERT INTO filler VALUES (zeroblob(3400000))")
+	assess(health.LevelHigh, false)
+	f.exec("INSERT INTO filler VALUES (zeroblob(700000))")
+	assess(health.LevelCritical, false)
+	// The last resort, whatever the code does.
+	if err := f.s.Update(t.Context(), func(tx *sql.Tx) error { _, err := tx.Exec("INSERT INTO filler VALUES (zeroblob(1000000))"); return err }); err == nil {
+		t.Error("the database grew beyond its limit")
+	}
+	f.exec("DELETE FROM filler")
+	assess(health.LevelNormal, false)
+}
+
+// A purge that fails must not lose what was collected.
+func TestPurgeFailureKeepsSaving(t *testing.T) {
+	f := newFixture(t)
+	calls := 0
+	f.k.Update = func(ctx context.Context, fn func(*sql.Tx) error) error {
+		if calls++; calls > 1 {
+			return errors.New("disk")
+		}
+		return f.s.Update(ctx, fn)
+	}
+	if err := f.k.Save(t.Context(), func(*sql.Tx, health.Storage) error { return nil }); err != nil || calls != 2 || !f.k.next.After(f.now) {
+		t.Errorf("err = %v, %d calls", err, calls)
+	}
+}

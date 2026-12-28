@@ -29,6 +29,7 @@ import (
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/outbox"
+	"github.com/creynal/msp-probe/internal/retention"
 	"github.com/creynal/msp-probe/internal/service"
 	"github.com/creynal/msp-probe/internal/store"
 	"github.com/creynal/msp-probe/internal/syncer"
@@ -231,11 +232,15 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		return err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
+	keeper := retention.Keeper{
+		Update: s.Update, MaxBytes: int64(cfg.Storage.MaxMegabytes) * 1e6, Now: clock, Log: log,
+		Free: func() (int64, error) { return retention.FreeSpace(cfg.Storage.StateDir) },
+	}
 	listener := collect.Listener{
 		Interfaces: cfg.Inventory.Interfaces, RecentAfter: cfg.Inventory.RecentAfter.Duration,
 		Open: open, Now: clock, Log: log, Version: version,
 		Write: func(ctx context.Context, batch collect.Batch) error {
-			return s.Update(ctx, func(tx *sql.Tx) error { return save(ctx, tx, cfg, batch) })
+			return keeper.Save(ctx, func(tx *sql.Tx, storage health.Storage) error { return save(ctx, tx, cfg, batch, storage) })
 		},
 	}
 	known := func(ctx context.Context) (list []inventory.Location, err error) {
@@ -285,7 +290,20 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 
 // save is the only way to persist results. The queue is not fed in local
 // mode, where nobody would ever empty it: a snapshot makes up for it later.
-func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batch) error {
+func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batch, storage health.Storage) error {
+	at := batch.Health.Service.Heartbeat
+	reduced := storage.Level == health.LevelCritical
+	if reduced {
+		// Nothing that grows, except the state of the probe itself.
+		if err := health.AddLoss(ctx, tx, health.LossLinkWindow, int64(len(batch.Links)), at); err != nil {
+			return err
+		}
+		batch.Links = nil
+		var err error
+		if batch.Observations, err = presences(ctx, tx, batch.Observations, at); err != nil {
+			return err
+		}
+	}
 	var touched []uuid.UUID
 	for _, o := range batch.Observations {
 		r, err := inventory.Apply(ctx, tx, o)
@@ -303,7 +321,28 @@ func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batc
 	if cfg.Mode == config.ModeLocal {
 		return nil
 	}
-	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Health: batch.Health, RecentAfter: cfg.Inventory.RecentAfter.Duration})
+	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Health: batch.Health, Storage: storage,
+		RecentAfter: cfg.Inventory.RecentAfter.Duration, Reduced: reduced})
+}
+
+// presences keeps what only confirms a known device, and counts the rest.
+func presences(ctx context.Context, tx *sql.Tx, list []inventory.Observation, at time.Time) ([]inventory.Observation, error) {
+	var kept []inventory.Observation
+	var lost int64
+	for _, o := range list {
+		known, err := inventory.Known(ctx, tx, o)
+		if err != nil {
+			return nil, err
+		}
+		if len(o.Attributes)+len(o.Services) > 0 || !known {
+			lost++
+		}
+		if known {
+			o.IPs, o.Attributes, o.Services = nil, nil, nil
+			kept = append(kept, o)
+		}
+	}
+	return kept, health.AddLoss(ctx, tx, health.LossObservation, lost, at)
 }
 
 func links(cfg config.Config) []measure.Link {

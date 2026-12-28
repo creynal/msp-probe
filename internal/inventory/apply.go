@@ -66,6 +66,29 @@ func Apply(ctx context.Context, tx *sql.Tx, raw Observation) (Result, error) {
 	return Result{Device: id, Created: created}, err
 }
 
+// Known reports whether a device already holds the MAC address or a strong
+// identifier of an observation.
+func Known(ctx context.Context, tx *sql.Tx, raw Observation) (bool, error) {
+	o, err := raw.normalize()
+	if err != nil {
+		return false, err
+	}
+	a := applier{ctx: ctx, tx: tx, o: o}
+	var ids []identifier
+	if id, ok := o.macIdentifier(); ok {
+		ids = append(ids, id)
+	}
+	for _, ext := range o.ExternalIDs {
+		ids = append(ids, identifier{kind: extPrefix + ext.Kind, value: ext.Value})
+	}
+	for _, id := range ids {
+		if device, err := a.holder(id); err != nil || device != 0 {
+			return device != 0, err
+		}
+	}
+	return false, nil
+}
+
 type applier struct {
 	ctx context.Context
 	tx  *sql.Tx

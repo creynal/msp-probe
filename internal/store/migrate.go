@@ -155,6 +155,15 @@ var migrations = []string{
 		device_id INTEGER PRIMARY KEY REFERENCES devices (id),
 		digest    TEXT    NOT NULL
 	) STRICT;`,
+
+	// What the storage limit cost. Counting and searching the queue by type
+	// must not read the content of every event.
+	`CREATE TABLE losses (
+		kind    TEXT    PRIMARY KEY,
+		count   INTEGER NOT NULL,
+		last_at INTEGER NOT NULL
+	) STRICT;
+	CREATE INDEX outbox_type ON outbox (type, seq);`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

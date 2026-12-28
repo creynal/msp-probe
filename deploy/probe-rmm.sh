@@ -29,7 +29,7 @@ running() {
 	local end=$((SECONDS + start_timeout))
 	while ((SECONDS < end)); do
 		if systemctl is-active --quiet probe.service &&
-			"$bin" status --json --config "$config" 2>/dev/null | grep -q '"running": true'; then
+			[[ $("$bin" status --json --config "$config" 2>/dev/null) == *'"running": true'* ]]; then
 			# Un service qui redémarre en boucle est parfois actif.
 			local pid; pid=$(systemctl show -p MainPID --value probe.service)
 			sleep 5

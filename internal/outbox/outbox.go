@@ -35,7 +35,11 @@ type Change struct {
 	Touched     []uuid.UUID // devices that received an observation
 	Links       []measure.Record
 	Health      health.Snapshot
+	Storage     health.Storage
 	RecentAfter time.Duration
+	// Reduced queues only identity and health events, for lack of space. The
+	// digests stay behind, so the first sweep after it queues the rest.
+	Reduced bool
 }
 
 type writer struct {
@@ -81,7 +85,7 @@ func Record(ctx context.Context, tx *sql.Tx, c Change) error {
 	}
 	// A snapshot already says what changed.
 	snapshot := false
-	if sweep && w.due(nextSnapshot, snapshotEvery) {
+	if sweep && !c.Reduced && w.due(nextSnapshot, snapshotEvery) {
 		// While a previous one is waiting, it is still right once followed
 		// by the changes queued after it.
 		if err := tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM outbox WHERE type = ? AND rejected IS NULL)",
@@ -89,13 +93,19 @@ func Record(ctx context.Context, tx *sql.Tx, c Change) error {
 			return err
 		}
 	}
-	if err := w.changed(devices, !snapshot); err != nil {
-		return err
+	if !c.Reduced {
+		if err := w.changed(devices, !snapshot); err != nil {
+			return err
+		}
 	}
 	if err := w.found(lastEvent); err != nil {
 		return err
 	}
-	for _, l := range c.Links {
+	links := c.Links
+	if c.Reduced {
+		links = nil
+	}
+	for _, l := range links {
 		if err := w.add(TypeLinkWindow, l); err != nil {
 			return err
 		}
@@ -109,7 +119,7 @@ func Record(ctx context.Context, tx *sql.Tx, c Change) error {
 		if collectors == nil {
 			collectors = []health.Collector{}
 		}
-		if err := w.add(TypeHealth, Health{c.Health.Service, collectors, counts}); err != nil {
+		if err := w.add(TypeHealth, Health{c.Health.Service, collectors, counts, c.Storage}); err != nil {
 			return err
 		}
 	}
@@ -299,7 +309,8 @@ func (w writer) snapshot(devices []inventory.Device, first bool) error {
 
 // Count returns the size of the queue.
 func Count(ctx context.Context, tx *sql.Tx) (c Counts, err error) {
-	err = tx.QueryRowContext(ctx, "SELECT count(*) - count(rejected), count(rejected) FROM outbox").Scan(&c.Pending, &c.Rejected)
+	err = tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM outbox) - r, r
+		FROM (SELECT count(*) AS r FROM outbox WHERE rejected IS NOT NULL)`).Scan(&c.Pending, &c.Rejected)
 	return c, err
 }
 

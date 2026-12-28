@@ -21,6 +21,7 @@ import (
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/outbox"
+	"github.com/creynal/msp-probe/internal/retention"
 	"github.com/creynal/msp-probe/internal/store"
 )
 
@@ -51,6 +52,7 @@ type status struct {
 	NewLastDay      int                     `json:"new_devices_24h"`
 	LastObservation *time.Time              `json:"last_observation"`
 	Sync            syncStatus              `json:"sync"`
+	Storage         health.Storage          `json:"storage"`
 }
 
 // coverage never claims that every device of a segment is visible.
@@ -150,6 +152,10 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 		if n := s.Sync.Queue.Rejected; n > 0 {
 			s.problem("%d événements refusés par l'API", n)
 		}
+		if s.Storage, err = retention.Read(ctx, tx, int64(cfg.Storage.MaxMegabytes)*1e6, cfg.Storage.StateDir); err != nil {
+			return err
+		}
+		s.judgeStorage()
 		return tx.QueryRowContext(ctx, "SELECT count(*) FROM events WHERE type = ? AND at > ?",
 			inventory.EventDeviceNew, s.GeneratedAt.Add(-24*time.Hour).UnixMilli()).Scan(&s.NewLastDay)
 	})
@@ -223,6 +229,29 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 		add(health.Sync, true)
 		s.Sync.Last = s.Collectors[len(s.Collectors)-1].LastSuccess
 	}
+}
+
+func (s *status) judgeStorage() {
+	switch v := s.Storage; {
+	case v.DiskFull:
+		s.problem("espace disque presque épuisé")
+	case v.Level == health.LevelHigh:
+		s.problem("stockage local presque plein, détails anciens effacés")
+	case v.Level == health.LevelCritical:
+		s.problem("stockage local plein, collecte réduite")
+	}
+	for _, l := range s.Storage.Losses {
+		// An erased local copy or a lost precision is not worth an alert.
+		if l.Kind != health.LossLocalMeasure && l.Kind != health.LossPrecision && s.GeneratedAt.Sub(l.Last) < 24*time.Hour {
+			s.problem("manque de place, %s : %d au total, la dernière fois il y a %s", lossLabels[l.Kind], l.Count, age(s.GeneratedAt, l.Last))
+		}
+	}
+}
+
+var lossLabels = map[string]string{
+	health.LossLinkWindow: "mesures de liens perdues", health.LossHealth: "états de santé non transmis",
+	health.LossDeviceState: "états d'appareils remplacés par un inventaire complet", health.LossLocalMeasure: "mesures locales effacées avant sept jours",
+	health.LossObservation: "observations refusées ou réduites", health.LossPrecision: "mesures regroupées par heure",
 }
 
 func (s *status) describe(cfg config.Config, devices []inventory.Device) {
@@ -352,6 +381,10 @@ func (s *status) text() string {
 		line("Dernière observation : aucune")
 	} else {
 		line("Dernière observation : il y a %s", age(s.GeneratedAt, *s.LastObservation))
+	}
+	line("Stockage : %.1f Mo sur %.0f", float64(s.Storage.UsedBytes)/1e6, float64(s.Storage.LimitBytes)/1e6)
+	for _, l := range s.Storage.Losses {
+		line("  %s : %d", lossLabels[l.Kind], l.Count)
 	}
 	switch q := s.Sync.Queue; {
 	case !s.Sync.Enabled:

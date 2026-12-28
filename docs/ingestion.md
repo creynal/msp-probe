@@ -146,12 +146,25 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
           {"name": "capture:eth0", "state": "healthy", "since": "2026-01-02T07:00:00Z", "last_success": "2026-01-02T08:05:01Z"},
           {"name": "link:siege", "state": "unreachable", "cause": "interface", "since": "2026-01-02T08:01:00Z", "last_success": null}
         ],
-        "queue": {"pending": 4, "rejected": 0}
+        "queue": {"pending": 4, "rejected": 0},
+        "storage": {
+          "level": "high",
+          "disk_full": false,
+          "used_bytes": 335000000,
+          "limit_bytes": 440000000,
+          "losses": [{"kind": "precision", "count": 1440, "last_at": "2026-01-02T08:00:02Z"}]
+        }
       }
     }
   ]
 }
 ```
+
+### Mesures regroupées et stockage
+
+- Un `link_window` qui porte `merged` regroupe ce nombre de périodes successives, faute de place sur la sonde. Compteurs, minimum et maximum sont exacts. `median_ns` est la médiane des médianes, `p95_ns` le plus élevé des p95, et `variation_ns` est absent.
+- **Il remplace les périodes du même lien, du même chemin, du même protocole et de la même cible comprises entre `start` et `end`** : certaines ont pu être reçues sans que l'acquittement parvienne à la sonde.
+- `storage.losses` compte ce que la sonde a sacrifié depuis son installation : `link_window`, `health`, `device_state` (suivi d'un inventaire complet), `local_measure`, `observation`, `precision`. `level` vaut `normal`, `high` ou `critical`.
 
 ### État d'un appareil
 

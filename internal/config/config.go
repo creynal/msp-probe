@@ -29,6 +29,9 @@ const (
 	maxFileSize = 1 << 20
 
 	defaultStateDir    = "/var/lib/probe"
+	defaultMegabytes   = 500
+	minMegabytes       = 50
+	maxMegabytes       = 5000
 	defaultRecentAfter = 15 * time.Minute
 	minRecentAfter     = time.Minute
 	maxRecentAfter     = 7 * 24 * time.Hour // local history target
@@ -105,7 +108,8 @@ func (a *Address) UnmarshalText(text []byte) error {
 
 // Storage locates local data.
 type Storage struct {
-	StateDir string `toml:"state_dir"`
+	StateDir     string `toml:"state_dir"`
+	MaxMegabytes int    `toml:"max_megabytes"` // auxiliary files included
 }
 
 // Inventory bounds what the probe may observe.
@@ -190,7 +194,7 @@ func Load(path string) (Config, error) {
 // Parse decodes and validates a TOML document. Unknown keys are errors.
 func Parse(data []byte) (Config, error) {
 	cfg := Config{
-		Storage:   Storage{StateDir: defaultStateDir},
+		Storage:   Storage{StateDir: defaultStateDir, MaxMegabytes: defaultMegabytes},
 		Inventory: Inventory{RecentAfter: Duration{defaultRecentAfter}},
 		Verification: Verification{
 			DiscoveryEvery: Duration{defaultDiscoveryEvery}, PerSecond: defaultPerSecond,
@@ -244,6 +248,9 @@ func (c Config) validate() error {
 		fail("mode : valeur %q non prise en charge, %q ou %q attendu", c.Mode, ModeLocal, ModeSync)
 	}
 
+	if n := c.Storage.MaxMegabytes; n < minMegabytes || n > maxMegabytes {
+		errs = append(errs, fmt.Errorf("storage.max_megabytes : %d hors limites, de %d à %d attendu", n, minMegabytes, maxMegabytes))
+	}
 	if dir := c.Storage.StateDir; !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 		fail("storage.state_dir : chemin absolu et normalisé attendu, reçu %q", dir)
 	}

@@ -43,6 +43,8 @@ type Aggregate struct {
 	Start    time.Time `json:"start"`
 	End      time.Time `json:"end"`
 	Complete bool      `json:"complete"` // covers a whole window
+	// Merged is the number of windows combined to save space, see Merge.
+	Merged int `json:"merged,omitempty"`
 
 	Planned  int `json:"planned"`
 	Sent     int `json:"sent"` // Received + Expired + Failed
@@ -121,6 +123,42 @@ func (a Aggregate) verdict() Verdict {
 		return VerdictFailing
 	}
 	return VerdictNoAnswer
+}
+
+// Merge combines successive windows of one link. Counts and extremes stay
+// exact. The median is that of the medians, the 95th percentile the highest
+// one, and the variation is lost.
+func Merge(list []Record) Record {
+	m := list[0]
+	m.Aggregate = Aggregate{Start: m.Start, End: list[len(list)-1].End, Complete: true}
+	var medians []time.Duration
+	for _, r := range list {
+		m.Merged += max(1, r.Merged)
+		m.Complete = m.Complete && r.Complete
+		m.Planned += r.Planned
+		m.Received += r.Received
+		m.Expired += r.Expired
+		m.Failed += r.Failed
+		for cause, n := range r.Causes {
+			if m.Causes == nil {
+				m.Causes = make(map[string]int)
+			}
+			m.Causes[cause] += n
+		}
+		if r.RTT == nil {
+			continue
+		}
+		medians = append(medians, r.RTT.Median)
+		if m.RTT == nil {
+			m.RTT = &RTT{Min: r.RTT.Min}
+		}
+		m.RTT.Min, m.RTT.Max, m.RTT.P95 = min(m.RTT.Min, r.RTT.Min), max(m.RTT.Max, r.RTT.Max), max(m.RTT.P95, r.RTT.P95)
+	}
+	if m.RTT != nil {
+		m.RTT.Median = describe(medians).Median
+	}
+	m.derive()
+	return m
 }
 
 func describe(rtts []time.Duration) *RTT {

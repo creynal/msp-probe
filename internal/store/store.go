@@ -13,12 +13,17 @@ import (
 	"time"
 	"uuid"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" driver
+	"modernc.org/sqlite" // also registers the "sqlite" driver
 )
 
 const (
 	databaseFile = "probe.db"
 	lockFile     = "probe.lock"
+
+	// journalLimit is the size to which the WAL returns after a peak.
+	journalLimit = 4 << 20
+
+	sqliteFull = 13 // SQLITE_FULL
 )
 
 // ErrLocked means another process already writes to the state directory.
@@ -90,6 +95,13 @@ func (s *Store) Close() error {
 	return errors.Join(errs...)
 }
 
+// IsFull reports whether a write failed for lack of space, on the disk or
+// within the limit set for the database.
+func IsFull(err error) bool {
+	e, ok := errors.AsType[*sqlite.Error](err)
+	return ok && e.Code()&0xff == sqliteFull
+}
+
 // Update runs fn in one transaction. Nothing is kept unless fn succeeds
 // and the commit completes.
 func (s *Store) Update(ctx context.Context, fn func(*sql.Tx) error) error {
@@ -145,6 +157,7 @@ func dataSource(path string) string {
 			"foreign_keys(1)",
 			"journal_mode(WAL)",
 			"synchronous(NORMAL)", // fewer syncs, to spare SD cards
+			fmt.Sprintf("journal_size_limit(%d)", journalLimit),
 		},
 		"_txlock": {"immediate"},
 	})

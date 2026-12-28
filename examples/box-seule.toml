@@ -19,3 +19,4 @@ segments = ["192.168.1.0/24"]
 
 # [storage]
 # state_dir = "/var/lib/probe"
+# max_megabytes = 500

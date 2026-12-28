@@ -3,6 +3,7 @@
 # dans une VM Debian jetable.
 #
 #   make build-linux && scripts/lab-p15.sh [amd64|arm64]
+#   make build-linux && scripts/lab-p15.sh amd64 p16    disque plein et coupure de courant
 #
 # Sans sudo, et sans rien installer ni modifier sur cette machine. La VM n'a
 # accès ni au LAN ni à Internet. Prérequis : qemu-system, qemu-img, ssh, et
@@ -13,10 +14,11 @@
 # L'image Debian est téléchargée une fois dans LAB_CACHE et vérifiée.
 set -euo pipefail
 
-arch=${1:-amd64} old=b80d5fc # dernière version sans file d'envoi : base plus ancienne
+arch=${1:-amd64} phase=${2:-p15} old=b80d5fc # dernière version sans file d'envoi : base plus ancienne
+[[ $phase == p15 || $phase == p16 ]] || { echo "Phase inconnue : $phase" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${LAB_CACHE:-$HOME/.cache/probe-lab}
-case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,15s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
 for a in amd64 arm64; do [[ -x $root/dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a manquant : lancer « make build-linux »." >&2; exit 2; }; done
 
 prefix=${QEMU_ROOT:-}
@@ -71,18 +73,25 @@ args=(-m 1024 -smp 2 -display none -serial "file:$work/console" -monitor none
 	-drive "driver=vvfat,dir=$work/seed,label=cidata,read-only=on,if=virtio"
 	-netdev "user,id=n0,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n0,romfile=
 	-device virtio-rng-pci)
-accel=émulation
-if [[ $cpu == "$(uname -m)" && -r /dev/kvm && -w /dev/kvm ]]; then args+=(-accel kvm -cpu host); accel=kvm; else args+=(-accel tcg,thread=multi -cpu max); fi
+boot_timeout=900
+[[ $arch == amd64 ]] || boot_timeout=3600
 if [[ $arch == arm64 ]]; then args+=(-M virt -bios "$prefix/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"); else args+=(-M q35); fi
 [[ -z $prefix ]] || args+=(-L "$prefix/usr/share/qemu" -L "$prefix/usr/share/seabios")
-echo "Démarrage de la VM $arch ($accel)"
-"qemu-system-$cpu" "${args[@]}" &
-vm=$!
+power_on() { # l'accès à /dev/kvm peut changer entre deux démarrages
+	local cpu_args=(-accel tcg,thread=multi -cpu max)
+	accel=émulation
+	if [[ $cpu == "$(uname -m)" && -r /dev/kvm && -w /dev/kvm ]]; then cpu_args=(-accel kvm -cpu host) accel=kvm; fi
+	echo "Démarrage de la VM $arch ($accel)"
+	"qemu-system-$cpu" "${args[@]}" "${cpu_args[@]}" &
+	vm=$!
+}
+power_cut() { kill -KILL "$vm"; wait "$vm" 2>/dev/null || true; }
+power_on
 
 options=(-q -i "$work/key" -o UserKnownHostsFile="$work/known" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=20 -F none)
 guest() { ssh "${options[@]}" -p "$port" root@127.0.0.1 "$@"; }
 wait_guest() { # wait_guest <commande qui doit réussir>
-	local end=$((SECONDS + 900))
+	local end=$((SECONDS + boot_timeout))
 	until guest "$1" 2>/dev/null; do
 		kill -0 "$vm" 2>/dev/null || { echo "la VM s'est arrêtée" >&2; tail -5 "$work/console" >&2; exit 1; }
 		((SECONDS < end)) || { echo "la VM ne répond pas" >&2; tail -20 "$work/console" >&2; exit 1; }
@@ -95,6 +104,15 @@ scp "${options[@]}" -P "$port" -r "$work/lab" root@127.0.0.1:/root/lab
 guest 'command -v ip ss ping nsenter setpriv >/dev/null && dev=$(ip -o route get 10.0.2.2 | sed "s/.* dev \([^ ]*\).*/\1/") && sed -i "s/eth0/$dev/" /root/lab/config.toml && grep interfaces /root/lab/config.toml'
 
 status=0
+if [[ $phase == p16 ]]; then
+	guest 'bash /root/lab/guest.sh disk' || status=1
+	power_cut
+	power_on
+	wait_guest 'systemctl is-system-running --wait >/dev/null; test -e /etc/probe-lab-vm'
+	guest 'bash /root/lab/guest.sh power' || status=1
+	[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $phase, $accel)." || echo "Des contrôles ont échoué." >&2
+	exit $status
+fi
 guest 'bash /root/lab/guest.sh first' || status=1
 boot=$(guest 'cat /proc/sys/kernel/random/boot_id')
 guest 'systemctl reboot' || true

@@ -133,6 +133,7 @@ type Health struct {
 	Service    health.Service     `json:"service"`
 	Collectors []health.Collector `json:"collectors"`
 	Queue      Counts             `json:"queue"` // before this event
+	Storage    health.Storage     `json:"storage"`
 }
 
 // Counts describes the queue.

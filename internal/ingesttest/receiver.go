@@ -117,6 +117,12 @@ func (r *Receiver) apply(e outbox.Event) string {
 		if Strict(e.Data, &l) != nil {
 			return outbox.RejectInvalid
 		}
+		if l.Merged > 0 { // it replaces the windows received before it was made
+			r.Links = slices.DeleteFunc(r.Links, func(o measure.Record) bool {
+				return o.Link == l.Link && o.Path == l.Path && o.Protocol == l.Protocol && o.Target == l.Target &&
+					!o.Start.Before(l.Start) && !o.End.After(l.End)
+			})
+		}
 		r.Links = append(r.Links, l)
 	case outbox.TypeHealth:
 		var h outbox.Health

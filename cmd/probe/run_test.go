@@ -42,7 +42,7 @@ func (h *replayHandle) Close() error          { close(h.closed); return nil }
 // TestObserveSavesOnShutdown stops the service right after the last frame.
 func TestObserveSavesOnShutdown(t *testing.T) {
 	cfg := config.Config{
-		Storage:   config.Storage{StateDir: filepath.Join(t.TempDir(), "state")},
+		Storage:   config.Storage{StateDir: filepath.Join(t.TempDir(), "state"), MaxMegabytes: 500},
 		Inventory: config.Inventory{Interfaces: []string{"eth0"}, RecentAfter: config.Duration{Duration: 15 * time.Minute}},
 	}
 	ctx, cancel := context.WithCancel(t.Context())
@@ -86,7 +86,7 @@ func TestObserveSynchronizes(t *testing.T) {
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}
-		cfg := config.Config{Mode: config.ModeSync, Storage: config.Storage{StateDir: state},
+		cfg := config.Config{Mode: config.ModeSync, Storage: config.Storage{StateDir: state, MaxMegabytes: 500},
 			Inventory: config.Inventory{Interfaces: []string{"eth0"}, RecentAfter: config.Duration{Duration: 15 * time.Minute}},
 			Sync:      config.Sync{Host: ingesttest.Host, TokenFile: api.File("token"), CAFile: api.File("ca.pem")}}
 		serve := func(frames []sighting, dial syncer.Dialer, check func(*status)) {

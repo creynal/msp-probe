@@ -25,7 +25,7 @@ func TestParseMinimalAppliesDefaults(t *testing.T) {
 	}
 	want := Config{
 		Mode:    ModeLocal,
-		Storage: Storage{StateDir: "/var/lib/probe"},
+		Storage: Storage{StateDir: "/var/lib/probe", MaxMegabytes: 500},
 		Inventory: Inventory{
 			Interfaces:  []string{"eth0"},
 			Segments:    []Prefix{{netip.MustParsePrefix("192.168.1.0/24")}},
@@ -47,6 +47,7 @@ func TestParseFull(t *testing.T) {
 mode = "local"
 [storage]
 state_dir = "/srv/probe"
+max_megabytes = 50
 [inventory]
 interfaces = ["eth0", "eth0.20"]
 segments = ["10.0.0.0/16", "172.16.4.0/22", "fd00:1::/64"]
@@ -64,7 +65,7 @@ every = "1h"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Storage.StateDir != "/srv/probe" || got.Inventory.RecentAfter.Duration != 90*time.Minute {
+	if got.Storage != (Storage{StateDir: "/srv/probe", MaxMegabytes: 50}) || got.Inventory.RecentAfter.Duration != 90*time.Minute {
 		t.Errorf("unexpected values: %+v", got)
 	}
 	if e := got.Inventory.Exclusions[0].Prefix; e != netip.MustParsePrefix("10.0.0.1/32") {
