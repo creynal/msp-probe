@@ -72,12 +72,18 @@ const (
 	AttrSNMPDescription = "snmp_description"
 	AttrSNMPObject      = "snmp_object_id" // names the product, by manufacturer
 	AttrSNMPServices    = "snmp_services"  // bit field of the layers
+	AttrSNMPProfile     = "snmp_profile"   // family of objects that it offers
+	// What the tables of a switch or of a router say of a device.
+	AttrNeighborIPs = "neighbor_addresses"
+	AttrSwitchPort  = "switch_port" // configured name of the switch, then port
+	AttrVLAN        = "vlan"
 )
 
 var knownAttributes = map[string]bool{
 	AttrName: true, AttrType: true, AttrRole: true, AttrVendor: true,
 	AttrModel: true, AttrOS: true, AttrOSVersion: true, AttrSerial: true,
-	AttrSNMPDescription: true, AttrSNMPObject: true, AttrSNMPServices: true,
+	AttrSNMPDescription: true, AttrSNMPObject: true, AttrSNMPServices: true, AttrSNMPProfile: true,
+	AttrNeighborIPs: true, AttrSwitchPort: true, AttrVLAN: true,
 	AttrDHCPVendorClass: true, AttrDHCPParameters: true, AttrDHCPLease: true,
 	AttrNetBIOSServer: true, AttrLLDPCapabilities: true, AttrLLDPDescription: true, AttrManagementIP: true,
 }

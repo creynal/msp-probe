@@ -18,6 +18,7 @@ import (
 	"github.com/gosnmp/gosnmp"
 
 	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/secret"
 )
 
@@ -52,6 +53,7 @@ type Target struct {
 	PrivProtocol  string
 	PrivFile      string
 	CommunityFile string
+	Tables        bool // also read what it knows of the other devices
 	Every         time.Duration
 }
 
@@ -118,6 +120,10 @@ type reading struct {
 	services    int
 	bridge      string // address of the switch as a bridge
 	chassis     chassis
+	profile     string
+	product     chassis // according to the profile
+	printer     *measure.Printer
+	ups         *measure.UPS
 	ports       []port // by index
 	listed      bool   // the interfaces were read to the end
 	truncated   bool
@@ -426,8 +432,10 @@ func (t Target) read(ctx context.Context, c credentials, now func() time.Time) (
 		return r, partial(err)
 	}
 	r.bridge = macAddress(bridge[oidBridge])
-	if err := s.chassis(r); err != nil {
-		return r, partial(err)
+	for _, more := range []func(*reading) error{s.chassis, s.printer, s.ups} {
+		if err := more(r); err != nil {
+			return r, partial(err)
+		}
 	}
 	return r, nil
 }

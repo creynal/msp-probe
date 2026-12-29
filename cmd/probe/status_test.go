@@ -27,7 +27,7 @@ func TestStatusLinks(t *testing.T) {
 	for i, name := range []string{"box", "filtered", "vpn", "renamed", "young"} {
 		document += fmt.Sprintf("[[links]]\nname = %q\npath = \"lan\"\nprotocol = \"icmp\"\ntarget = \"192.168.1.%d\"\n", name, i+1)
 	}
-	for i, name := range []string{"sw", "off", "moved", "new"} {
+	for i, name := range []string{"sw", "off", "moved", "new", "printer", "ups"} {
 		document += fmt.Sprintf("[[snmp]]\nname = %q\naddress = \"192.168.1.%d\"\nversion = \"2c\"\ncommunity_file = \"/c\"\n", name, i+20)
 	}
 	if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
@@ -59,6 +59,8 @@ func TestStatusLinks(t *testing.T) {
 			if err := measure.SaveSamples(t.Context(), tx, []measure.Sample{
 				{Target: "sw", Address: "192.168.1.20", At: now.Add(-time.Minute), Answered: true, Uptime: 7200, Interfaces: []measure.Port{
 					{Index: 1, Status: "up", InErrors: &errors}, {Index: 2, Status: "up"}, {Index: 3, Status: "down"}}},
+				{Target: "printer", Address: "192.168.1.24", At: now, Answered: true, Printer: &measure.Printer{Errors: []string{"no_paper", "door_open"}}},
+				{Target: "ups", Address: "192.168.1.25", At: now, Answered: true, UPS: &measure.UPS{Output: "battery", Battery: "normal", Charge: new(80), Remaining: new(int64(17))}},
 				{Target: "off", Address: "192.168.1.21", At: now, Cause: "timeout"},
 				{Target: "moved", Address: "192.168.1.99", At: now, Answered: true},
 			}); err != nil {
@@ -91,7 +93,8 @@ func TestStatusLinks(t *testing.T) {
 		"filtered (lan, icmp) : aucune réponse, 0 réponses sur 10", "vpn (lan, icmp) : bon",
 		"renamed : pas encore de résultat", "young : pas encore de résultat", "mesure young : en attente",
 		"sw : 2 interfaces actives, 1 avec erreurs, en marche depuis 2 h 00 min, il y a 1 min", "off : aucune lecture possible (timeout)",
-		"moved : pas encore de résultat", "new : pas encore de résultat", "SNMP new : en attente")
+		"moved : pas encore de résultat", "new : pas encore de résultat", "SNMP new : en attente",
+		"imprimante : no_paper, door_open", "onduleur : source battery, batterie normal, charge 80 %, autonomie 17 min")
 	save(links(health.Unreachable, measure.CauseInterface))
 	show(exitDegraded, "mesure vpn : inaccessible (interface absente ou coupée)")
 }

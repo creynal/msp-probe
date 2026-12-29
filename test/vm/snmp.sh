@@ -1,5 +1,5 @@
 #!/bin/bash
-# Contrôles de P19 avec un vrai agent Net-SNMP, exécutés en root DANS la VM
+# Contrôles de P19 et P20 avec un vrai agent Net-SNMP, exécutés en root DANS la VM
 # jetable par scripts/lab-p15.sh. Installe des paquets : ne jamais lancer
 # ailleurs.
 [[ $EUID -eq 0 && -e /etc/probe-lab-vm ]] || { echo "Réservé à la VM de laboratoire." >&2; exit 2; }
@@ -11,6 +11,10 @@ create_network
 ip -n "$probe_ns" address add 192.168.1.250/24 dev eth0
 ip -n "$peer_ns" address add 192.168.1.2/24 dev peer0
 ip -n "$peer_ns" address add 192.168.1.3/24 dev peer0
+ip -n "$peer_ns" address add 192.168.1.4/24 dev peer0
+ip -n "$peer_ns" neighbor add 192.168.1.77 lladdr 00:11:22:00:00:42 dev peer0 nud permanent
+port=$(ip -n "$peer_ns" -o link show peer0 | cut -d: -f1)
+own=$(ip -n "$probe_ns" -o link show eth0 | sed 's/.*link\/ether \([0-9a-f:]*\).*/\1/')
 mac=$(ip -n "$peer_ns" -o link show peer0 | sed 's/.*link\/ether \([0-9a-f:]*\).*/\1/')
 mkdir "$work/agent" "$work/agent/state"
 cat >"$work/agent/snmpd.conf" <<'CONF'
@@ -21,9 +25,33 @@ view all included .1
 rouser probe-lecture authpriv -V all
 rwcommunity Synthetic-Community-1 192.168.1.0/24
 CONF
+# Pont et LLDP simulés ; la table des voisins IP est celle du noyau.
+{ cat "$work/agent/snmpd.conf"; cat <<CONF; } >"$work/agent/tables.conf"
+override .1.3.6.1.2.1.17.1.4.1.2.1 integer $port
+override .1.3.6.1.2.1.17.4.3.1.2.0.17.34.0.0.66 integer 1
+override .1.0.8802.1.1.2.1.4.1.1.4.0.1.1 integer 4
+override .1.0.8802.1.1.2.1.4.1.1.5.0.1.1 octet_str 0x001122000043
+override .1.0.8802.1.1.2.1.4.1.1.9.0.1.1 octet_str "telephone-laboratoire"
+CONF
+cat >"$work/agent/profiles.conf" <<'CONF'
+rwcommunity Synthetic-Community-1 192.168.1.0/24
+override .1.3.6.1.2.1.43.10.2.1.4.7.1 counter 12345
+override .1.3.6.1.2.1.43.11.1.1.6.7.1 octet_str "Black"
+override .1.3.6.1.2.1.43.11.1.1.8.7.1 integer 200
+override .1.3.6.1.2.1.43.11.1.1.9.7.1 integer 50
+override .1.3.6.1.2.1.33.1.2.1.0 integer 2
+override .1.3.6.1.2.1.33.1.4.1.0 integer 5
+CONF
+extra_agent() { # extra_agent <nom> <adresse>
+	mkdir "$work/agent/$1"
+	ip netns exec "$peer_ns" env SNMP_PERSISTENT_DIR="$work/agent/$1" MIBS= snmpd -f -Lf "$work/agent/$1.log" -C -c "$work/agent/$1.conf" "udp:$2:161" &
+	pids+=("$!")
+}
+extra_agent tables 192.168.1.3
+extra_agent profiles 192.168.1.4
 start_agent() {
 	ip netns exec "$peer_ns" env SNMP_PERSISTENT_DIR="$work/agent/state" MIBS= snmpd -f -Lf "$work/agent/log" -C -c "$work/agent/snmpd.conf" \
-		udp:192.168.1.2:161 udp:192.168.1.3:161 &
+		udp:192.168.1.2:161 &
 	agent=$!; pids+=("$agent")
 	sleep 3
 }
@@ -109,11 +137,39 @@ name = "ancien"
 address = "192.168.1.3"
 version = "2c"
 community_file = "$work/community"
+tables = true
+every = "1m"
+[[snmp]]
+name = "profils"
+address = "192.168.1.4"
+version = "2c"
+community_file = "$work/community"
 every = "1m"
 TOML
 start_probe
 check "SNMPv2c lu" wait_status "SNMP ancien : sain"
 check "communauté en clair signalée" bash -c "setpriv --reuid=$user --regid=$group --clear-groups $work/probe diagnostics --config $work/config.toml | grep -o 'la communauté circule en clair'"
+around() { python3 - "$work/live.json" "$own" "ancien peer0" <<'PY'
+import json, sys
+devices = json.load(open(sys.argv[1]))["devices"]
+by = {i["mac"]: d for d in devices for i in d["interfaces"]}
+assert sys.argv[2] not in by, "la sonde s'est découverte elle-même"
+a, b = by["00:11:22:00:00:42"], by["00:11:22:00:00:43"]
+value = lambda d, name: d["attributes"].get(name, {}).get("value")
+assert value(a, "neighbor_addresses") == "192.168.1.77" and value(a, "switch_port") == sys.argv[3], a
+assert value(b, "name") == "telephone-laboratoire" and value(b, "switch_port") == sys.argv[3], b
+assert a["state"] == b["state"] == "external" and not a["last_seen"] and not a["addresses"], a
+assert all(len(d["interfaces"]) == 1 for d in devices), devices
+PY
+}
+wait_around() { local i; for ((i = 0; i < 60; i++)); do inventory live.json; around 2>/dev/null && break; sleep 5; done; around; }
+check "voisins lus dans les tables, sans présence ni fusion, sonde exclue" wait_around
+check "imprimante et onduleur lus" python3 - <<PY
+import json, subprocess
+s = json.loads(subprocess.run(["$work/probe", "status", "--json", "--config", "$work/config.toml"], capture_output=True, user=$user, group=$group).stdout)
+v = {x["name"]: x["last_sample"] for x in s["snmp"]}["profils"]
+assert v["printer"]["pages_total"] == 12345 and v["printer"]["supplies"][0]["percent"] == 25 and v["ups"]["output"] == "battery", v
+PY
 stop_probe
 check "destinations et natures des requêtes" python3 - "$work/sniff0" <<'PY'
 import collections, sys
@@ -131,7 +187,7 @@ for line in open(sys.argv[1]):
     _, version, body = tlv(body)
     if version == b"\x01": kinds["%02x" % tlv(body)[2][0]] += 1
 print(dict(seen), dict(kinds))
-sys.exit(not set(seen) <= {"ARP 192.168.1.2", "ARP 192.168.1.3", "192.168.1.2/17/161", "192.168.1.3/17/161"} or set(kinds) != {"a0", "a5"})
+sys.exit(not set(seen) <= {"ARP 192.168.1.2", "ARP 192.168.1.3", "ARP 192.168.1.4", "192.168.1.2/17/161", "192.168.1.3/17/161", "192.168.1.4/17/161"} or set(kinds) != {"a0", "a5"})
 PY
-grep -qi "synthetic\|wrong\|switch-laboratoire" "$work/run.log" && ko "secret ou nom annoncé dans le journal" || ok "ni secret ni nom annoncé dans le journal"
+grep -qi "synthetic\|wrong\|-laboratoire" "$work/run.log" && ko "secret ou nom annoncé dans le journal" || ok "ni secret ni nom annoncé dans le journal"
 finish

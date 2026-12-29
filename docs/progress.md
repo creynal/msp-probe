@@ -24,7 +24,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P17 | validée |
 | P18 | validée |
 | P19 | validée |
-| P20 à P23 | à faire |
+| P20 | validée |
+| P21 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -730,3 +731,42 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P20, tables réseau et profils SNMP.
+
+## P20 — Tables réseau et profils SNMP (2026-12-28)
+
+**Plateforme** : identique à P19. Un sous-lot par famille : adresses MAC et VLAN, LLDP, voisins IP, imprimante, onduleur.
+
+| Commande exécutée | Résultat |
+|---|---|
+| `scripts/lab-p15.sh amd64 p19` (rejoue P19 et ajoute P20) | 21 contrôles sur 21. Table des voisins IP réelle du noyau ; pont, LLDP, imprimante et onduleur simulés dans Net-SNMP |
+| VLAN | Attribué seulement s'il est certain : ni base partagée entre VLAN, ni appareil vu dans plusieurs |
+| Port montant | Reconnu par LLDP, par les autres switchs configurés ou au-delà de 3 adresses. Aucun port n'est alors attribué. Un téléphone et son PC gardent le leur |
+| Table incomplète | Erreur, table trop longue ou agent qui se répète : signalée, aucun port déduit, les autres tables restent lues |
+| Imprimante et onduleur simulés | Reconnus. Un serveur qui partage des imprimantes ne l'est pas. Niveaux inconnus absents |
+| Pas de fusion abusive | Ni fusion, ni présence, ni adresse ajoutée. Même carte privée sur deux segments : non attribuée |
+| 52 défauts introduits volontairement dans une copie | Tous détectés, après ajout des cas qui manquaient aux tests |
+| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+
+**Défauts trouvés par ces essais, corrigés**
+
+- Les adresses du switch et de la sonde comptaient dans le seuil de port montant.
+- `TestPeriodicSending` (P13) échouait environ une fois sur 150, selon le créneau d'envoi tiré au hasard. Le défaut était dans le test. Vérifié sur 13 créneaux limites imposés.
+
+**Décisions**
+
+- Tables lues seulement avec `tables = true`, toutes les 30 min, et réécrites seulement si elles changent ou après 6 h, pour ménager la carte SD.
+- Première lecture au deuxième passage, pour connaître d'abord tous les switchs configurés.
+- `serial_number`, `switch_port`, `vlan` et `neighbor_addresses` sont transmis à l'API, à confirmer avec son équipe.
+- Règles de classification en version 6.
+
+**Limites et tests manquants**
+
+- Aucun essai avec un vrai switch, routeur, imprimante ou onduleur.
+- Voisins IPv6 et tables propres aux constructeurs non lus, dont les VLAN de certains Cisco et les onduleurs sans UPS-MIB.
+- Un port montant sans LLDP, vers un switch non configuré et avec 3 adresses au plus, passe pour un port d'accès.
+- ARM64 : compilation seulement.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P21, import facultatif de baux et sources administrées.

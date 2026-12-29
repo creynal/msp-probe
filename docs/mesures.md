@@ -80,6 +80,10 @@ Enregistrés dans la table `snmp_metrics` et transmis en événements `snmp_samp
 | `interfaces` | Interfaces en service, et celles qui viennent de changer d'état. Boucle locale exclue |
 | `truncated` | Plus de 512 interfaces lues, ou de 256 à transmettre |
 
+**Imprimante** (`printer`, si l'équipement en est une) : `status`, `errors` (par exemple `low_toner`, `no_paper`, `door_open`), `pages_total` depuis la fabrication, et `supplies`. `percent` est ce qui reste, y compris la place libre d'un bac de récupération (`receptacle`). Il est absent si l'imprimante ne sait pas le mesurer.
+
+**Onduleur** (`ups`) : `output` (`mains`, `battery`, `bypass`…), `battery` (`normal`, `low`, `depleted`), et, s'ils sont fournis, `charge_percent`, `load_percent` (première phase), `remaining_min`, `on_battery_s`, `alarms`.
+
 Pendant la suspension qui suit un compte refusé, il n'y a aucun relevé : la disponibilité est inconnue.
 
 **Compteurs d'interface** (`in_octets`, `out_octets`, erreurs et rejets) : quantité gagnée sur `elapsed_ms`. Débit moyen = octets × 8 / durée. Un compteur est **absent** plutôt que faux dans ces cas :

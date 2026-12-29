@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P19.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P20.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -148,6 +148,7 @@ Facultatif, voir [examples/snmp.toml](examples/snmp.toml). La sonde lit l'identi
 | `priv_protocol` | non | `aes` (128 bits) par défaut, `aes256`, ou `aes256c` pour la variante de Cisco |
 | `auth_password_file`, `priv_password_file` | en v3 | Fichiers de mode 0600, 8 caractères au moins |
 | `community_file` | en v2c | Fichier de mode 0600 contenant la communauté |
+| `tables` | non | `true` pour lire aussi ce que l'équipement sait des autres appareils. `false` par défaut |
 | `every` | non | Durée de `1m` à `1h`, par défaut `5m` |
 
 - **Lecture seule** : uniquement des requêtes GET et GETBULK, jamais SET. Aucune communauté n'est devinée. Le contact et l'emplacement ne sont pas lus.
@@ -156,6 +157,11 @@ Facultatif, voir [examples/snmp.toml](examples/snmp.toml). La sonde lit l'identi
 - **Compte refusé** : pas de nouvel essai avant 24 h, ou une heure si ces identifiants ont déjà fonctionné, sauf si le fichier du mot de passe change ou au redémarrage du service. En v2c, une communauté refusée ne se distingue pas d'un équipement éteint : les essais s'espacent jusqu'à une heure tant que l'équipement n'a jamais répondu.
 - **Rapprochement** : l'équipement n'est relié à un appareil vu sur le LAN que si la carte qui utilise l'adresse figure parmi ses interfaces. Derrière un routeur, il est identifié par sa propre adresse MAC et reste `external`. Une réponse SNMP ne vaut pas présence sur le LAN.
 - **Compteurs** : différences entre deux lectures. Après un redémarrage, une remise à zéro ou un doute, le compteur est absent, voir [docs/mesures.md](docs/mesures.md#relevés-snmp).
+- **Tables réseau** (`tables = true`), lues toutes les 30 min : adresses MAC par port et VLAN d'un switch, voisins LLDP, voisins IP d'un routeur. Elles ajoutent `switch_port`, `vlan` et `neighbor_addresses` aux appareils connus, et créent en `external` ceux que la sonde ne voit pas. Elles ne prouvent jamais une présence et ne fusionnent aucun appareil.
+- **`switch_port`** (`<name> <port>`) est absent si le port mène à un autre switch ou à une borne Wi-Fi : voisin LLDP de ce type, switch configuré ici, ou plus de 3 adresses sur le port. Derrière un petit switch non administrable, le port indiqué est celui qui y mène. Lire tous les switchs du site améliore ce tri.
+- **Tables incomplètes** : signalées dans `status`, et aucun port n'est alors déduit. Limite de 5 000 lignes par table. Les voisins IPv6 et les tables propres à un constructeur ne sont pas lus. Certains switchs, dont des Cisco, ne montrent ainsi que le VLAN par défaut.
+- **Exclusions** : un appareil n'est reconnu comme exclu dans ces tables que si la table des voisins IP donne son adresse.
+- **Imprimantes et onduleurs** : reconnus d'eux-mêmes par leurs objets standard (Printer-MIB, UPS-MIB). État, alertes, compteur de pages et consommables, ou source, batterie, charge et autonomie. Beaucoup d'onduleurs n'ont que les objets de leur constructeur et ne sont pas reconnus ainsi.
 - **Volume** : environ 2,4 Mo par jour en local pour un switch de 48 ports actifs. Au-delà d'une dizaine, allonger `every`.
 
 ## Mesures de liens
@@ -298,6 +304,7 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | Annonce NetBIOS d'un contrôleur de domaine Windows | Serveur, OS Windows, rôle `domain_controller` | moyenne |
 | Annonce NetBIOS d'un serveur Windows | Serveur, OS Windows | moyenne |
 | SNMP : identifiant produit FortiGate, VMware ESXi, Windows ou Windows Server | Firewall, hyperviseur, poste ou serveur | moyenne |
+| SNMP : compteur de pages d'une imprimante, ou batterie et source d'un onduleur | Imprimante, onduleur | haute |
 | SNMP : couche liaison seulement | Switch | basse |
 | Annuaire : contrôleur de domaine, ou OS `Windows Server …` | Serveur | haute |
 | Annuaire : OS `Windows 11 …`, `Windows 10 …` et antérieurs | Poste | haute |

@@ -285,6 +285,10 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 	if len(cfg.SNMP) > 0 {
 		collector := snmp.Collector{
 			Targets: targets(cfg), Known: known, RecentAfter: cfg.Inventory.RecentAfter.Duration, Now: clock, Log: log,
+			Excluded: func(ip netip.Addr) bool {
+				return slices.ContainsFunc(cfg.Inventory.Exclusions, func(t config.Target) bool { return t.Contains(ip) })
+			},
+			Host: hostCards(),
 			Local: func(t snmp.Target) bool {
 				return slices.ContainsFunc(cfg.Inventory.Segments, func(p config.Prefix) bool { return p.Contains(t.Address.Addr()) })
 			},
@@ -372,12 +376,25 @@ func presences(ctx context.Context, tx *sql.Tx, list []inventory.Observation, at
 	return kept, health.AddLoss(ctx, tx, health.LossObservation, lost, at)
 }
 
+// hostCards lists the addresses of this machine, which is not a device to
+// discover.
+func hostCards() []string {
+	var out []string
+	cards, _ := net.Interfaces()
+	for _, c := range cards {
+		if len(c.HardwareAddr) == 6 {
+			out = append(out, c.HardwareAddr.String())
+		}
+	}
+	return out
+}
+
 func targets(cfg config.Config) []snmp.Target {
 	var out []snmp.Target
 	for _, s := range cfg.SNMP {
 		out = append(out, snmp.Target{
 			Name: s.Name, Address: netip.AddrPortFrom(s.Address.Addr, 161), Version: s.Version, User: s.User, AuthProtocol: s.AuthProtocol,
-			AuthFile: s.AuthFile, PrivProtocol: s.PrivProtocol, PrivFile: s.PrivFile, CommunityFile: s.CommunityFile, Every: s.Every.Duration,
+			AuthFile: s.AuthFile, PrivProtocol: s.PrivProtocol, PrivFile: s.PrivFile, CommunityFile: s.CommunityFile, Tables: s.Tables, Every: s.Every.Duration,
 		})
 	}
 	return out

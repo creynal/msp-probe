@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -401,6 +402,19 @@ func (s *status) text() string {
 			}
 			line("  %s : %d interfaces actives, %d avec erreurs, en marche depuis %s, il y a %s", t.Name, up, faulty,
 				age(v.At, v.At.Add(-time.Duration(v.Uptime)*time.Second)), age(s.GeneratedAt, v.At))
+			if p := v.Printer; p != nil {
+				line("    imprimante : %s", cmp.Or(strings.Join(p.Errors, ", "), "aucune alerte"))
+			}
+			if u := v.UPS; u != nil {
+				detail := ""
+				if u.Charge != nil {
+					detail = fmt.Sprintf(", charge %d %%", *u.Charge)
+				}
+				if u.Remaining != nil {
+					detail += fmt.Sprintf(", autonomie %d min", *u.Remaining)
+				}
+				line("    onduleur : source %s, batterie %s%s", u.Output, u.Battery, detail)
+			}
 		}
 	}
 	if len(s.Links) > 0 {

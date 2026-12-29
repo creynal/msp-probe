@@ -18,6 +18,7 @@ type SNMP struct {
 	PrivProtocol  string   `toml:"priv_protocol"`
 	PrivFile      string   `toml:"priv_password_file"`
 	CommunityFile string   `toml:"community_file"` // version 2c only
+	Tables        bool     `toml:"tables"`         // what it knows of the other devices
 	Every         Duration `toml:"every"`
 }
 

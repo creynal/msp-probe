@@ -22,6 +22,35 @@ type Sample struct {
 	ElapsedMS  int64  `json:"elapsed_ms,omitempty"`
 	Interfaces []Port `json:"interfaces"` // working ones, and those that just changed
 	Truncated  bool   `json:"truncated"`
+
+	Printer *Printer `json:"printer,omitempty"`
+	UPS     *UPS     `json:"ups,omitempty"`
+}
+
+// Printer is the state of a printer.
+type Printer struct {
+	Status   string   `json:"status"`
+	Errors   []string `json:"errors"`
+	Pages    *uint64  `json:"pages_total,omitempty"` // since it was made
+	Supplies []Supply `json:"supplies"`
+}
+
+// Supply is a cartridge, a drum, or a container of waste.
+type Supply struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`              // "consumed", "receptacle" or "other"
+	Percent *int   `json:"percent,omitempty"` // what is left; absent when the printer does not know
+}
+
+// UPS is the state of an uninterruptible power supply.
+type UPS struct {
+	Output    string `json:"output"` // "mains", "battery", "bypass"...
+	Battery   string `json:"battery"`
+	Charge    *int   `json:"charge_percent,omitempty"`
+	Load      *int   `json:"load_percent,omitempty"`
+	Remaining *int64 `json:"remaining_min,omitempty"`
+	OnBattery *int64 `json:"on_battery_s,omitempty"`
+	Alarms    *int64 `json:"alarms,omitempty"`
 }
 
 // Port is one interface of the device. A counter that cannot be trusted is

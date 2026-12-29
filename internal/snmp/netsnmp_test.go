@@ -47,6 +47,17 @@ rouser sha authpriv -V all
 rouser sha512 authpriv -V all
 rouser narrow authpriv -V little
 rocommunity synthetic-community 127.0.0.1
+override .1.3.6.1.2.1.17.1.4.1.2.1 integer 2
+override .1.3.6.1.2.1.17.4.3.1.2.0.17.34.0.0.1 integer 1
+override .1.0.8802.1.1.2.1.4.1.1.4.0.1.1 integer 4
+override .1.0.8802.1.1.2.1.4.1.1.5.0.1.1 octet_str 0x001122000003
+override .1.0.8802.1.1.2.1.4.1.1.9.0.1.1 octet_str "voisin"
+override .1.3.6.1.2.1.43.10.2.1.4.7.1 counter 12345
+override .1.3.6.1.2.1.43.11.1.1.6.7.1 octet_str "Black"
+override .1.3.6.1.2.1.43.11.1.1.8.7.1 integer 200
+override .1.3.6.1.2.1.43.11.1.1.9.7.1 integer 50
+override .1.3.6.1.2.1.33.1.2.1.0 integer 2
+override .1.3.6.1.2.1.33.1.4.1.0 integer 5
 `)
 	cmd := exec.CommandContext(t.Context(), program, "-f", "-Lf", filepath.Join(dir, "log"), "-C", "-c", conf, "-I", "-smux", fmt.Sprintf("udp:%s", address))
 	cmd.Env = append(os.Environ(), "SNMP_PERSISTENT_DIR="+dir, "MIBS=")
@@ -75,6 +86,14 @@ rocommunity synthetic-community 127.0.0.1
 			if p.wide {
 				wide++
 			}
+		}
+		if r.printer == nil || *r.printer.Pages != 12345 || len(r.printer.Supplies) != 1 || *r.printer.Supplies[0].Percent != 25 || r.ups == nil || r.ups.Output != "battery" {
+			t.Errorf("%s: profiles %+v, %+v", name, r.printer, r.ups)
+		}
+		around, f := fetchTables(t, target, r.ports)
+		if f.text != "" || len(around.learned) != 1 || around.learned[0] != (learned{phone, 2, 0}) || len(around.adjacent) != 1 ||
+			around.adjacent[0].mac != far || around.adjacent[0].name != "voisin" || around.adjacent[0].port != 2 {
+			t.Errorf("%s: tables %+v, %+v", name, f, around)
 		}
 		t.Logf("%s: %d interfaces, %d with 64-bit counters, missing %v, %q", name, len(r.ports), wide, r.missing, f.text)
 	}

@@ -204,12 +204,14 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 - Les compteurs sont des **différences** sur `elapsed_ms`, pas des valeurs cumulées. Un compteur absent est inconnu, jamais nul.
 - Une interface absente de la liste ne fonctionnait pas au moment du relevé, sauf si `truncated` vaut `true`.
 - 256 interfaces au plus par relevé.
+- `printer` et `ups` ne sont présents que pour une imprimante ou un onduleur. 32 consommables au plus.
 
 ### État d'un appareil
 
 - `type`, `state`, attributs, confiance et conflits : mêmes sens que dans `probe inventory --json`, voir le [README](../README.md). `unknown` et `undetermined` sont des résultats normaux, à conserver tels quels.
 - `addresses` : adresses utilisées dans les 24 h précédant `last_seen` et non reprises par un autre appareil.
 - `segment` d'une interface : présent seulement pour une MAC privée.
+- `serial_number`, `switch_port`, `vlan` et `neighbor_addresses` (adresses séparées par des virgules) viennent d'équipements lus par SNMP. `neighbor_addresses` est ce qu'un routeur a retenu : ne pas la confondre avec `addresses`, observées sur le LAN.
 - `truncated` : une liste dépassait sa limite (16 interfaces ou adresses, 32 services). Le reste est omis.
 - Les noms d'instance des services ne sont pas transmis, car ils contiennent souvent un nom de personne. Le nom annoncé par un appareil l'est, et peut aussi en contenir un.
 - `services` contient des types DNS-SD (`_ipp._tcp`) et des types d'appareils UPnP (`upnp:InternetGatewayDevice`). Accepter les types et les attributs inconnus : une version suivante de la sonde peut en ajouter.

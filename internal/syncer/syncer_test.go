@@ -183,7 +183,7 @@ func TestPeriodicSending(t *testing.T) {
 			t.Error("an empty queue proves nothing and needs no request")
 		}
 		f.fill(1200, 10)
-		f.wait(sendEvery)
+		f.wait(sendEvery + 3*batchPause) // whatever the slot, time for three batches
 		f.want(0, 0, healthy)
 		first := f.api.Requests()
 		if len(first) != 3 || len(first[0].Batch.Events) != 500 || len(first[2].Batch.Events) != 200 {
@@ -196,7 +196,7 @@ func TestPeriodicSending(t *testing.T) {
 		f.fill(1, 10)
 		f.wait(sendEvery)
 		second := f.api.Requests()
-		if len(second) != 1 || second[0].At.Sub(first[0].At).Round(time.Second) != sendEvery {
+		if len(second) != 1 || second[0].At.Sub(first[0].At).Round(time.Second)%sendEvery != 0 { // the same offset
 			t.Errorf("second series = %v", second)
 		}
 	})

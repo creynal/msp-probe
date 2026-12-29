@@ -4,7 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +28,9 @@ const (
 	silentRetry   = time.Hour // for a device that never answered
 	bootRetry     = time.Hour // for an account that worked: a starting device may refuse it
 	identifyEvery = 6 * time.Hour
-	maxPorts      = 256 // in a sample
+	tablesEvery   = 30 * time.Minute
+	emitPause     = 10 * time.Millisecond // the queue of the listener is short
+	maxPorts      = 256                   // in a sample
 )
 
 // Collector reads the targets periodically, a few at a time.
@@ -36,8 +41,15 @@ type Collector struct {
 	// Local tells whether an address belongs to a segment being listened to.
 	Local       func(t Target) bool
 	RecentAfter time.Duration
+	Excluded    func(ip netip.Addr) bool
+	Host        []string // addresses of the cards of this machine
 	Now         func() time.Time
 	Log         *slog.Logger
+
+	queryTables func(ctx context.Context, t Target, c credentials, ports []port) (*tables, error)
+
+	mu       sync.Mutex
+	switches map[string][]string // addresses of each managed switch
 
 	query func(ctx context.Context, t Target, c credentials) (*reading, error) // for tests
 }
@@ -58,13 +70,28 @@ type device struct {
 	segment  string
 	located  int // attempts to find the device on the LAN
 	identify time.Time
+	tables   time.Time // when to read them again
+	tableErr error
+	rounds   int
+	mentions map[string]mention // by address, of the last tables
 	reported string
+}
+
+// mention is what was last recorded about a device found in the tables.
+type mention struct {
+	text string
+	at   time.Time
 }
 
 // Run reads the devices until ctx ends.
 func (c *Collector) Run(ctx context.Context, sink collect.Sink) {
-	own := *c
-	c = &own
+	c = &Collector{Targets: c.Targets, Known: c.Known, Local: c.Local, RecentAfter: c.RecentAfter, Excluded: c.Excluded, Host: c.Host,
+		Now: c.Now, Log: c.Log, query: c.query, queryTables: c.queryTables, switches: make(map[string][]string)}
+	if c.queryTables == nil {
+		c.queryTables = func(ctx context.Context, t Target, secrets credentials, ports []port) (*tables, error) {
+			return t.readTables(ctx, secrets, ports)
+		}
+	}
 	if c.query == nil {
 		c.query = func(ctx context.Context, t Target, secrets credentials) (*reading, error) {
 			return t.read(ctx, secrets, c.Now)
@@ -159,7 +186,16 @@ func (c *Collector) visit(ctx context.Context, d *device, sink collect.Sink) {
 		} else if err == nil && r.truncated {
 			err = failure{health.Partial, "", "plus de " + strconv.Itoa(maxInterfaces) + " interfaces, les suivantes sont ignorées", false}
 		}
+		if d.Tables && r.listed {
+			c.readTables(ctx, d, r, secrets, sink)
+			if err == nil {
+				err = d.tableErr
+			}
+		}
 		f, _ = errors.AsType[failure](err)
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	c.report(d, f, err, sink)
 }
@@ -181,10 +217,89 @@ func (c *Collector) report(d *device, f failure, err error, sink collect.Sink) {
 	d.reported = text
 }
 
+// readTables reads what the device knows of the others, less often.
+func (c *Collector) readTables(ctx context.Context, d *device, r *reading, secrets credentials, sink collect.Sink) {
+	own := r.cards()
+	c.mu.Lock()
+	delete(c.switches, d.Name)
+	if r.bridge != "" {
+		c.switches[d.Name] = slices.Collect(maps.Keys(own))
+	}
+	switches := make(map[string]bool)
+	for name, cards := range c.switches {
+		for _, mac := range cards {
+			switches[mac] = name != d.Name
+		}
+	}
+	c.mu.Unlock()
+	if wait := d.tables.Sub(r.at); wait > 0 && wait <= tablesEvery {
+		return
+	}
+	// All the switches must be known to tell which ports lead to them: wait
+	// for the second reading.
+	if d.rounds++; d.rounds == 1 {
+		return
+	}
+	known, err := c.Known(ctx)
+	if err != nil {
+		return // the next reading tries again
+	}
+	d.tables = r.at.Add(tablesEvery)
+	segments := make(map[string]string)
+	for _, l := range known {
+		if segment, seen := segments[l.MAC]; seen && segment != l.Segment {
+			l.Segment = "" // on several segments: which one is meant is unknown
+		}
+		segments[l.MAC] = l.Segment
+	}
+	for _, mac := range c.Host {
+		own[mac] = true
+	}
+	t, err := c.queryTables(ctx, d.Target, secrets, r.ports)
+	if ctx.Err() != nil {
+		return
+	}
+	d.tableErr = err
+	if t == nil {
+		return
+	}
+	before := d.mentions
+	d.mentions = make(map[string]mention)
+	for _, o := range t.describe(r.at, surroundings{target: d.Name, ports: r.ports, own: own, switches: switches, segments: segments, excluded: c.Excluded}) {
+		// Most entries never change: writing them each time wears the card.
+		m := mention{fmt.Sprint(o.Segment, o.Attributes), r.at}
+		if old := before[o.MAC]; old.text == m.text && r.at.Sub(old.at).Abs() < identifyEvery {
+			d.mentions[o.MAC] = old
+			continue
+		}
+		d.mentions[o.MAC] = m
+		sink.Emit(o)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(emitPause):
+		}
+	}
+}
+
+// cards lists the addresses of the device itself.
+func (r *reading) cards() map[string]bool {
+	own := make(map[string]bool)
+	for _, p := range r.ports {
+		if usable(p.mac) {
+			own[p.mac] = true
+		}
+	}
+	if usable(r.bridge) {
+		own[r.bridge] = true
+	}
+	return own
+}
+
 // identify says what the device is, from time to time and when it changes.
 func (c *Collector) identify(ctx context.Context, d *device, r *reading, sink collect.Sink) {
 	same := d.previous != nil && d.previous.object == r.object && d.previous.name == r.name &&
-		d.previous.description == r.description && d.previous.chassis == r.chassis && slices.EqualFunc(d.previous.ports, r.ports, func(a, b port) bool { return a.mac == b.mac })
+		d.previous.description == r.description && d.previous.chassis == r.chassis && d.previous.product == r.product && slices.EqualFunc(d.previous.ports, r.ports, func(a, b port) bool { return a.mac == b.mac })
 	if wait := d.identify.Sub(r.at); same && d.mac != "" && wait > 0 && wait <= identifyEvery {
 		return
 	}
@@ -212,15 +327,7 @@ func (c *Collector) identify(ctx context.Context, d *device, r *reading, sink co
 // proves nothing: the card that uses it must be one of the device. seen
 // tells that both agree.
 func (r *reading) locate(t Target, list []inventory.Location, recent time.Time) (mac, segment string, seen bool) {
-	own := make(map[string]bool)
-	for _, p := range r.ports {
-		if usable(p.mac) {
-			own[p.mac] = true
-		}
-	}
-	if usable(r.bridge) {
-		own[r.bridge] = true
-	}
+	own := r.cards()
 	var users []inventory.Location
 	for _, l := range list {
 		if l.IP == t.Address.Addr() {
@@ -281,9 +388,17 @@ func (r *reading) observation() inventory.Observation {
 	if r.services > 0 {
 		add(inventory.AttrSNMPServices, strconv.Itoa(r.services), inventory.High, "snmp-system")
 	}
-	add(inventory.AttrVendor, r.chassis.vendor, inventory.High, "snmp-chassis")
-	add(inventory.AttrModel, r.chassis.model, inventory.High, "snmp-chassis")
-	add(inventory.AttrSerial, r.chassis.serial, inventory.High, "snmp-chassis")
+	add(inventory.AttrSNMPProfile, r.profile, inventory.High, "snmp-profile")
+	product := func(name, chassis, profile string) {
+		if chassis != "" {
+			add(name, chassis, inventory.High, "snmp-chassis")
+		} else {
+			add(name, profile, inventory.High, "snmp-profile")
+		}
+	}
+	product(inventory.AttrVendor, r.chassis.vendor, r.product.vendor)
+	product(inventory.AttrModel, r.chassis.model, r.product.model)
+	product(inventory.AttrSerial, r.chassis.serial, r.product.serial)
 	return o
 }
 
@@ -295,6 +410,7 @@ func (d *device) sample(at time.Time, r *reading, cause string) measure.Sample {
 		return s
 	}
 	s.At, s.Answered, s.Uptime, s.Truncated = r.at.UTC(), true, int64(r.uptime/100), r.truncated
+	s.Printer, s.UPS = r.printer, r.ups
 	var elapsed time.Duration
 	before := make(map[int]port)
 	if p := d.previous; p != nil {

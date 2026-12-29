@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -529,4 +530,195 @@ func TestIncompleteReadings(t *testing.T) {
 		x.take(func(string) (*reading, error) { return nil, errors.New("unexpected") })
 		x.wait(5 * time.Minute) // must not panic
 	})
+}
+
+// Two switches and a router describe what is around them.
+func TestTablesLife(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const card3, private = "00:1b:54:00:00:03", "02:00:00:00:00:07"
+		origin := time.Now()
+		x := newSite(t, "sw", "sw-2")
+		x.Excluded = func(netip.Addr) bool { return false }
+		x.Host = []string{"00:11:22:00:00:ff"}
+		for i := range x.Targets {
+			x.Targets[i].Tables = true
+		}
+		x.answer = func(name string) (*reading, error) {
+			r := working(origin)
+			if name == "sw-2" {
+				r.bridge, r.chassis = "00:1b:54:00:01:00", chassis{}
+				r.ports = r.ports[:1]
+				r.ports[0].mac = card3
+			}
+			return r, nil
+		}
+		var reads []time.Duration
+		var failing error
+		moved := false
+		x.queryTables = func(_ context.Context, target Target, _ credentials, ports []port) (*tables, error) {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			if target.Name != "sw" {
+				return &tables{forwarding: true}, nil
+			}
+			if len(ports) != 3 {
+				t.Errorf("%d ports", len(ports))
+			}
+			reads = append(reads, time.Since(origin))
+			r := &tables{forwarding: true, learned: []learned{{phone, 1, 10}, {x.Host[0], 1, 0}, {private, 1, 0}, {card3, 2, 0}, {far, 2, 0}, {card1, 1, 0}},
+				neighbors: []neighbor{{netip.MustParseAddr("192.168.1.20"), phone}}}
+			if moved {
+				r.learned[0].vlan = 20
+			}
+			return r, failing
+		}
+		done := func() []time.Duration {
+			x.mu.Lock()
+			defer x.mu.Unlock()
+			return slices.Clone(reads)
+		}
+		x.start()
+		defer func() { x.stop() }()
+
+		// The telephone is on the LAN; the private card is on two segments.
+		see := func(segment, mac, ip string) {
+			x.Emit(inventory.Observation{Source: "arp", Kind: inventory.Presence, ObservedAt: time.Now(), Segment: segment, MAC: mac, IPs: []netip.Addr{netip.MustParseAddr(ip)}})
+		}
+		see("eth0", phone, "192.168.1.99")
+		see("eth0", private, "192.168.1.30")
+		see("eth1", private, "192.168.2.30")
+		seen := time.Now().UTC()
+		x.wait(time.Minute)
+		if at := done(); len(at) != 0 {
+			t.Fatalf("tables read at %s, before the other switches are known", at)
+		}
+		x.wait(5 * time.Minute)
+		if at := done(); len(at) != 1 {
+			t.Fatalf("tables read at %s", at)
+		}
+		find := func(mac string) (out []inventory.Device) {
+			for _, d := range x.devices() {
+				if len(d.Interfaces) != 1 {
+					t.Errorf("merged: %+v", d.Interfaces)
+				}
+				if d.Interfaces[0].MAC == mac {
+					out = append(out, d)
+				}
+			}
+			return out
+		}
+		list := find(phone)
+		if len(list) != 1 {
+			t.Fatalf("%d telephones", len(list))
+		}
+		d := list[0]
+		if d.Attributes[inventory.AttrSwitchPort].Value != "sw Gi0/1" || d.Attributes[inventory.AttrVLAN].Value != "10" || d.Attributes[inventory.AttrNeighborIPs].Value != "192.168.1.20" {
+			t.Errorf("telephone %+v", d.Attributes)
+		}
+		if !d.LastSeen.Equal(seen.Truncate(time.Millisecond)) || len(d.Addresses) != 1 || d.Addresses[0].IP != "192.168.1.99" {
+			t.Errorf("a table counted as a presence: %s, %+v", d.LastSeen, d.Addresses)
+		}
+		if list = find(far); len(list) != 1 || list[0].State != inventory.StateExternal || list[0].Attributes[inventory.AttrSwitchPort].Value != "" {
+			t.Errorf("device behind the other switch: %+v", list)
+		}
+		if list = find(x.Host[0]); len(list) != 0 {
+			t.Errorf("the probe discovered itself: %+v", list)
+		}
+		if list = find(private); len(list) != 2 || list[0].Attributes[inventory.AttrSwitchPort].Value+list[1].Attributes[inventory.AttrSwitchPort].Value != "" {
+			t.Errorf("private card on two segments: %+v", list)
+		}
+		if state, cause := x.state("sw"); state != health.Healthy {
+			t.Errorf("%s, %s", state, cause)
+		}
+
+		// The same tables are not written again, until six hours later.
+		documented := *find(phone)[0].DocumentedAt
+		x.wait(3 * time.Hour)
+		if at := done(); len(at) != 7 {
+			t.Errorf("%d reads of the tables in three hours: %s", len(at), at)
+		}
+		if at := find(phone)[0].DocumentedAt; !at.Equal(documented) {
+			t.Errorf("written again at %s", at)
+		}
+		x.mu.Lock()
+		moved, failing = true, failure{health.Partial, causeLimit, "tables incomplètes", false}
+		x.mu.Unlock()
+		x.wait(31 * time.Minute)
+		if d := find(phone)[0]; d.Attributes[inventory.AttrVLAN].Value != "20" || !d.DocumentedAt.After(documented) {
+			t.Errorf("change not written: %+v", d.Attributes[inventory.AttrVLAN])
+		}
+		// Reported until the tables are complete again, without hiding the counters.
+		if state, cause := x.state("sw"); state != health.Partial || cause != "tables incomplètes" {
+			t.Errorf("%s, %s", state, cause)
+		}
+		x.mu.Lock()
+		failing = nil
+		x.mu.Unlock()
+		documented = *find(phone)[0].DocumentedAt
+		x.wait(6*time.Hour + 31*time.Minute)
+		if state, _ := x.state("sw"); state != health.Healthy {
+			t.Errorf("%s after a complete read", state)
+		}
+		if !find(phone)[0].DocumentedAt.After(documented) {
+			t.Error("never confirmed")
+		}
+	})
+}
+
+// Without the option, nothing is asked about the other devices.
+func TestTablesDisabled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		origin := time.Now()
+		x := newSite(t, "sw")
+		x.answer = func(string) (*reading, error) { return working(origin), nil }
+		x.queryTables = func(context.Context, Target, credentials, []port) (*tables, error) {
+			t.Error("tables read")
+			return nil, nil
+		}
+		x.start()
+		defer func() { x.stop() }()
+		x.wait(time.Hour)
+	})
+}
+
+// A replaced printer is described again at once.
+func TestProfileChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		origin := time.Now()
+		x := newSite(t, "sw")
+		answer := func(model string) func(string) (*reading, error) {
+			return func(string) (*reading, error) {
+				r := working(origin)
+				r.product.model = model
+				return r, nil
+			}
+		}
+		x.answer = answer("A")
+		x.start()
+		defer func() { x.stop() }()
+		x.wait(time.Hour)
+		x.take(answer("B"))
+		x.wait(5 * time.Minute)
+		if x.told != 2 {
+			t.Errorf("described %d times", x.told)
+		}
+	})
+}
+
+func TestProfileIdentity(t *testing.T) {
+	r := working(time.Now())
+	r.profile, r.product = inventory.ProfileUPS, chassis{"Maker", "UPS 1500", "UPS0001"}
+	r.chassis.serial = ""
+	r.ups = &measure.UPS{Output: "battery"}
+	got := make(map[string]string)
+	for _, a := range r.observation().Attributes {
+		got[a.Name] = a.Value + "/" + a.Rule
+	}
+	if got[inventory.AttrSNMPProfile] != "ups/snmp-profile" || got[inventory.AttrModel] != "SW-48T/snmp-chassis" || got[inventory.AttrSerial] != "UPS0001/snmp-profile" {
+		t.Errorf("identity %q", got)
+	}
+	d := device{Target: Target{Address: netip.MustParseAddrPort("192.168.1.2:161")}}
+	if s := d.sample(r.at, r, ""); s.UPS != r.ups || s.Printer != nil {
+		t.Errorf("sample %+v", s)
+	}
 }

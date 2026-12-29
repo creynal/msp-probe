@@ -261,7 +261,7 @@ func TestSNMP(t *testing.T) {
 	at := func(ip string) Address { return Address{netip.MustParseAddr(ip)} }
 	want := []SNMP{
 		{Name: "switch-etage-1", Address: at("192.168.1.2"), Version: "3", User: "probe-lecture", AuthProtocol: "sha256", PrivProtocol: "aes",
-			AuthFile: "/etc/probe/switch-auth", PrivFile: "/etc/probe/switch-priv", Every: Duration{5 * time.Minute}},
+			AuthFile: "/etc/probe/switch-auth", PrivFile: "/etc/probe/switch-priv", Tables: true, Every: Duration{5 * time.Minute}},
 		{Name: "ancien-switch", Address: at("192.168.1.3"), Version: "2c", CommunityFile: "/etc/probe/switch-communaute", Every: Duration{10 * time.Minute}},
 	}
 	if !slices.Equal(cfg.SNMP, want) {

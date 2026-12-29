@@ -165,7 +165,8 @@ const (
 )
 
 // attributes leaves out the raw evidence used by the classification.
-var attributes = []string{inventory.AttrName, inventory.AttrType, inventory.AttrVendor, inventory.AttrModel, inventory.AttrOS, inventory.AttrOSVersion}
+var attributes = []string{inventory.AttrName, inventory.AttrType, inventory.AttrVendor, inventory.AttrModel, inventory.AttrOS, inventory.AttrOSVersion,
+	inventory.AttrSerial, inventory.AttrSwitchPort, inventory.AttrVLAN, inventory.AttrNeighborIPs}
 
 func describe(d inventory.Device) DeviceState {
 	s := DeviceState{UUID: d.UUID, Type: d.Type, State: d.State, FirstSeen: d.FirstSeen, LastSeen: d.LastSeen, DocumentedAt: d.DocumentedAt,

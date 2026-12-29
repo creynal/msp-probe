@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 5
+const RulesVersion = 6
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -71,6 +71,12 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 	d.fromBrowser(attributes[AttrNetBIOSServer].Evidence)
 	d.fromLLDP(attributes[AttrLLDPCapabilities].Evidence, attributes[AttrLLDPDescription].Value)
 	d.fromDirectory(attributes[AttrOS].Evidence, roles)
+	switch e := attributes[AttrSNMPProfile].Evidence; e.Value {
+	case ProfilePrinter:
+		d.add(e, AttrType, TypePrinter, High, "snmp-printer")
+	case ProfileUPS:
+		d.add(e, AttrType, TypePower, High, "snmp-ups")
+	}
 	d.fromSNMP(attributes[AttrSNMPObject].Evidence, attributes[AttrSNMPServices].Value)
 	d.fromRoles(roles)
 	d.fromPrinting(services)
@@ -191,6 +197,15 @@ func (d deductions) fromLLDP(e Evidence, description string) {
 
 // SourceSNMP reports what a managed device says of itself.
 const SourceSNMP = "snmp"
+
+// SourceSNMPTables reports what a managed device knows of the others.
+const SourceSNMPTables = "snmp_tables"
+
+// Values of AttrSNMPProfile.
+const (
+	ProfilePrinter = "printer"
+	ProfileUPS     = "ups"
+)
 
 // enterprises are numbers assigned by IANA to manufacturers. Those of the
 // makers of generic agents, such as Net-SNMP, say nothing of the device.

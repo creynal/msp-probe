@@ -18,6 +18,9 @@ priv_protocol = "aes"
 # Fichiers en mode 0600, 8 caractères au moins.
 auth_password_file = "/etc/probe/switch-auth"
 priv_password_file = "/etc/probe/switch-priv"
+# Lire aussi ce que ce switch ou ce routeur sait des autres appareils :
+# port, VLAN et adresse IP. Désactivé par défaut.
+tables = true
 
 # SNMPv2c, seulement pour un ancien matériel : la communauté circule en
 # clair. Ne jamais utiliser une communauté autorisée en écriture.

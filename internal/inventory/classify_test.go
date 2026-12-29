@@ -157,6 +157,10 @@ func TestClassification(t *testing.T) {
 		{name: "snmp routing switch or router", kind: TypeUnknown, vendor: "HP", facts: []Observation{managed("1.3.6.1.4.1.11.2.3.7.11.1", "6")}},
 		{name: "snmp generic agent", kind: TypeUnknown, facts: []Observation{managed("1.3.6.1.4.1.8072.3.2.10", "72")}},
 		{name: "snmp firewall", kind: TypeFirewall, vendor: "Fortinet", by: "snmp-fortigate", confidence: Medium, facts: []Observation{managed("1.3.6.1.4.1.12356.101.1.641", "78")}},
+		{name: "snmp printer with a network card of another maker", kind: TypePrinter, vendor: "HP", by: "snmp-printer", confidence: High, facts: []Observation{
+			managed("1.3.6.1.4.1.11.2.3.9.1", "2").attr("snmp", AttrSNMPProfile, ProfilePrinter, High)}},
+		{name: "snmp ups", kind: TypePower, vendor: "APC", by: "snmp-ups", confidence: High, facts: []Observation{
+			managed("1.3.6.1.4.1.318.1.3.27", "72").attr("snmp", AttrSNMPProfile, ProfileUPS, High)}},
 		{name: "snmp other fortinet", kind: TypeUnknown, vendor: "Fortinet", facts: []Observation{managed("1.3.6.1.4.1.12356.101.10", "78")}},
 		{name: "snmp windows server", kind: TypeServer, os: "Windows", by: "snmp-windows-server", confidence: Medium, facts: []Observation{managed("1.3.6.1.4.1.311.1.1.3.1.2", "76")}},
 		{name: "snmp without enterprise", kind: TypeUnknown, facts: []Observation{managed("0.0", "2")}},
