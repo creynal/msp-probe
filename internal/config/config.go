@@ -66,6 +66,7 @@ type Config struct {
 	Verification Verification `toml:"verification"`
 	ReverseDNS   ReverseDNS   `toml:"reverse_dns"`
 	Directory    Directory    `toml:"directory"`
+	DHCPWindows  DHCPWindows  `toml:"dhcp_windows"`
 	SNMP         []SNMP       `toml:"snmp"`
 	Links        []Link       `toml:"links"`
 	Sync         Sync         `toml:"sync"`
@@ -222,8 +223,9 @@ func Parse(data []byte) (Config, error) {
 		Verification: Verification{
 			DiscoveryEvery: Duration{defaultDiscoveryEvery}, PerSecond: defaultPerSecond,
 		},
-		ReverseDNS: ReverseDNS{Every: Duration{defaultReverseEvery}},
-		Directory:  Directory{Every: Duration{defaultDirectoryEvery}},
+		ReverseDNS:  ReverseDNS{Every: Duration{defaultReverseEvery}},
+		Directory:   Directory{Every: Duration{defaultDirectoryEvery}},
+		DHCPWindows: DHCPWindows{MaxAge: Duration{defaultLeaseAge}},
 	}
 	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&cfg); err != nil {
 		return Config{}, describe(err)
@@ -232,6 +234,13 @@ func Parse(data []byte) (Config, error) {
 	cfg.prepareSNMP()
 	if d := &cfg.Directory; d.Enabled() && !d.DNSServer.IsValid() {
 		d.DNSServer = d.Address
+	}
+	if d := &cfg.DHCPWindows; d.Enabled() && d.Scopes == nil {
+		for _, s := range cfg.Inventory.Segments {
+			if s.Addr().Is4() {
+				d.Scopes = append(d.Scopes, s)
+			}
+		}
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
@@ -355,6 +364,9 @@ func (c Config) validate() error {
 	}
 	if c.Directory.Enabled() {
 		errs = append(errs, c.Directory.validate()...)
+	}
+	if c.DHCPWindows.Enabled() {
+		errs = append(errs, c.DHCPWindows.validate()...)
 	}
 	errs = append(errs, c.validateSNMP()...)
 	return errors.Join(append(errs, c.validateLinks()...)...)

@@ -201,6 +201,9 @@ const SourceSNMP = "snmp"
 // SourceSNMPTables reports what a managed device knows of the others.
 const SourceSNMPTables = "snmp_tables"
 
+// SourceDHCPWindows reports the leases exported by a Windows DHCP server.
+const SourceDHCPWindows = "dhcp_windows"
+
 // Values of AttrSNMPProfile.
 const (
 	ProfilePrinter = "printer"

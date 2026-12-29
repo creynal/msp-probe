@@ -25,7 +25,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P18 | validée |
 | P19 | validée |
 | P20 | validée |
-| P21 à P23 | à faire |
+| P21 | validée |
+| P22 à P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -770,3 +771,43 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P21, import facultatif de baux et sources administrées.
+
+## P21 — Import de baux DHCP Windows (2026-12-29)
+
+**Plateforme** : Ubuntu 24.04 AMD64 natif. PowerShell 7.7.1 portable pour le script d'export, avec un faux module `DhcpServer`. Contrat : [import-dhcp-windows.md](import-dhcp-windows.md).
+
+| Commande exécutée | Résultat |
+|---|---|
+| `go test ./internal/leases` | Export synthétique `testdata/dhcp-windows`, vraie base SQLite, horloge simulée |
+| Baux expirés | Ignorés dès l'échéance, même si le fichier n'est pas renouvelé |
+| Conflit de sources | Attribution entendue sur le LAN, annonce de l'appareil et AD : la valeur la plus fiable puis la plus récente l'emporte, les autres restent visibles |
+| Présence et fusion | Aucune présence, adresse, nouveauté ni fusion. IP recyclée : deux appareils |
+| Fichier absent, illisible, trop ancien, tronqué, UTF-16, modifiable par tous | Signalé, l'inventaire est conservé |
+| `TestObserveWithLeases` | Scénario « box seule » avec import : appareils déjà vus inchangés, un appareil `external` ajouté |
+| `TestExportScript` (`PROBE_LAB_PWSH` à définir) | 8 cas : quatre langues, trois fuseaux, étendue en échec, fichier précédent conservé |
+| `FuzzParse`, 30 s | 126 677 essais, aucun défaut |
+| 69 défauts introduits volontairement dans une copie | 65 détectés. Les 4 autres ne changent pas le comportement testé |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+
+**Défaut trouvé pendant le développement, corrigé**
+
+- Le script d'export aurait pu produire un fichier incomplet sans erreur : les fonctions d'un module PowerShell ignorent `$ErrorActionPreference` du script appelant.
+
+**Décisions**
+
+- Import d'un fichier local : aucune connexion au serveur DHCP, aucun compte sur la sonde, aucune nouvelle dépendance.
+- Format CSV strict, avec dates UTC et date d'export. Un `Export-Csv` direct est refusé, car ses dates dépendent de la langue du serveur.
+- Seuls les réseaux du site (`scopes`) sont importés : un serveur Windows dessert souvent plusieurs sites.
+- `dhcp_lease` n'est pas transmis à l'API. À décider avec son équipe.
+
+**Limites et tests manquants**
+
+- Aucun essai avec un vrai serveur DHCP Windows, ni avec Windows PowerShell 5.1.
+- Binaire installé non essayé avec cet import dans la VM : les droits du fichier sont vérifiés par les tests de l'installateur seulement.
+- Un seul serveur. Clients identifiés par DUID, réservations inactives et IPv6 non lus.
+- Autres produits (firewall, contrôleur Wi-Fi) : aucun connecteur, faute de produit identifié.
+- ARM64 : compilation seulement.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P22, débit facultatif plafonné.

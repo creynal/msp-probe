@@ -211,7 +211,7 @@ discovery_segments = ["192.168.1.0/24"]
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Healthy || got.Running || len(got.Problems) != 1 || len(got.Collectors) != 5 || got.Devices["stale"] != 1 || got.Sync.Enabled {
+	if got.Healthy || got.Running || len(got.Problems) != 1 || len(got.Collectors) != 6 || got.Devices["stale"] != 1 || got.Sync.Enabled {
 		t.Errorf("JSON = %s", &stdout)
 	}
 	if strings.Contains(stdout.String(), a) || strings.Contains(stdout.String(), "192.168.1.10") {

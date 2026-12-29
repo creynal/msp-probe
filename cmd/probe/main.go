@@ -29,6 +29,7 @@ import (
 	"github.com/creynal/msp-probe/internal/directory"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
+	"github.com/creynal/msp-probe/internal/leases"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/retention"
@@ -282,13 +283,19 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		}
 		listener.Tasks = append(listener.Tasks, collector.Run)
 	}
+	excluded := func(ip netip.Addr) bool {
+		return slices.ContainsFunc(cfg.Inventory.Exclusions, func(t config.Target) bool { return t.Contains(ip) })
+	}
+	if d := cfg.DHCPWindows; d.Enabled() {
+		collector := leases.Collector{File: d.File, Scopes: prefixes(d.Scopes), MaxAge: d.MaxAge.Duration,
+			Excluded: excluded, Host: hostCards(), Known: known, Now: clock, Log: log}
+		listener.Tasks = append(listener.Tasks, collector.Run)
+	}
 	if len(cfg.SNMP) > 0 {
 		collector := snmp.Collector{
 			Targets: targets(cfg), Known: known, RecentAfter: cfg.Inventory.RecentAfter.Duration, Now: clock, Log: log,
-			Excluded: func(ip netip.Addr) bool {
-				return slices.ContainsFunc(cfg.Inventory.Exclusions, func(t config.Target) bool { return t.Contains(ip) })
-			},
-			Host: hostCards(),
+			Excluded: excluded,
+			Host:     hostCards(),
 			Local: func(t snmp.Target) bool {
 				return slices.ContainsFunc(cfg.Inventory.Segments, func(p config.Prefix) bool { return p.Contains(t.Address.Addr()) })
 			},

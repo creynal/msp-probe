@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/creynal/msp-probe/internal/config"
+	"github.com/creynal/msp-probe/internal/leases"
 	"github.com/creynal/msp-probe/internal/secret"
 	"github.com/creynal/msp-probe/internal/tailnet"
 )
@@ -177,6 +178,9 @@ func (d *diagnostics) files(cfg config.Config) {
 		_, err := secret.ReadFile(f.path, f.secret)
 		add(f.role, f.path, fileState(err))
 	}
+	if path := cfg.DHCPWindows.File; path != "" {
+		add("baux DHCP Windows", path, fileState(leases.Check(path)))
+	}
 	if cfg.Mode != config.ModeSync {
 		return
 	}
@@ -231,6 +235,9 @@ func limits(cfg config.Config) []string {
 	}
 	if cfg.Directory.Enabled() {
 		list = append(list, "L'annuaire AD ne prouve aucune présence. Un ordinateur n'est relié à un appareil vu que si son nom annoncé et le DNS du domaine concordent.")
+	}
+	if cfg.DHCPWindows.Enabled() {
+		list = append(list, "Un bail DHCP Windows ne prouve aucune présence. Un client sans adresse MAC, ou à MAC privée jamais vue sur le LAN, est ignoré.")
 	}
 	for _, s := range cfg.SNMP {
 		if s.Version == config.SNMPVersion2c {

@@ -241,6 +241,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	add(health.Discovery, len(cfg.Verification.DiscoverySegments) > 0)
 	add(health.ReverseDNS, cfg.ReverseDNS.Server.IsValid())
 	add(health.Directory, cfg.Directory.Enabled())
+	add(health.DHCPWindows, cfg.DHCPWindows.Enabled())
 	for _, t := range cfg.SNMP {
 		add(health.SNMPPrefix+t.Name, true)
 	}
@@ -350,7 +351,7 @@ func label(collector string) string {
 	}
 	return map[string]string{
 		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
-		health.Directory: "annuaire AD", health.Sync: "transmission",
+		health.Directory: "annuaire AD", health.DHCPWindows: "baux DHCP Windows", health.Sync: "transmission",
 	}[collector]
 }
 

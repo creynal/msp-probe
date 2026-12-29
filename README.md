@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P20.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P21.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -67,6 +67,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `reverse_dns.server` | non | Adresse privée du serveur. Absente : aucune requête DNS |
 | `reverse_dns.every` | non | Durée de `1h` à `168h` avant de redemander un nom, par défaut `24h` |
 | `[directory]` | non | Lecture d'Active Directory, voir « Annuaire » |
+| `[dhcp_windows]` | non | Import de baux, voir « Baux DHCP Windows » |
 | `[[snmp]]` | non | Équipements réseau à lire, voir « SNMP » |
 | `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
 | `[sync]` | si `mode = "sync"` | Voir « Transmission ». Refusée en mode `local` |
@@ -133,6 +134,18 @@ Facultatif, voir [examples/annuaire.toml](examples/annuaire.toml). La sonde lit 
 - **Limite** : 5000 ordinateurs. Au-delà, restreindre `base_dn`.
 
 Une machine du LAN qui usurpe à la fois le nom et l'adresse d'un ordinateur du domaine serait prise pour lui : la sonde n'authentifie pas les appareils.
+
+## Baux DHCP Windows
+
+Facultatif, voir [examples/dhcp-windows.toml](examples/dhcp-windows.toml). La sonde lit un fichier exporté par le serveur DHCP et déposé par le RMM. Elle ne se connecte jamais à ce serveur. La mise en place, le format et les règles sont dans [docs/import-dhcp-windows.md](docs/import-dhcp-windows.md).
+
+| Clé | Obligatoire | Règle |
+|---|---|---|
+| `dhcp_windows.file` | oui | Chemin absolu du fichier, non modifiable par tous les comptes |
+| `dhcp_windows.scopes` | non | Réseaux IPv4 privés du site, par défaut ceux de `inventory.segments`. Les autres baux sont ignorés |
+| `dhcp_windows.max_age` | non | Âge maximal de l'export, de `1h` à `168h`, par défaut `24h` |
+
+Un bail ne prouve pas la présence de l'appareil et ne fusionne rien.
 
 ## SNMP
 

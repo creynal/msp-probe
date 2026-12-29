@@ -35,8 +35,9 @@ func TestParseMinimalAppliesDefaults(t *testing.T) {
 		Verification: Verification{DiscoveryEvery: Duration{24 * time.Hour}, PerSecond: 5},
 		ReverseDNS:   ReverseDNS{Every: Duration{24 * time.Hour}},
 		Directory:    Directory{Every: Duration{6 * time.Hour}},
+		DHCPWindows:  DHCPWindows{MaxAge: Duration{24 * time.Hour}},
 	}
-	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() {
+	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() || got.DHCPWindows.Enabled() {
 		t.Error("the minimal configuration may send traffic")
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -361,6 +362,47 @@ password_file = "/p"
 		_, err := Parse([]byte(minimal + strings.Replace(section, tt.old, tt.new, 1)))
 		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v, want %s", tt.new, err, tt.want)
+		}
+	}
+}
+
+func TestDHCPWindows(t *testing.T) {
+	cfg, err := Load("../../examples/dhcp-windows.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	networks := func(list ...string) (out []Prefix) {
+		for _, p := range list {
+			out = append(out, Prefix{netip.MustParsePrefix(p)})
+		}
+		return out
+	}
+	want := DHCPWindows{File: "/etc/probe/dhcp-windows.csv", Scopes: networks("192.168.1.0/24", "192.168.20.0/24"), MaxAge: Duration{24 * time.Hour}}
+	if !cfg.DHCPWindows.Enabled() || !reflect.DeepEqual(cfg.DHCPWindows, want) {
+		t.Errorf("dhcp_windows = %+v", cfg.DHCPWindows)
+	}
+	mixed := strings.Replace(minimal, `"192.168.1.0/24"`, `"192.168.1.0/24", "fd00::/64"`, 1)
+	const section = "[dhcp_windows]\nfile = \"/f\"\n"
+	if cfg, err := Parse([]byte(mixed + section)); err != nil || !slices.Equal(cfg.DHCPWindows.Scopes, networks("192.168.1.0/24")) {
+		t.Errorf("default scopes = %v, %v", cfg.DHCPWindows.Scopes, err)
+	}
+	for _, tt := range []struct{ document, want string }{
+		{minimal + "[dhcp_windows]\nfile = \"f\"\n", "dhcp_windows.file"},
+		{minimal + "[dhcp_windows]\nmax_age = \"2h\"\n", "dhcp_windows.file"},
+		{minimal + "[dhcp_windows]\nscopes = [\"10.0.0.0/24\"]\n", "dhcp_windows.file"},
+		{minimal + section + "max_age = \"59m\"\n", "dhcp_windows.max_age"},
+		{minimal + section + "max_age = \"169h\"\n", "dhcp_windows.max_age"},
+		{minimal + section + "max_age = \"0s\"\n", "dhcp_windows.max_age"},
+		{minimal + section + "scopes = []\n", "dhcp_windows.scopes"},
+		{minimal + section + "scopes = [\"fd00::/64\"]\n", "dhcp_windows.scopes"},
+		{minimal + section + "scopes = [\"8.8.8.0/24\"]\n", "dhcp_windows.scopes"},
+		{minimal + section + "scopes = [\"10.0.0.0/8\"]\n", "dhcp_windows.scopes"},
+		{minimal + section + "scopes = [\"10.0.0.0/16\", \"10.0.1.0/24\"]\n", "chevauchent"},
+		{minimal + section + "server = \"dhcp1\"\n", "dhcp_windows.server"},
+		{strings.Replace(minimal, "192.168.1.0/24", "fd00::/64", 1) + section, "dhcp_windows.scopes"},
+	} {
+		if _, err := Parse([]byte(tt.document)); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v, want %s", tt.document, err, tt.want)
 		}
 	}
 }

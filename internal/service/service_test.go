@@ -157,6 +157,8 @@ base_dn = "DC=corp,DC=test"
 bind_user = "a@corp.test"
 password_file = "/etc/probe/ad-password"
 ca_file = "/etc/probe/ad-ca.pem"
+[dhcp_windows]
+file = "/etc/probe/dhcp-windows.csv"
 [[snmp]]
 name = "a"
 address = "192.168.1.2"
@@ -172,7 +174,7 @@ community_file = "/etc/probe/snmp-community"
 	if err := os.Mkdir(s.path(ConfigDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ad-password", "ad-ca.pem", "snmp-auth", "snmp-priv", "snmp-community"} {
+	for _, name := range []string{"ad-password", "ad-ca.pem", "dhcp-windows.csv", "snmp-auth", "snmp-priv", "snmp-community"} {
 		if err := os.WriteFile(s.path(ConfigDir+"/"+name), []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -182,6 +184,7 @@ community_file = "/etc/probe/snmp-community"
 	}
 	s.want(ConfigDir+"/ad-password", 0o600, 990, 991, "x")
 	s.want(ConfigDir+"/ad-ca.pem", 0o640, 0, 991, "x")
+	s.want(ConfigDir+"/dhcp-windows.csv", 0o640, 0, 991, "x")
 	for _, name := range []string{"snmp-auth", "snmp-priv", "snmp-community"} {
 		s.want(ConfigDir+"/"+name, 0o600, 990, 991, "x")
 	}

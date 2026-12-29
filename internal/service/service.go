@@ -102,7 +102,8 @@ func (i Installer) Install(binary, configPath string) (changes []string, err err
 		uid  int
 	}
 	files := []protected{{cfg.Sync.ClientKey, 0o600, uid}, {cfg.Sync.TokenFile, 0o600, uid}, {cfg.Sync.ClientCert, 0o640, 0}, {cfg.Sync.CAFile, 0o640, 0},
-		{cfg.Directory.PasswordFile, 0o600, uid}, {cfg.Directory.CAFile, 0o640, 0}}
+		{cfg.Directory.PasswordFile, 0o600, uid}, {cfg.Directory.CAFile, 0o640, 0},
+		{cfg.DHCPWindows.File, 0o640, 0}}
 	for _, s := range cfg.SNMP {
 		for _, path := range []string{s.AuthFile, s.PrivFile, s.CommunityFile} {
 			files = append(files, protected{path, 0o600, uid})
