@@ -30,6 +30,9 @@ func TestStatusLinks(t *testing.T) {
 	for i, name := range []string{"sw", "off", "moved", "new", "printer", "ups"} {
 		document += fmt.Sprintf("[[snmp]]\nname = %q\naddress = \"192.168.1.%d\"\nversion = \"2c\"\ncommunity_file = \"/c\"\n", name, i+20)
 	}
+	for _, name := range []string{"debit", "cut", "changed"} {
+		document += fmt.Sprintf("[[throughput]]\nname = %q\npath = \"internet\"\ntarget = \"https://files.test/%s\"\n", name, name)
+	}
 	if err := os.WriteFile(configPath, []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +56,14 @@ func TestStatusLinks(t *testing.T) {
 		t.Helper()
 		if err := s.Update(t.Context(), func(tx *sql.Tx) error {
 			if err := measure.Save(t.Context(), tx, records); err != nil {
+				return err
+			}
+			if err := measure.SaveDownloads(t.Context(), tx, []measure.Download{
+				{Target: "debit", Path: "internet", URL: "https://files.test/debit", At: now.Add(-2 * time.Hour), Bytes: 1, Rate: new(1.0)},
+				{Target: "debit", Path: "internet", URL: "https://files.test/debit", At: now.Add(-time.Hour), Bytes: 50e6, DurationMS: 4310, Rate: new(92.807), Cached: true},
+				{Target: "cut", Path: "internet", URL: "https://files.test/cut", At: now, Bytes: 1000, DurationMS: 10, Cause: "too_short"},
+				{Target: "changed", Path: "internet", URL: "https://files.test/old", At: now, Rate: new(5.0)},
+			}); err != nil {
 				return err
 			}
 			errors := uint64(3)
@@ -94,6 +105,8 @@ func TestStatusLinks(t *testing.T) {
 		"renamed : pas encore de résultat", "young : pas encore de résultat", "mesure young : en attente",
 		"sw : 2 interfaces actives, 1 avec erreurs, en marche depuis 2 h 00 min, il y a 1 min", "off : aucune lecture possible (timeout)",
 		"moved : pas encore de résultat", "new : pas encore de résultat", "SNMP new : en attente",
+		"debit (internet) : 92.8 Mbit/s, 50.0 Mo en 4.3 s, servi par un cache, il y a 1 h 00 min",
+		"cut (internet) : inconnu, 0.0 Mo en 0.0 s, too_short, il y a 0 s", "changed : pas encore de résultat", "débit cut : en attente",
 		"imprimante : no_paper, door_open", "onduleur : source battery, batterie normal, charge 80 %, autonomie 17 min")
 	save(links(health.Unreachable, measure.CauseInterface))
 	show(exitDegraded, "mesure vpn : inaccessible (interface absente ou coupée)")

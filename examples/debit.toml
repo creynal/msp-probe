@@ -1,0 +1,17 @@
+# Site avec un test de débit quotidien. Désactivé sans section [[throughput]].
+# Chaque test occupe le lien : jusqu'à max_megabytes pendant max_duration.
+mode = "local"
+
+[inventory]
+interfaces = ["eth0"]
+segments = ["192.168.1.0/24"]
+
+[[throughput]]
+name = "internet"
+path = "internet"
+# Un fichier que vous hébergez, d'au moins max_megabytes, sans compte ni
+# paramètre dans l'URL. Jamais l'API d'ingestion.
+target = "https://debit.exemple.fr/100Mo.bin"
+every = "24h"         # par défaut
+max_megabytes = 50    # par défaut
+max_duration = "10s"  # par défaut

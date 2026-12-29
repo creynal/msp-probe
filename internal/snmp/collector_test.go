@@ -239,7 +239,8 @@ func (x *site) Emit(o inventory.Observation) {
 		x.t.Error(err)
 	}
 }
-func (x *site) Measure(measure.Record) {}
+func (x *site) Measure(measure.Record)    {}
+func (x *site) Download(measure.Download) {}
 func (x *site) Sample(s measure.Sample) {
 	x.mu.Lock()
 	defer x.mu.Unlock()

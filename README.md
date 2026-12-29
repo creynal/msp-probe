@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P21.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P22.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -70,6 +70,7 @@ Partir de [examples/box-seule.toml](examples/box-seule.toml). Toute clé inconnu
 | `[dhcp_windows]` | non | Import de baux, voir « Baux DHCP Windows » |
 | `[[snmp]]` | non | Équipements réseau à lire, voir « SNMP » |
 | `[[links]]` | non | Jusqu'à 50 cibles à mesurer, voir « Mesures de liens » |
+| `[[throughput]]` | non | Tests de débit, voir « Débit » |
 | `[sync]` | si `mode = "sync"` | Voir « Transmission ». Refusée en mode `local` |
 | `storage.state_dir` | non | Chemin absolu, par défaut `/var/lib/probe` |
 | `storage.max_megabytes` | non | Taille maximale de ce répertoire, de 50 à 5000, par défaut 500 |
@@ -81,7 +82,7 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 `probe run` reste au premier plan jusqu'à SIGTERM ou SIGINT et écrit son journal sur la sortie d'erreur, sans nom ni adresse d'appareil.
 
 - **Droits** : Linux et `CAP_NET_RAW`, sans être root. Sans ce droit, la commande s'arrête avec le code 1.
-- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]`, `[directory]`, `[[snmp]]` ou `[[links]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
+- **Passif par défaut** : rien n'est émis sans section `[verification]`, `[reverse_dns]`, `[directory]`, `[[snmp]]`, `[[links]]` ou `[[throughput]]`. La carte accepte tout le multicast, nécessaire pour NDP, mais n'est pas mise en mode promiscuous. Un filtre dans le noyau écarte le reste du trafic.
 - **Interfaces** : seules celles de `inventory.interfaces`, Ethernet ou Wi-Fi. Une interface absente ou coupée est réessayée toutes les 5 s sans gêner les autres.
 - **VLAN** : les trames étiquetées sont ignorées. Un VLAN s'observe par sa propre interface, préparée par l'administrateur.
 - **Écritures** : un appareil nouveau est enregistré en 10 s au plus. Un appareil déjà connu est confirmé toutes les 5 min au plus, ou plus souvent si `recent_after` est inférieur à 15 min. `last_seen` peut donc retarder d'autant. Les dernières observations sont enregistrées à l'arrêt.
@@ -196,6 +197,24 @@ Facultatives, voir [examples/liens.toml](examples/liens.toml). Chaque section `[
 - **Destinations refusées** : boucle locale, multicast, adresse de diffusion d'un segment, `inventory.exclusions` et adresses Tailscale. Un nom HTTPS est vérifié de nouveau à chaque résolution.
 - **HTTPS** : certificat validé avec les autorités du système. Une autorité interne doit donc y être installée. Les redirections et les proxys ne sont pas suivis, et le contenu n'est pas lu.
 - **`probe status`** montre la dernière période de chaque lien. Une cible en panne ne change pas le code de sortie : la sonde fonctionne, c'est son résultat. Une mesure impossible à émettre donne le code 4.
+
+## Débit
+
+Facultatif et **désactivé par défaut**, voir [examples/debit.toml](examples/debit.toml). La sonde télécharge de temps en temps un fichier que vous hébergez. Chaque test occupe le lien du client : choisir les limites en conséquence. Le calcul est décrit dans [docs/mesures.md](docs/mesures.md#débit-applicatif-observé).
+
+| Clé | Obligatoire | Règle |
+|---|---|---|
+| `name`, `path`, `interface` | comme `[[links]]` | Mêmes règles que les mesures de liens |
+| `target` | oui | URL `https://` sans compte ni paramètre. Jamais l'API d'ingestion ni une adresse Tailscale |
+| `every` | non | Durée de `1h` à `168h`, par défaut `24h` |
+| `max_megabytes` | non | De 1 à 1000 (millions d'octets) par test, par défaut 50 |
+| `max_duration` | non | Durée de `1s` à `1m`, par défaut `10s` |
+
+- **Quatre cibles au plus, un seul test à la fois.** `probe diagnostics` affiche le volume maximal par jour.
+- **Premier test** entre 5 min et 1 h 05 après le démarrage, à un instant aléatoire. Un redémarrage ne rapproche pas le test suivant. L'heure de la journée ne se choisit pas.
+- **Fichier** : prévoir au moins `max_megabytes`, sur un serveur maîtrisé et de préférence compatible avec les plages (`Range`).
+- **Pendant un test**, les temps de réponse des liens peuvent augmenter : c'est l'effet du téléchargement.
+- **Lien lent** : le test s'arrête à `max_duration`. À 10 Mbit/s, il reçoit environ 12 Mo en 10 s.
 
 ## Transmission
 

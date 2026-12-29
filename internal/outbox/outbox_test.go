@@ -737,6 +737,8 @@ func TestContractExamples(t *testing.T) {
 				v = new(measure.Record)
 			case outbox.TypeSample:
 				v = new(measure.Sample)
+			case outbox.TypeThroughput:
+				v = new(measure.Download)
 			case outbox.TypeHealth:
 				v = new(outbox.Health)
 			case outbox.TypeSnapshotPage:
@@ -755,7 +757,7 @@ func TestContractExamples(t *testing.T) {
 			}
 		}
 	}
-	if len(kinds) != 7 {
+	if len(kinds) != 8 {
 		t.Errorf("types shown: %v", kinds)
 	}
 }

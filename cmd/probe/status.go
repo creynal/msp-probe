@@ -49,12 +49,18 @@ type status struct {
 	Coverage   []coverage         `json:"coverage"`
 	Links      []linkStatus       `json:"links"`
 	SNMP       []sampleStatus     `json:"snmp"`
+	Throughput []downloadStatus   `json:"throughput"`
 
 	Devices         map[inventory.State]int `json:"devices"`
 	NewLastDay      int                     `json:"new_devices_24h"`
 	LastObservation *time.Time              `json:"last_observation"`
 	Sync            syncStatus              `json:"sync"`
 	Storage         health.Storage          `json:"storage"`
+}
+
+type downloadStatus struct {
+	Name string            `json:"name"`
+	Last *measure.Download `json:"last_test"` // absent before the first one
 }
 
 // coverage never claims that every device of a segment is visible.
@@ -121,7 +127,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 		return nil, err
 	}
 	defer reader.Close()
-	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Links: []linkStatus{}, SNMP: []sampleStatus{}, Devices: map[inventory.State]int{
+	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Links: []linkStatus{}, SNMP: []sampleStatus{}, Throughput: []downloadStatus{}, Devices: map[inventory.State]int{
 		inventory.StateRecent: 0, inventory.StateStale: 0, inventory.StateExternal: 0, inventory.StateUndetermined: 0,
 	}}
 	err = reader.View(ctx, func(tx *sql.Tx) error {
@@ -163,6 +169,17 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 				status.Last = &v
 			}
 			s.SNMP = append(s.SNMP, status)
+		}
+		tests, err := measure.LatestDownloads(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, t := range cfg.Throughput {
+			status := downloadStatus{Name: t.Name}
+			if v, ok := tests[t.Name]; ok && v.URL == t.Target {
+				status.Last = &v
+			}
+			s.Throughput = append(s.Throughput, status)
 		}
 		if s.Sync.Queue, err = outbox.Count(ctx, tx); err != nil {
 			return err
@@ -248,6 +265,9 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	for _, l := range cfg.Links {
 		add(health.LinkPrefix+l.Name, true)
 	}
+	for _, t := range cfg.Throughput {
+		add(health.ThroughputPrefix+t.Name, true)
+	}
 	if s.Sync.Enabled = cfg.Mode == config.ModeSync; s.Sync.Enabled {
 		add(health.Sync, true)
 		s.Sync.Last = s.Collectors[len(s.Collectors)-1].LastSuccess
@@ -272,7 +292,7 @@ func (s *status) judgeStorage() {
 }
 
 var lossLabels = map[string]string{
-	health.LossLinkWindow: "mesures de liens perdues", health.LossSample: "relevés SNMP perdus", health.LossHealth: "états de santé non transmis",
+	health.LossLinkWindow: "mesures de liens perdues", health.LossSample: "relevés SNMP perdus", health.LossThroughput: "tests de débit perdus", health.LossHealth: "états de santé non transmis",
 	health.LossDeviceState: "états d'appareils remplacés par un inventaire complet", health.LossLocalMeasure: "mesures locales effacées avant sept jours",
 	health.LossObservation: "observations refusées ou réduites", health.LossPrecision: "mesures regroupées par heure",
 }
@@ -317,7 +337,7 @@ var stateLabels = map[health.State]string{
 
 // cause translates the codes stored by the measurements.
 func cause(c health.Collector) string {
-	if strings.HasPrefix(c.Name, health.LinkPrefix) {
+	if strings.HasPrefix(c.Name, health.LinkPrefix) || strings.HasPrefix(c.Name, health.ThroughputPrefix) {
 		if text := map[string]string{
 			measure.CausePermission: "droit CAP_NET_RAW manquant", measure.CauseInterface: "interface absente ou coupée",
 			measure.CauseNoRoute: "aucune route", measure.CauseForbidden: "destination interdite", measure.CauseLocal: "erreur locale",
@@ -348,6 +368,9 @@ func label(collector string) string {
 	}
 	if name, ok := strings.CutPrefix(collector, health.SNMPPrefix); ok {
 		return "SNMP " + name
+	}
+	if name, ok := strings.CutPrefix(collector, health.ThroughputPrefix); ok {
+		return "débit " + name
 	}
 	return map[string]string{
 		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
@@ -435,6 +458,28 @@ func (s *status) text() string {
 		}
 		line("  %s (%s, %s) : %s, %d réponses sur %d%s, il y a %s", l.Name, l.Last.Path, l.Last.Protocol,
 			verdictLabels[l.Last.Verdict], l.Last.Received, l.Last.Sent, detail, age(s.GeneratedAt, l.Last.End))
+	}
+	if len(s.Throughput) > 0 {
+		line("Débit applicatif observé, dernier test :")
+	}
+	for _, t := range s.Throughput {
+		v := t.Last
+		if v == nil {
+			line("  %s : pas encore de résultat", t.Name)
+			continue
+		}
+		result := "inconnu"
+		if v.Rate != nil {
+			result = fmt.Sprintf("%.1f Mbit/s", *v.Rate)
+		}
+		detail := fmt.Sprintf(", %.1f Mo en %.1f s", float64(v.Bytes)/1e6, float64(v.DurationMS)/1e3)
+		if v.Cause != "" {
+			detail += ", " + v.Cause
+		}
+		if v.Cached {
+			detail += ", servi par un cache"
+		}
+		line("  %s (%s) : %s%s, il y a %s", t.Name, v.Path, result, detail, age(s.GeneratedAt, v.At))
 	}
 	line("Appareils : %d récents, %d anciens, %d connus par une autre source, %d indéterminés",
 		s.Devices[inventory.StateRecent], s.Devices[inventory.StateStale], s.Devices[inventory.StateExternal], s.Devices[inventory.StateUndetermined])

@@ -37,7 +37,7 @@ func TestParseMinimalAppliesDefaults(t *testing.T) {
 		Directory:    Directory{Every: Duration{6 * time.Hour}},
 		DHCPWindows:  DHCPWindows{MaxAge: Duration{24 * time.Hour}},
 	}
-	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() || got.DHCPWindows.Enabled() {
+	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() || got.DHCPWindows.Enabled() || len(got.Throughput) > 0 {
 		t.Error("the minimal configuration may send traffic")
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -407,6 +407,48 @@ func TestDHCPWindows(t *testing.T) {
 	}
 }
 
+func TestThroughput(t *testing.T) {
+	const section = "[[throughput]]\nname = \"a\"\npath = \"internet\"\ntarget = \"https://files.test/a\"\n"
+	cfg, err := Parse([]byte(minimal + section))
+	want := Throughput{Name: "a", Path: "internet", Target: "https://files.test/a", Every: Duration{24 * time.Hour}, MaxMegabytes: 50, MaxDuration: Duration{10 * time.Second}}
+	if err != nil || len(cfg.Throughput) != 1 || cfg.Throughput[0] != want {
+		t.Fatalf("%+v, %v", cfg.Throughput, err)
+	}
+	for every, want := range map[time.Duration]int{time.Hour: 1200, 7 * time.Hour: 200, 24 * time.Hour: 50, 168 * time.Hour: 50} {
+		if got := (Throughput{Every: Duration{every}, MaxMegabytes: 50}).DailyMegabytes(); got != want {
+			t.Errorf("every %v: %d MB a day, want %d", every, got, want)
+		}
+	}
+	replaced := func(old, new string) string { return minimal + strings.Replace(section, old, new, 1) }
+	synchronized := strings.Replace(minimal, `"local"`, `"sync"`, 1) + "[sync]\nhost = \"files.test\"\ntoken_file = \"/t\"\n"
+	for _, tt := range []struct{ document, want string }{
+		{replaced(`"a"`, `"A b"`), "name"},
+		{minimal + section + section, "en double"},
+		{minimal + strings.Repeat(section, 5), "maximum 4"},
+		{replaced(`"internet"`, `"wan"`), "path"},
+		{replaced("https:", "http:"), "target"},
+		{replaced("https://files", "https://u:hunter2@files"), "target"},
+		{replaced("files.test/a", "files.test/a?key=hunter2"), "target"},
+		{replaced("files.test", "127.0.0.1"), "target"},
+		{replaced("files.test", "100.64.0.9"), "Tailscale"},
+		{replaced(`"internet"`, `"lan"`) + "[[throughput]]\nname = \"b\"\npath = \"lan\"\ntarget = \"https://10.0.0.1/\"\n", "aucun segment"},
+		{synchronized + section, "ingestion"},
+		{synchronized + strings.Replace(section, "files.test", "FILES.test.:443", 1), "ingestion"},
+		{minimal + section + "interface = \"lo\"\n", "interface"},
+		{minimal + section + "every = \"59m\"\n", "every"},
+		{minimal + section + "every = \"169h\"\n", "every"},
+		{minimal + section + "max_megabytes = -1\n", "max_megabytes"},
+		{minimal + section + "max_megabytes = 1001\n", "max_megabytes"},
+		{minimal + section + "max_duration = \"999ms\"\n", "max_duration"},
+		{minimal + section + "max_duration = \"61s\"\n", "max_duration"},
+		{minimal + section + "token = \"hunter2\"\n", "throughput.token"},
+	} {
+		if _, err := Parse([]byte(tt.document)); err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v, want %s", tt.document, err, tt.want)
+		}
+	}
+}
+
 func TestLinkDefaults(t *testing.T) {
 	cfg, err := Load("../../examples/liens.toml")
 	if err != nil {
@@ -420,7 +462,7 @@ func TestLinkDefaults(t *testing.T) {
 }
 
 func TestLoad(t *testing.T) {
-	for _, name := range []string{"box-seule", "verifications", "liens"} {
+	for _, name := range []string{"box-seule", "verifications", "liens", "debit"} {
 		if _, err := Load("../../examples/" + name + ".toml"); err != nil {
 			t.Errorf("example %s rejected: %v", name, err)
 		}

@@ -93,7 +93,8 @@ déjà en place. Ne démarre et ne redémarre pas le service. Exige root.
 const runUsage = `Usage : probe run [--config <fichier>]
 
 Observe les interfaces configurées jusqu'à SIGTERM ou SIGINT. N'émet rien
-sans section [verification], [reverse_dns], [directory], [[snmp]] ou [[links]].
+sans section [verification], [reverse_dns], [directory], [[snmp]], [[links]]
+ou [[throughput]].
 Exige Linux et le droit CAP_NET_RAW, sans être root.
 Configuration par défaut : ` + defaultConfigPath + `
 `
@@ -307,6 +308,18 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		runner := measure.Runner{Links: links(cfg), Probe: prober.Probe, Now: clock, Log: log}
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { runner.Run(ctx, sink) })
 	}
+	if len(cfg.Throughput) > 0 {
+		prober := measure.Prober{Allow: func(l measure.Link, ip netip.Addr) bool { return cfg.CheckDestination(l.Path, ip) == nil }}
+		downloader := measure.Downloader{Targets: downloads(cfg), Test: prober.Download, Now: clock, Log: log,
+			Last: func(ctx context.Context) (last map[string]measure.Download, err error) {
+				err = s.Update(ctx, func(tx *sql.Tx) error {
+					last, err = measure.LatestDownloads(ctx, tx)
+					return err
+				})
+				return last, err
+			}}
+		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { downloader.Run(ctx, sink) })
+	}
 	if cfg.Mode == config.ModeSync {
 		if dial == nil {
 			id := s.Probe().UUID.String()
@@ -333,7 +346,10 @@ func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batc
 		if err := health.AddLoss(ctx, tx, health.LossSample, int64(len(batch.Samples)), at); err != nil {
 			return err
 		}
-		batch.Links, batch.Samples = nil, nil
+		if err := health.AddLoss(ctx, tx, health.LossThroughput, int64(len(batch.Downloads)), at); err != nil {
+			return err
+		}
+		batch.Links, batch.Samples, batch.Downloads = nil, nil, nil
 		var err error
 		if batch.Observations, err = presences(ctx, tx, batch.Observations, at); err != nil {
 			return err
@@ -353,13 +369,16 @@ func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batc
 	if err := measure.SaveSamples(ctx, tx, batch.Samples); err != nil {
 		return err
 	}
+	if err := measure.SaveDownloads(ctx, tx, batch.Downloads); err != nil {
+		return err
+	}
 	if err := health.Record(ctx, tx, batch.Health); err != nil {
 		return err
 	}
 	if cfg.Mode == config.ModeLocal {
 		return nil
 	}
-	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Samples: batch.Samples, Health: batch.Health, Storage: storage,
+	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Samples: batch.Samples, Downloads: batch.Downloads, Health: batch.Health, Storage: storage,
 		RecentAfter: cfg.Inventory.RecentAfter.Duration, Reduced: reduced})
 }
 
@@ -417,6 +436,15 @@ func links(cfg config.Config) []measure.Link {
 			Name: l.Name, Path: l.Path, Protocol: measure.Protocol(l.Protocol), Target: l.Target, Query: l.Query,
 			Interface: l.Interface, Every: l.Every.Duration, Timeout: l.Timeout.Duration,
 		})
+	}
+	return out
+}
+
+func downloads(cfg config.Config) []measure.DownloadTarget {
+	var out []measure.DownloadTarget
+	for _, t := range cfg.Throughput {
+		out = append(out, measure.DownloadTarget{Name: t.Name, Path: t.Path, URL: t.Target, Interface: t.Interface,
+			Every: t.Every.Duration, MaxBytes: int64(t.MaxMegabytes) * 1e6, MaxDuration: t.MaxDuration.Duration})
 	}
 	return out
 }

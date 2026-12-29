@@ -38,6 +38,7 @@ Un récepteur de référence et un faux serveur HTTPS, utilisés par les tests, 
 | `device_merged` | `device` et `into` étaient le même appareil | À la fusion |
 | `link_window` | Mesures d'un lien sur une période, voir [mesures.md](mesures.md) | Toutes les 5 min par lien |
 | `snmp_sample` | Lecture d'un équipement SNMP configuré, voir [mesures.md](mesures.md#relevés-snmp) | Toutes les 5 min par équipement, par défaut |
+| `throughput` | Test de débit facultatif, voir [mesures.md](mesures.md#débit-applicatif-observé) | Une fois par jour et par cible, par défaut |
 | `health` | État de la sonde et de ses collecteurs | Toutes les 5 min et à l'arrêt |
 | `snapshot_page` | Page de l'inventaire complet | Une fois par jour |
 
@@ -160,8 +161,25 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
       }
     },
     {
-      "id": "55555555-5555-4555-8555-555555555555",
+      "id": "88888888-8888-4888-8888-888888888888",
       "seq": 46,
+      "type": "throughput",
+      "at": "2026-01-02T08:05:02Z",
+      "data": {
+        "target": "internet",
+        "path": "internet",
+        "url": "https://debit.exemple.fr/100Mo.bin",
+        "at": "2026-01-02T08:04:41Z",
+        "bytes": 50000000,
+        "duration_ms": 4310,
+        "mbit_s": 92.8,
+        "end": "max_bytes",
+        "cached": false
+      }
+    },
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "seq": 47,
       "type": "health",
       "at": "2026-01-02T08:05:02Z",
       "data": {
@@ -196,7 +214,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 
 - Un `link_window` qui porte `merged` regroupe ce nombre de périodes successives, faute de place sur la sonde. Compteurs, minimum et maximum sont exacts. `median_ns` est la médiane des médianes, `p95_ns` le plus élevé des p95, et `variation_ns` est absent.
 - **Il remplace les périodes du même lien, du même chemin, du même protocole et de la même cible comprises entre `start` et `end`** : certaines ont pu être reçues sans que l'acquittement parvienne à la sonde.
-- `storage.losses` compte ce que la sonde a sacrifié depuis son installation : `link_window`, `snmp_sample`, `health`, `device_state` (suivi d'un inventaire complet), `local_measure`, `observation`, `precision`. `level` vaut `normal`, `high` ou `critical`.
+- `storage.losses` compte ce que la sonde a sacrifié depuis son installation : `link_window`, `snmp_sample`, `throughput`, `health`, `device_state` (suivi d'un inventaire complet), `local_measure`, `observation`, `precision`. `level` vaut `normal`, `high` ou `critical`.
 
 ### Relevé SNMP
 
@@ -205,6 +223,11 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 - Une interface absente de la liste ne fonctionnait pas au moment du relevé, sauf si `truncated` vaut `true`.
 - 256 interfaces au plus par relevé.
 - `printer` et `ups` ne sont présents que pour une imprimante ou un onduleur. 32 consommables au plus.
+
+### Test de débit
+
+- `mbit_s` décrit un téléchargement, pas la capacité du lien. **Absent si inconnu, jamais nul** : `cause` dit pourquoi.
+- Champs, fins et causes : voir [mesures.md](mesures.md#débit-applicatif-observé).
 
 ### État d'un appareil
 
@@ -228,7 +251,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
   "events": [
     {
       "id": "66666666-6666-4666-8666-666666666666",
-      "seq": 47,
+      "seq": 48,
       "type": "snapshot_page",
       "at": "2026-01-02T08:10:01Z",
       "data": {

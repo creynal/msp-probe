@@ -26,6 +26,7 @@ const (
 	TypeDeviceMerged  = "device_merged"          // DeviceMerged
 	TypeLinkWindow    = "link_window"            // measure.Record
 	TypeSample        = "snmp_sample"            // measure.Sample
+	TypeThroughput    = "throughput"             // measure.Download
 	TypeHealth        = "health"                 // Health
 	TypeSnapshotPage  = "snapshot_page"          // SnapshotPage
 )

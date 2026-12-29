@@ -26,7 +26,8 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P19 | validée |
 | P20 | validée |
 | P21 | validée |
-| P22 à P23 | à faire |
+| P22 | validée |
+| P23 | à faire |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -811,3 +812,40 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P22, débit facultatif plafonné.
+
+## P22 — Débit facultatif plafonné (2026-12-29)
+
+**Plateforme** : Ubuntu 24.04 AMD64 natif. Vrais téléchargements HTTPS depuis un serveur sur la boucle locale. Convention de calcul : [mesures.md](mesures.md#débit-applicatif-observé).
+
+| Contrôle exécuté | Résultat |
+|---|---|
+| Conversion d'unités | 12,5 Mo en 1 s : 100 Mbit/s. Préfixes décimaux |
+| Flux lent, muet ou bloqué | Arrêt à `max_duration`. Débit absent si rien n'a été reçu |
+| Interruption par le serveur ou par l'arrêt de la sonde | Consignée, avec le débit de la partie reçue |
+| Limite d'octets | Exacte, que le serveur respecte `Range` ou l'ignore |
+| Redirection, 503, certificat inconnu, port fermé, HTTP simple, destination interdite, proxy de l'environnement | Aucun contournement, cause consignée |
+| Aucun test par défaut | Vérifié sur le service entier, avec une horloge simulée |
+| Fréquence, un seul test à la fois, redémarrage, recul d'horloge | Horloge simulée |
+| 70 défauts introduits volontairement dans une copie | 69 détectés après ajout de tests. Le dernier est masqué par une seconde protection identique |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+
+**Défaut trouvé pendant le développement, corrigé**
+
+- À la limite de durée, un transfert interrompu pouvait être consigné comme un fichier complet.
+
+**Décisions**
+
+- Section `[[throughput]]` absente par défaut. Limites par défaut : 50 Mo, 10 s, une fois par jour. Maximum : 1 Go, 1 min, une fois par heure, quatre cibles.
+- L'hôte de l'API d'ingestion est refusé comme cible.
+- Nouvel événement `throughput` et nouvelle perte `throughput` dans le contrat, à confirmer avec l'équipe de l'API.
+
+**Limites et tests manquants**
+
+- Aucun essai sur un vrai lien Internet ou VPN, ni du débit maximal que la sonde peut elle-même atteindre sur Raspberry Pi.
+- L'heure du test ne se choisit pas : il peut tomber pendant les heures de travail.
+- Si le serveur ignore `Range`, quelques Mo déjà en route peuvent dépasser la limite.
+- ARM64 : compilation seulement.
+
+**Blocages** : aucun.
+
+**Prochaine action** : P23, qualification des livrables.

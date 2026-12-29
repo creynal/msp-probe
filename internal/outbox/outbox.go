@@ -35,6 +35,7 @@ type Change struct {
 	Touched     []uuid.UUID // devices that received an observation
 	Links       []measure.Record
 	Samples     []measure.Sample
+	Downloads   []measure.Download
 	Health      health.Snapshot
 	Storage     health.Storage
 	RecentAfter time.Duration
@@ -102,9 +103,9 @@ func Record(ctx context.Context, tx *sql.Tx, c Change) error {
 	if err := w.found(lastEvent); err != nil {
 		return err
 	}
-	links, samples := c.Links, c.Samples
+	links, samples, downloads := c.Links, c.Samples, c.Downloads
 	if c.Reduced {
-		links, samples = nil, nil
+		links, samples, downloads = nil, nil, nil
 	}
 	for _, l := range links {
 		if err := w.add(TypeLinkWindow, l); err != nil {
@@ -113,6 +114,11 @@ func Record(ctx context.Context, tx *sql.Tx, c Change) error {
 	}
 	for _, v := range samples {
 		if err := w.add(TypeSample, v); err != nil {
+			return err
+		}
+	}
+	for _, d := range downloads {
+		if err := w.add(TypeThroughput, d); err != nil {
 			return err
 		}
 	}

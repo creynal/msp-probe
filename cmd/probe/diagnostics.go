@@ -244,6 +244,9 @@ func limits(cfg config.Config) []string {
 			list = append(list, "SNMPv2c ("+s.Name+") : la communauté circule en clair sur le réseau.")
 		}
 	}
+	for _, t := range cfg.Throughput {
+		list = append(list, fmt.Sprintf("Débit (%s) : jusqu'à %d Mo reçus par jour. Il décrit un téléchargement, pas la capacité du lien.", t.Name, t.DailyMegabytes()))
+	}
 	return list
 }
 

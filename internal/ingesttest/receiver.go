@@ -16,12 +16,13 @@ import (
 
 // Receiver is what the API knows about a probe.
 type Receiver struct {
-	Devices map[uuid.UUID]outbox.DeviceState // present in the inventory
-	New     map[uuid.UUID]int                // novelty notices by device
-	Links   []measure.Record
-	Samples []measure.Sample
-	Health  outbox.Health
-	Refuse  func(outbox.Event) string // optional rejection code
+	Devices   map[uuid.UUID]outbox.DeviceState // present in the inventory
+	New       map[uuid.UUID]int                // novelty notices by device
+	Links     []measure.Record
+	Samples   []measure.Sample
+	Downloads []measure.Download
+	Health    outbox.Health
+	Refuse    func(outbox.Event) string // optional rejection code
 
 	probe, stream uuid.UUID
 	seen          map[uuid.UUID]bool // events already processed
@@ -131,6 +132,12 @@ func (r *Receiver) apply(e outbox.Event) string {
 			return outbox.RejectInvalid
 		}
 		r.Samples = append(r.Samples, v)
+	case outbox.TypeThroughput:
+		var d measure.Download
+		if Strict(e.Data, &d) != nil {
+			return outbox.RejectInvalid
+		}
+		r.Downloads = append(r.Downloads, d)
 	case outbox.TypeHealth:
 		var h outbox.Health
 		if Strict(e.Data, &h) != nil {

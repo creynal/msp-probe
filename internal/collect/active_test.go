@@ -88,6 +88,7 @@ type testSink func(inventory.Observation)
 
 func (testSink) Measure(measure.Record)             {}
 func (testSink) Sample(measure.Sample)              {}
+func (testSink) Download(measure.Download)          {}
 func (s testSink) Emit(o inventory.Observation)     { s(o) }
 func (testSink) Report(string, health.State, error) {}
 

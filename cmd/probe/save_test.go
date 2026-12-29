@@ -20,7 +20,7 @@ import (
 func TestSaveFeedsTheQueue(t *testing.T) {
 	now := time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
 	setClock(t, now)
-	for mode, want := range map[string]outbox.Counts{config.ModeLocal: {}, config.ModeSync: {Pending: 5}} { // novelty, link, reading, health, snapshot
+	for mode, want := range map[string]outbox.Counts{config.ModeLocal: {}, config.ModeSync: {Pending: 6}} { // novelty, link, reading, test, health, snapshot
 		cfg := config.Config{Mode: mode, Storage: config.Storage{StateDir: filepath.Join(t.TempDir(), "state"), MaxMegabytes: 500},
 			Inventory: config.Inventory{Interfaces: []string{"eth0"}, RecentAfter: config.Duration{Duration: 15 * time.Minute}}}
 		s, err := store.Open(t.Context(), cfg.Storage.StateDir, clock)
@@ -33,6 +33,7 @@ func TestSaveFeedsTheQueue(t *testing.T) {
 				Observations: []inventory.Observation{arpFrom(now, "00:11:22:00:00:0a", "192.168.1.10")},
 				Links:        []measure.Record{{Link: "box"}},
 				Samples:      []measure.Sample{{Target: "sw", At: now}},
+				Downloads:    []measure.Download{{Target: "a", At: now}},
 				Health:       health.Snapshot{Service: health.Service{StartedAt: now, Heartbeat: now}},
 			}, health.Storage{})
 		}); err != nil {
@@ -57,5 +58,39 @@ func TestSaveFeedsTheQueue(t *testing.T) {
 		if status, err = readStatus(t.Context(), cfg); err != nil || !strings.Contains(strings.Join(status.Problems, " "), "1 événements refusés") {
 			t.Errorf("problems = %v, %v", status.Problems, err)
 		}
+	}
+}
+
+// Without space left, measures are counted as lost: neither kept nor queued.
+func TestSaveWithoutSpace(t *testing.T) {
+	now := time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
+	setClock(t, now)
+	p := newSite(t, 500e6)
+	if err := p.s.Update(t.Context(), func(tx *sql.Tx) error {
+		if err := save(t.Context(), tx, p.cfg, collect.Batch{
+			Links:     []measure.Record{{Link: "box"}},
+			Samples:   []measure.Sample{{Target: "sw", At: now}},
+			Downloads: []measure.Download{{Target: "a", At: now}, {Target: "b", At: now}},
+			Health:    health.Snapshot{Service: health.Service{StartedAt: now, Heartbeat: now}},
+		}, health.Storage{Level: health.LevelCritical}); err != nil {
+			return err
+		}
+		for _, table := range []string{"link_metrics", "snmp_metrics", "throughput_metrics"} {
+			var n int
+			if err := tx.QueryRow("SELECT count(*) FROM " + table).Scan(&n); err != nil || n != 0 {
+				t.Errorf("%s: %d rows, %v", table, n, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{outbox.TypeLinkWindow, outbox.TypeSample, outbox.TypeThroughput} {
+		if n := p.pending(kind); n != 0 {
+			t.Errorf("%d %s queued", n, kind)
+		}
+	}
+	if l := p.losses(); l[health.LossLinkWindow] != 1 || l[health.LossSample] != 1 || l[health.LossThroughput] != 2 {
+		t.Errorf("losses = %v", l)
 	}
 }

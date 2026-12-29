@@ -24,6 +24,8 @@ type Sink interface {
 	Measure(r measure.Record)
 	// Sample hands over a reading of a managed device.
 	Sample(s measure.Sample)
+	// Download hands over the result of a throughput test.
+	Download(d measure.Download)
 }
 
 // monitor gathers the health of the collectors until it is saved.
@@ -37,6 +39,7 @@ type monitor struct {
 	closed     []health.Listened // finished periods not saved yet
 	links      backlog[measure.Record]
 	samples    backlog[measure.Sample]
+	downloads  backlog[measure.Download]
 	changed    bool // something worth saving soon
 }
 
@@ -77,8 +80,9 @@ func (m *monitor) Report(name string, state health.State, err error) {
 // What is kept while the database cannot be written: half a day with ten
 // links, or a day with one device.
 const (
-	maxLinks   = 1500
-	maxSamples = 300
+	maxLinks     = 1500
+	maxSamples   = 300
+	maxDownloads = 100
 )
 
 // backlog holds results not saved yet, oldest first.
@@ -121,17 +125,27 @@ func (m *monitor) Sample(s measure.Sample) {
 	m.changed = true
 }
 
+// Download implements part of Sink.
+func (m *monitor) Download(d measure.Download) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.downloads.add(d, maxDownloads)
+	m.changed = true
+}
+
 // measured returns the results to save and the function to call once saved.
-func (m *monitor) measured() ([]measure.Record, []measure.Sample, func()) {
+func (m *monitor) measured() ([]measure.Record, []measure.Sample, []measure.Download, func()) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	links, linksDone := m.links.pending()
 	samples, samplesDone := m.samples.pending()
-	return links, samples, func() {
+	downloads, downloadsDone := m.downloads.pending()
+	return links, samples, downloads, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		linksDone()
 		samplesDone()
+		downloadsDone()
 	}
 }
 

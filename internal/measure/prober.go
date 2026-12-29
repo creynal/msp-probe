@@ -267,18 +267,8 @@ func (p *Prober) dns(ctx context.Context, l Link) (time.Duration, error) {
 // https measures a whole new request: name resolution, connection, TLS and
 // headers of the answer. The content is not read.
 func (p *Prober) https(ctx context.Context, l Link) (time.Duration, error) {
-	transport := &http.Transport{
-		Proxy:                  nil, // the path must be the one configured
-		DisableKeepAlives:      true,
-		MaxResponseHeaderBytes: 64 << 10,
-		TLSClientConfig:        &tls.Config{RootCAs: p.Roots, MinVersion: tls.VersionTLS12},
-		// The context given by net/http has neither deadline nor end.
-		DialContext: func(_ context.Context, _, address string) (net.Conn, error) {
-			return p.dialName(ctx, l, address)
-		},
-	}
-	defer transport.CloseIdleConnections()
-	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client, closeIdle := p.client(ctx, l)
+	defer closeIdle()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, l.Target, nil)
 	if err != nil || request.URL.Scheme != "https" {
 		return 0, notSent(CauseLocal)

@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -196,5 +197,67 @@ func TestMeasurementsAreKeptUntilSaved(t *testing.T) {
 			t.Fatal(err)
 		}
 		want(maxLinks+8, 1)
+	})
+}
+
+// Readings and downloads are saved once, even after a failure.
+func TestResultsAreSavedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLab(t, only(newHandle()), "eth0")
+		var mu sync.Mutex
+		samples, downloads := 0, 0
+		write, fail := l.Write, false
+		l.Write = func(ctx context.Context, b Batch) error {
+			mu.Lock()
+			defer mu.Unlock()
+			if fail && len(b.Samples)+len(b.Downloads) > 0 {
+				return errors.New("disk full")
+			}
+			samples, downloads = samples+len(b.Samples), downloads+len(b.Downloads)
+			return write(ctx, b)
+		}
+		more := make(chan int)
+		l.Tasks = append(l.Tasks, func(ctx context.Context, sink Sink) {
+			for {
+				select {
+				case n := <-more:
+					for range n {
+						sink.Sample(measure.Sample{})
+						sink.Download(measure.Download{})
+					}
+				case <-ctx.Done():
+					return
+				}
+			}
+		})
+		l.start()
+		want := func(s, d int) {
+			t.Helper()
+			synctest.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+			if samples != s || downloads != d {
+				t.Errorf("%d readings and %d downloads saved, want %d and %d", samples, downloads, s, d)
+			}
+		}
+		failing := func(v bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			fail = v
+		}
+		more <- 1
+		time.Sleep(3 * time.Minute)
+		want(1, 1)
+		failing(true)
+		more <- maxSamples + 1
+		time.Sleep(3 * time.Minute)
+		want(1, 1)
+		failing(false)
+		time.Sleep(3 * time.Minute)
+		want(1+maxSamples, 1+maxDownloads)
+		if err := l.stop(); err != nil {
+			t.Fatal(err)
+		}
+		want(1+maxSamples, 1+maxDownloads)
 	})
 }

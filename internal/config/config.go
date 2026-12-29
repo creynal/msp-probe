@@ -69,6 +69,7 @@ type Config struct {
 	DHCPWindows  DHCPWindows  `toml:"dhcp_windows"`
 	SNMP         []SNMP       `toml:"snmp"`
 	Links        []Link       `toml:"links"`
+	Throughput   []Throughput `toml:"throughput"`
 	Sync         Sync         `toml:"sync"`
 }
 
@@ -232,6 +233,7 @@ func Parse(data []byte) (Config, error) {
 	}
 	cfg.prepareLinks()
 	cfg.prepareSNMP()
+	cfg.prepareThroughput()
 	if d := &cfg.Directory; d.Enabled() && !d.DNSServer.IsValid() {
 		d.DNSServer = d.Address
 	}
@@ -369,6 +371,7 @@ func (c Config) validate() error {
 		errs = append(errs, c.DHCPWindows.validate()...)
 	}
 	errs = append(errs, c.validateSNMP()...)
+	errs = append(errs, c.validateThroughput()...)
 	return errors.Join(append(errs, c.validateLinks()...)...)
 }
 

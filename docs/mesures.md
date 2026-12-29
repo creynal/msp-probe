@@ -1,6 +1,6 @@
 # Mesures de qualité des liens
 
-Conventions des mesures et de leurs agrégats, appliquées par `internal/measure` et enregistrées dans la table `link_metrics`. Les relevés SNMP sont décrits à la fin.
+Conventions des mesures et de leurs agrégats, appliquées par `internal/measure` et enregistrées dans la table `link_metrics`. Les relevés SNMP et les tests de débit sont décrits à la fin.
 
 ## Ce qui est mesuré
 
@@ -93,3 +93,30 @@ Pendant la suspension qui suit un compte refusé, il n'y a aucun relevé : la di
 - compteur d'octets de 32 bits sur une interface assez rapide pour déborder deux fois : à 5 min d'intervalle, au-delà d'environ 114 Mbit/s. Les équipements récents fournissent des compteurs de 64 bits, utilisés d'office.
 
 Après une panne, la première comparaison couvre toute la durée de la panne.
+
+## Débit applicatif observé
+
+Test facultatif, enregistré dans la table `throughput_metrics` et transmis en événement `throughput`. La sonde télécharge un fichier désigné, sans rien conserver, par une seule connexion HTTPS (HTTP/1.1).
+
+`mbit_s` = octets reçus × 8 / durée en secondes / 1 000 000. Les octets sont ceux du contenu, sans les en-têtes HTTP, TLS et TCP. La durée va de la réception des en-têtes au dernier octet. Le démarrage progressif de TCP est donc inclus.
+
+**Ce n'est pas la capacité maximale du lien.** Le résultat dépend aussi du serveur, de la distance, du processeur de la sonde et du trafic du site au même moment.
+
+| Champ | Sens |
+|---|---|
+| `bytes`, `duration_ms` | Contenu reçu et durée du transfert |
+| `mbit_s` | Absent si le débit est inconnu, jamais nul |
+| `end` | `content` (fichier entier), `max_bytes` ou `max_duration` (limite atteinte, normal), `interrupted`. Absent si le transfert n'a pas commencé |
+| `cause` | Causes des mesures HTTPS, ou celles du tableau suivant |
+| `cached` | Un cache intermédiaire dit avoir servi le fichier (`Age`, `X-Cache`, `Cache-Status`, `Cf-Cache-Status`). `false` ne prouve pas l'absence de cache |
+
+| Cause | Sens |
+|---|---|
+| `interrupted` | Le serveur s'est arrêté avant la fin. `mbit_s` porte sur la partie reçue |
+| `stopped` | La sonde s'arrêtait |
+| `too_short` | Transfert de moins de 200 ms : choisir un fichier ou `max_megabytes` plus grand |
+| `empty` | Aucun contenu |
+| `timeout` | Pas d'en-têtes en 10 s, ou aucun contenu avant `max_duration` |
+| `http_<statut>` | Tout statut autre que 200 ou 206. Les redirections ne sont pas suivies |
+
+**Limite d'octets** : la sonde demande au serveur une plage (`Range`) de cette taille et cesse de lire au-delà. Si le serveur ignore cette demande, quelques Mo déjà en route peuvent arriver en plus, sans être comptés.

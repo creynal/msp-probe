@@ -40,8 +40,9 @@ func (o *office) Write(p []byte) (int, error) {
 	defer o.mu.Unlock()
 	return o.log.Write(p)
 }
-func (o *office) Measure(measure.Record) {}
-func (o *office) Sample(measure.Sample)  {}
+func (o *office) Measure(measure.Record)    {}
+func (o *office) Sample(measure.Sample)     {}
+func (o *office) Download(measure.Download) {}
 func (o *office) Emit(v inventory.Observation) {
 	o.mu.Lock()
 	o.writes++

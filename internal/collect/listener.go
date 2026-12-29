@@ -48,6 +48,7 @@ type Batch struct {
 	Observations []inventory.Observation
 	Links        []measure.Record
 	Samples      []measure.Sample
+	Downloads    []measure.Download
 	Health       health.Snapshot
 }
 
@@ -247,7 +248,7 @@ func (s *session) record(ctx context.Context) error {
 // save writes observations and health together.
 func (s *session) save(ctx context.Context, list []inventory.Observation, stopped bool) error {
 	now := s.Now().UTC()
-	links, samples, measuredDone := s.measured() // first: a later one marks the state as changed
+	links, samples, downloads, measuredDone := s.measured() // first: a later one marks the state as changed
 	collectors, listened, done := s.snapshot()
 	service := health.Service{
 		Version: s.Version, StartedAt: s.started, Heartbeat: now,
@@ -256,7 +257,7 @@ func (s *session) save(ctx context.Context, list []inventory.Observation, stoppe
 	if stopped {
 		service.StoppedAt = &now
 	}
-	if err := s.Write(ctx, Batch{list, links, samples, health.Snapshot{Service: service, Collectors: collectors, Listened: listened}}); err != nil {
+	if err := s.Write(ctx, Batch{list, links, samples, downloads, health.Snapshot{Service: service, Collectors: collectors, Listened: listened}}); err != nil {
 		s.touch()
 		return err
 	}
@@ -268,7 +269,7 @@ func (s *session) save(ctx context.Context, list []inventory.Observation, stoppe
 func (s *session) lost() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.kernelLost.Load() + s.queueLost.Load() + s.tableLost.Load() + s.links.lost + s.samples.lost
+	return s.kernelLost.Load() + s.queueLost.Load() + s.tableLost.Load() + s.links.lost + s.samples.lost + s.downloads.lost
 }
 
 func (s *session) summary() {
