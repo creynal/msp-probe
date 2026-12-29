@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/creynal/msp-probe/internal/inventory"
@@ -48,6 +49,17 @@ func (r *recorder) add(o inventory.Observation) {
 
 // factKey identifies an observation regardless of its date.
 func factKey(o inventory.Observation) string {
+	if len(o.ExternalIDs)+len(o.Attributes)+len(o.Services) == 0 {
+		// The bulk of the traffic, on every frame: worth a shorter way.
+		b := append(strconv.AppendInt(make([]byte, 0, 128), int64(o.Kind), 10), ' ')
+		for _, s := range []string{o.Source, o.Segment, o.MAC} {
+			b = append(strconv.AppendQuote(b, s), ' ')
+		}
+		for _, ip := range o.IPs {
+			b = append(ip.AppendTo(b), ' ')
+		}
+		return string(b)
+	}
 	o.ObservedAt = time.Time{}
 	return fmt.Sprintf("%#v", o) // maps are printed in key order
 }

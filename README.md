@@ -2,7 +2,7 @@
 
 Sonde autonome d'inventaire et de qualité réseau pour MSP, destinée à Debian et Ubuntu 64 bits (AMD64 et ARM64, dont Raspberry Pi). La spécification est dans [AGENTS.md](AGENTS.md), l'avancement dans [docs/progress.md](docs/progress.md).
 
-**État : P22.** `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
+**État : P23, non prête pour la production.** Preuves, chiffres et contrôles ouverts : [docs/qualification.md](docs/qualification.md). `probe run` écoute ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP et LLDP sur les interfaces configurées, tient l'inventaire local et mesure la qualité des liens désignés. L'installation en service et la mise à niveau par le RMM sont décrites dans [docs/exploitation.md](docs/exploitation.md). La transmission à l'API passe par un nœud Tailscale intégré, voir [docs/tailnet.md](docs/tailnet.md). Le contrat proposé à l'API est dans [docs/ingestion.md](docs/ingestion.md).
 
 ## Développement
 
@@ -14,6 +14,7 @@ Prérequis : Go (version minimale dans `go.mod`), un compilateur C pour les test
 make -j4 check          # format, modules, vet, tests, tests -race
 make -j2 build-linux    # dist/probe-linux-amd64 et dist/probe-linux-arm64
 make build-linux VERSION=0.1.0
+scripts/release.sh 0.1.0 # archive pour le RMM, depuis le dernier commit
 ```
 
 Le scénario de référence « box seule » est dans `testdata/box-seule` : des trames synthétiques et l'inventaire JSON attendu. `testdata/voisinage` fait de même pour LLMNR, NetBIOS, SSDP et LLDP. `go test ./cmd/probe -run Replay` les rejoue du décodage jusqu'à la CLI. Après un changement voulu, régénérer avec `-update` et relire le diff du JSON.

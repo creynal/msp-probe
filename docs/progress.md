@@ -27,7 +27,7 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 | P20 | validée |
 | P21 | validée |
 | P22 | validée |
-| P23 | à faire |
+| P23 | à vérifier sur Linux |
 
 ## P00 — Initialisation (2026-12-27)
 
@@ -849,3 +849,27 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : aucun.
 
 **Prochaine action** : P23, qualification des livrables.
+
+## P23 — Qualification des livrables (2026-12-29)
+
+**Plateforme** : Ubuntu 24.04 AMD64 natif et VM Debian 13 AMD64 avec KVM. Résultats complets : [qualification.md](qualification.md).
+
+| Contrôle exécuté | Résultat |
+|---|---|
+| `TestMatrix` : avec ou sans AD, avec ou sans SNMP, deux segments | Tous les appareils visibles détectés, aucun type faux |
+| `TestLoad`, 1 000 appareils simulés | Pic 39 Mo. Processeur : 1,2 % à 20 trames/s, 5,2 % à 100 trames/s |
+| `scripts/release.sh` | Archive reproductible, avec sommes et licences tierces |
+| `scripts/lab-p15.sh amd64` p15, p16 et p17, avec l'archive | 86 contrôles sur 86 |
+| `govulncheck` sur les deux binaires | Aucune vulnérabilité connue |
+| `make fmt-check mod-check vet`, `make -j2 test test-race` | Réussis |
+
+**Écarts**
+
+- Processeur au-dessus de l'objectif de 2 % à 100 trames/s. Profilé et légèrement allégé. Suite à décider après la mesure sur Raspberry Pi.
+- `TestLoad` ne s'exécute que sur demande : la suite ordinaire l'affiche comme ignoré.
+
+**Tests manquants** : ARM64 jamais exécuté, 24 h sur Raspberry Pi 4 avec et sans tsnet, et les autres contrôles ouverts de [qualification.md](qualification.md#contrôles-ouverts). La phase reste ouverte jusque-là.
+
+**Blocages** : Raspberry Pi 4 et machine ARM64 non disponibles.
+
+**Prochaine action** : endurance sur Raspberry Pi 4.

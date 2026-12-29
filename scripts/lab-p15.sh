@@ -13,6 +13,9 @@
 #                                                       vrai agent Net-SNMP ; le dossier contient
 #                                                       snmpd et ses dépendances (Debian 13)
 #
+# LAB_RELEASE=<archive de scripts/release.sh> essaie les fichiers de cette
+# archive, après contrôle des sommes, au lieu de dist/ et deploy/.
+#
 # Sans sudo, et sans rien installer ni modifier sur cette machine. La VM n'a
 # accès ni au LAN ni à Internet. Prérequis : qemu-system, qemu-img, ssh, et
 # pour ARM64 le micrologiciel qemu-efi-aarch64. QEMU_ROOT peut désigner un
@@ -27,8 +30,17 @@ arch=${1:-amd64} phase=${2:-p15} old=b80d5fc # dernière version sans file d'env
 [[ $phase != p1[89] || -n $(ls "${LAB_DEBS:-/nonexistent}"/*.deb 2>/dev/null) ]] || { echo "LAB_DEBS : aucun paquet." >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${LAB_CACHE:-$HOME/.cache/probe-lab}
-case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,24s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
-for a in amd64 arm64; do [[ -x $root/dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a manquant : lancer « make build-linux »." >&2; exit 2; }; done
+case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,27s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+dist=$root/dist deploy=$root/deploy release=
+if [[ -n ${LAB_RELEASE:-} ]]; then
+	release=$(mktemp -d /tmp/probe-lab.XXXXXX)
+	trap 'rm -rf -- "$release"' EXIT
+	(cd "$(dirname "$LAB_RELEASE")" && sha256sum -c --strict "$(basename "$LAB_RELEASE").sha256")
+	tar -xzf "$LAB_RELEASE" -C "$release" --strip-components=1
+	(cd "$release" && sha256sum -c --quiet --strict SHA256SUMS && sed "s/^/Archive : /" VERSION)
+	dist=$release deploy=$release/deploy
+fi
+for a in amd64 arm64; do [[ -x $dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a manquant : lancer « make build-linux »." >&2; exit 2; }; done
 
 prefix=${QEMU_ROOT:-}
 [[ -z $prefix ]] || export LD_LIBRARY_PATH=$prefix/usr/lib/$(uname -m)-linux-gnu PATH=$prefix/usr/bin:$PATH QEMU_MODULE_DIR=$prefix/usr/lib/$(uname -m)-linux-gnu/qemu
@@ -44,20 +56,20 @@ if [[ ! -f $cache/$image ]]; then
 fi
 
 work=$(mktemp -d /tmp/probe-lab.XXXXXX) vm=
-trap '[[ -z $vm ]] || kill "$vm" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "$work"' EXIT
+trap '[[ -z $vm ]] || kill "$vm" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "$work" ${release:+"$release"}' EXIT
 trap 'exit 130' INT TERM HUP
 
 # Fichiers copiés dans la VM.
 mkdir "$work/lab" "$work/old" "$work/seed"
-cp "$root/dist/probe-linux-$arch" "$work/lab/probe"
-cp "$root/dist/probe-linux-$other" "$work/lab/probe-foreign"
-cp "$root/deploy/probe-rmm.sh" "$root/test/vm/guest.sh" "$work/lab/"
+cp "$dist/probe-linux-$arch" "$work/lab/probe"
+cp "$dist/probe-linux-$other" "$work/lab/probe-foreign"
+cp "$deploy/probe-rmm.sh" "$root/test/vm/guest.sh" "$work/lab/"
 git -C "$root" archive "$old" | tar -x -C "$work/old"
 (cd "$work/old" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-X main.version=ancienne" -o "$work/lab/probe-old" ./cmd/probe)
 if [[ $phase == p1[789] ]]; then
 	mkdir -p "$work/lab/repo/dist/lab"
 	cp -r "$root/scripts" "$root/testdata" "$work/lab/repo/"
-	cp "$root/dist/probe-linux-$arch" "$work/lab/repo/dist/lab/probe"
+	cp "$dist/probe-linux-$arch" "$work/lab/repo/dist/lab/probe"
 	(cd "$root" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$work/lab/repo/dist/lab/labtool" ./test/labtool)
 fi
 if [[ $phase == p1[89] ]]; then
