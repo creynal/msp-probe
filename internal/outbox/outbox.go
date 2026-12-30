@@ -127,9 +127,9 @@ func Record(ctx context.Context, tx *sql.Tx, c Change) error {
 		if err != nil {
 			return err
 		}
-		collectors := c.Health.Collectors
-		if collectors == nil {
-			collectors = []health.Collector{}
+		collectors := append([]health.Collector{}, c.Health.Collectors...)
+		for i := range collectors {
+			collectors[i].Message = "" // may name files or addresses of the site
 		}
 		if err := w.add(TypeHealth, Health{c.Health.Service, collectors, counts, c.Storage}); err != nil {
 			return err

@@ -63,8 +63,10 @@ func (p *probe) update(fn func(tx *sql.Tx) error) {
 // write does what the service does with a batch.
 func (p *probe) write(tx *sql.Tx, links []measure.Record, stopped bool, list ...inventory.Observation) error {
 	c := outbox.Change{Links: links, RecentAfter: recentAfter, Health: health.Snapshot{
-		Service:  health.Service{Version: "test", StartedAt: p.run, Heartbeat: p.now},
-		Listened: []health.Listened{{Segment: "eth0", Interval: inventory.Interval{Start: p.run, End: p.now}}},
+		Service: health.Service{Version: "test", StartedAt: p.run, Heartbeat: p.now},
+		// The message is for the technician: it may name files of the site.
+		Collectors: []health.Collector{{Name: health.Directory, State: health.Denied, Cause: health.CauseFile, Message: "/etc/probe/site-secret: missing", Since: p.run}},
+		Listened:   []health.Listened{{Segment: "eth0", Interval: inventory.Interval{Start: p.run, End: p.now}}},
 	}}
 	if stopped {
 		c.Health.Service.StoppedAt = &p.now
@@ -610,6 +612,9 @@ func TestRejectedEventIsIsolated(t *testing.T) {
 	r := ingesttest.New(p.s.Probe().UUID)
 	r.Refuse = func(e outbox.Event) string {
 		if e.Type == outbox.TypeHealth {
+			if text := string(e.Data); !strings.Contains(text, `"cause":"file"`) || strings.Contains(text, "message") || strings.Contains(text, "site-secret") {
+				t.Errorf("health event: %s", text)
+			}
 			return outbox.RejectInvalid
 		}
 		return ""

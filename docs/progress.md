@@ -930,3 +930,13 @@ Aides, erreurs, journaux, `status`, `diagnostics`, tableau d'inventaire, unité 
 **Reste en français** : documentation, noms des fichiers d'exemple, sorties propres aux laboratoires. Les laboratoires cherchent les nouveaux textes, mais n'ont pas été relancés.
 
 `make check` : réussi, tests `-race` compris, exécuté en deux parties. Sur la base d'un LAN réel, mêmes types d'appareils et mêmes champs JSON qu'avant.
+
+## Codes stables dans le JSON (2026-12-30)
+
+- Chaque échec de collecteur porte un code (`cause`) et un texte (`message`). `since` ne change plus quand seul le texte change.
+- `status --json` et `diagnostics --json` passent en `schema_version` 2 : `problems` et `limits` sont des listes d'objets `code`, `subject`, `cause`, `message`. Le rôle et l'état des fichiers sont aussi des codes. Un secret trop ouvert (`exposed`) se distingue d'un fichier invalide.
+- L'événement `health` transmet `cause`, jamais `message`, qui peut contenir des chemins ou des adresses du site.
+- `snmp_sample` : `denied` est remplacé par `credentials`, `permission` et `file`. Le contrat reste en version 1, aucun récepteur n'existant encore.
+- Migration 10 : colonne `collectors.message`. Une version antérieure refuse ensuite la base.
+
+`make check` : réussi, tests `-race` compris, exécuté en deux parties. Migration essayée sur une copie de la base d'un LAN réel : base intègre, mêmes appareils et mêmes types. **Limite** : laboratoires non relancés.

@@ -2,10 +2,14 @@
 package secret
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 )
+
+// ErrExposed means that other accounts can read a secret.
+var ErrExposed = errors.New("accessible to other accounts")
 
 const maxSize = 64 << 10
 
@@ -19,7 +23,7 @@ func ReadFile(path string, private bool) ([]byte, error) {
 		return nil, fmt.Errorf("%s: expected a regular file of at most 64 KiB", path)
 	}
 	if perm := info.Mode().Perm(); private && perm&0o077 != 0 && !managed(path) {
-		return nil, fmt.Errorf("%s: accessible to other accounts (mode %04o), expected 0600", path, perm)
+		return nil, fmt.Errorf("%s: %w (mode %04o), expected 0600", path, ErrExposed, perm)
 	}
 	return os.ReadFile(path)
 }

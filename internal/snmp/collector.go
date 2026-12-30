@@ -182,9 +182,9 @@ func (c *Collector) visit(ctx context.Context, d *device, sink collect.Sink) {
 			d.previous = r // else the next one is compared with an older one
 		}
 		if err == nil && len(r.missing) > 0 {
-			err = failure{health.Partial, "", "missing objects: " + strings.Join(r.missing, ", "), false}
+			err = failure{health.Partial, health.CauseIncomplete, "missing objects: " + strings.Join(r.missing, ", "), false}
 		} else if err == nil && r.truncated {
-			err = failure{health.Partial, "", "more than " + strconv.Itoa(maxInterfaces) + " interfaces, the others are ignored", false}
+			err = failure{health.Partial, health.CauseLimit, "more than " + strconv.Itoa(maxInterfaces) + " interfaces, the others are ignored", false}
 		}
 		if d.Tables && r.listed {
 			c.readTables(ctx, d, r, secrets, sink)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,20 @@ token_file = %q
 	// Useful even before the first start, and changes nothing.
 	d := show("cannot read the database", "absent0: not found", "state directory: missing", "probe token: missing",
 		"192.168.2.0/24: not fully checked", "Reverse DNS not configured")
-	if d.Status != nil {
+	has := func(want finding) {
+		t.Helper()
+		if !slices.ContainsFunc(append(slices.Clone(d.Problems), d.Limits...), func(f finding) bool {
+			return f.Code == want.Code && f.Subject == want.Subject && f.Cause == want.Cause && f.Message != ""
+		}) {
+			t.Errorf("missing %+v in %+v, %+v", want, d.Problems, d.Limits)
+		}
+	}
+	has(finding{Code: problemDatabase})
+	has(finding{Code: problemInterface, Subject: "absent0", Cause: "missing"})
+	has(finding{Code: problemFile, Subject: "sync.token_file", Cause: "missing"})
+	has(finding{Code: limitUnchecked, Subject: "192.168.2.0/24"})
+	has(finding{Code: limitARP})
+	if d.SchemaVersion != 2 || d.Status != nil {
 		t.Error("a status without a database")
 	}
 	if _, err := os.Stat(state); err == nil {
@@ -76,8 +90,8 @@ token_file = %q
 	if err := os.WriteFile(filepath.Join(state, "enroll.key"), []byte("tskey-auth-synthetic-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d = show("probe token: wrong type, size or permissions", "pending enrollment key", "has not recorded anything yet")
-	if d.Status == nil || d.DatabaseBytes == 0 || len(d.Files) != 3 || d.Files[0].State != "ok" {
+	d = show("probe token: accessible to other accounts", "pending enrollment key", "has not recorded anything yet")
+	if d.Status == nil || d.DatabaseBytes == 0 || len(d.Files) != 3 || d.Files[0].Role != "state_dir" || d.Files[0].State != "ok" || d.Files[1].State != "exposed" {
 		t.Errorf("diagnostics = %+v", d)
 	}
 }

@@ -167,19 +167,19 @@ func TestFailures(t *testing.T) {
 		code, text    string
 		final         bool
 	}{
-		{"wrong password", "3", func(_ *agent, x *Target) { secretIn(x.AuthFile, "not-the-password") }, health.Denied, causeDenied, "authentication password or protocol refused", true},
-		{"unknown user", "3", func(_ *agent, x *Target) { x.User = "inconnu" }, health.Denied, causeDenied, "account unknown", true},
-		{"wrong encryption password", "3", func(_ *agent, x *Target) { secretIn(x.PrivFile, "not-the-password") }, health.Unreachable, causeTimeout, "encryption password", false},
-		{"wrong community", Version2c, func(_ *agent, x *Target) { secretIn(x.CommunityFile, "public") }, health.Unreachable, causeTimeout, "community", false},
-		{"nothing listens", "3", func(a *agent, _ *Target) { a.conn.Close() }, health.Unreachable, causeRefused, "no SNMP service", false},
-		{"garbage", "3", func(a *agent, _ *Target) { a.garble([]byte("\x30\x82\xff\xffgarbage")) }, health.Unreachable, causeProtocol, "unreadable", false},
-		{"garbage 2c", Version2c, func(a *agent, _ *Target) { a.garble(make([]byte, 40)) }, health.Unreachable, causeProtocol, "unreadable", false},
+		{"wrong password", "3", func(_ *agent, x *Target) { secretIn(x.AuthFile, "not-the-password") }, health.Denied, health.CauseCredentials, "authentication password or protocol refused", true},
+		{"unknown user", "3", func(_ *agent, x *Target) { x.User = "inconnu" }, health.Denied, health.CauseCredentials, "account unknown", true},
+		{"wrong encryption password", "3", func(_ *agent, x *Target) { secretIn(x.PrivFile, "not-the-password") }, health.Unreachable, health.CauseTimeout, "encryption password", false},
+		{"wrong community", Version2c, func(_ *agent, x *Target) { secretIn(x.CommunityFile, "public") }, health.Unreachable, health.CauseTimeout, "community", false},
+		{"nothing listens", "3", func(a *agent, _ *Target) { a.conn.Close() }, health.Unreachable, health.CauseRefused, "no SNMP service", false},
+		{"garbage", "3", func(a *agent, _ *Target) { a.garble([]byte("\x30\x82\xff\xffgarbage")) }, health.Unreachable, health.CauseProtocol, "unreadable", false},
+		{"garbage 2c", Version2c, func(a *agent, _ *Target) { a.garble(make([]byte, 40)) }, health.Unreachable, health.CauseProtocol, "unreadable", false},
 		{"refused by the device", "3", func(a *agent, _ *Target) {
 			a.alter(func(p *gosnmp.SnmpPacket) *gosnmp.SnmpPacket { p.Error = gosnmp.AuthorizationError; return p })
-		}, health.Denied, causeDenied, "read refused", true},
+		}, health.Denied, health.CausePermission, "read refused", true},
 		{"error of the device", Version2c, func(a *agent, _ *Target) {
 			a.alter(func(p *gosnmp.SnmpPacket) *gosnmp.SnmpPacket { p.Error = gosnmp.GenErr; return p })
-		}, health.Partial, causeProtocol, "error reported", false},
+		}, health.Partial, health.CauseProtocol, "error reported", false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -267,7 +267,7 @@ func TestTricklingDevice(t *testing.T) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	total := a.kinds[gosnmp.GetBulkRequest] + a.kinds[gosnmp.GetRequest]
-	if r == nil || r.listed || f.state != health.Partial || f.code != causeLimit || total != maxRequests {
+	if r == nil || r.listed || f.state != health.Partial || f.code != health.CauseLimit || total != maxRequests {
 		t.Errorf("%d requests, %+v", total, f)
 	}
 }

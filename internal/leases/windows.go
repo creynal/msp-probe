@@ -34,10 +34,12 @@ var columns = []string{"IPAddress", "ClientId", "HostName", "AddressState", "Lea
 // failure is an unusable or incomplete file. It never quotes its content.
 type failure struct {
 	state health.State
+	code  string
 	text  string
 }
 
 func (f failure) Error() string { return f.text }
+func (f failure) Code() string  { return f.code }
 
 type lease struct {
 	ip   netip.Addr
@@ -75,7 +77,7 @@ func open(path string) (*os.File, error) {
 	}
 	// Any local account could otherwise invent devices.
 	if info.Mode().Perm()&0o002 != 0 {
-		return nil, errors.New("file writable by every account")
+		return nil, ErrExposed
 	}
 	return os.Open(path)
 }
@@ -93,13 +95,16 @@ func readFile(path string) ([]byte, error) {
 	return data, err
 }
 
+// ErrExposed means that any account could change the file.
+var ErrExposed = errors.New("file writable by every account")
+
 var macClient = regexp.MustCompile(`^[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2}){5}$`)
 
 // parse reads an export. Only an error about the whole file is returned: an
 // invalid line does not discard the others.
 func parse(data []byte, now time.Time, scopes []netip.Prefix) (*export, error) {
 	invalid := func(format string, args ...any) (*export, error) {
-		return nil, failure{health.Partial, "file refused: " + fmt.Sprintf(format, args...)}
+		return nil, failure{health.Partial, health.CauseFile, "file refused: " + fmt.Sprintf(format, args...)}
 	}
 	if bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
 		return invalid("UTF-16 encoding, expected UTF-8")
@@ -201,11 +206,11 @@ func (e *export) add(record []string, now time.Time, scopes []netip.Prefix) bool
 func (e *export) problem() error {
 	switch {
 	case e.invalid > 0:
-		return failure{health.Partial, fmt.Sprintf("%d lines refused, including line %d", e.invalid, e.first)}
+		return failure{health.Partial, health.CauseIncomplete, fmt.Sprintf("%d lines refused, including line %d", e.invalid, e.first)}
 	case e.cut:
-		return failure{health.Partial, fmt.Sprintf("more than %d leases, the others are ignored: narrow scopes", maxLeases)}
+		return failure{health.Partial, health.CauseLimit, fmt.Sprintf("more than %d leases, the others are ignored: narrow scopes", maxLeases)}
 	case e.outside > 0 && len(e.leases)+e.noMAC == 0:
-		return failure{health.Partial, "no lease in the networks of the site, check scopes"}
+		return failure{health.Partial, health.CauseEmpty, "no lease in the networks of the site, check scopes"}
 	}
 	return nil
 }

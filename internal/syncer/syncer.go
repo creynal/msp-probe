@@ -76,7 +76,7 @@ func (s *Syncer) Run(ctx context.Context, sink Sink) {
 		}
 		f, ok := errors.AsType[*failure](err)
 		if !ok {
-			f = &failure{state: health.Partial, cause: "sending queue unavailable", detail: err}
+			f = &failure{state: health.Partial, code: health.CauseLocal, cause: "sending queue unavailable", detail: err}
 		}
 		wait = s.delay(f)
 		if f.cause != reported {
@@ -123,7 +123,7 @@ func spread(d time.Duration) time.Duration { return d + rand.N(d/4) }
 func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 	c, err := s.Access.load()
 	if err != nil {
-		return false, &failure{kind: refused, state: health.Denied, cause: "unusable credentials", detail: err}
+		return false, &failure{kind: refused, state: health.Denied, code: health.CauseFile, cause: "unusable credentials", detail: err}
 	}
 	if s.refused != nil {
 		if c.digest == s.refusedWith && s.Now().Before(s.refusedUntil) {
@@ -154,7 +154,7 @@ func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 			}
 			switch done := len(response.Accepted) + len(response.Rejected); {
 			case done == 0:
-				return sent, &failure{state: health.Partial, cause: "no event acknowledged by the API"}
+				return sent, &failure{state: health.Partial, code: health.CauseProtocol, cause: "no event acknowledged by the API"}
 			case done < len(b.Events):
 				return true, nil // the API asks to wait for the others
 			}

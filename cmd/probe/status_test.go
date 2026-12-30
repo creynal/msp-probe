@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -45,8 +46,8 @@ func TestStatusLinks(t *testing.T) {
 		return measure.Record{Link: name, Path: "lan", Protocol: measure.ICMP, Target: target, Aggregate: measure.Aggregate{
 			Start: now.Add(-6 * time.Minute), End: now.Add(-time.Minute), Complete: true, Planned: 10, Received: received, Expired: expired, RTT: rtt, Causes: causes}}
 	}
-	links := func(vpn health.State, cause string) []health.Collector {
-		list := []health.Collector{{Name: "capture:eth0", State: health.Healthy, Since: now}, {Name: "link:vpn", State: vpn, Cause: cause, Since: now}}
+	links := func(vpn health.State, cause, message string) []health.Collector {
+		list := []health.Collector{{Name: "capture:eth0", State: health.Healthy, Since: now}, {Name: "link:vpn", State: vpn, Cause: cause, Message: message, Since: now}}
 		for _, name := range []string{"box", "filtered", "renamed"} {
 			list = append(list, health.Collector{Name: "link:" + name, State: health.Healthy, Since: now})
 		}
@@ -94,7 +95,7 @@ func TestStatusLinks(t *testing.T) {
 			}
 		}
 	}
-	save(links(health.Healthy, ""),
+	save(links(health.Healthy, "", ""),
 		record("box", "192.168.1.1", 9, 1, &measure.RTT{Median: 1500 * time.Microsecond}, map[string]int{"timeout": 1}),
 		record("filtered", "192.168.1.2", 0, 10, nil, map[string]int{"timeout": 10}),
 		record("vpn", "192.168.1.3", 10, 0, &measure.RTT{}, nil),
@@ -108,7 +109,7 @@ func TestStatusLinks(t *testing.T) {
 		"debit (internet): 92.8 Mbit/s, 50.0 MB in 4.3 s, served from a cache, 1 h 00 min ago",
 		"cut (internet): unknown, 0.0 MB in 0.0 s, too_short, 0 s ago", "changed: no result yet", "throughput cut: pending",
 		"printer: no_paper, door_open", "UPS: source battery, battery normal, charge 80%, runtime 17 min")
-	save(links(health.Unreachable, measure.CauseInterface))
+	save(links(health.Unreachable, measure.CauseInterface, "interface missing or down"))
 	show(exitDegraded, "link vpn: unreachable (interface missing or down)")
 }
 
@@ -153,13 +154,17 @@ discovery_segments = ["192.168.1.0/24"]
 	defer s.Close()
 	show(0, exitDegraded, "has not recorded anything yet")
 
-	save := func(now int, stopped bool, captureState health.State, cause string, lastFrame int, devices ...string) {
+	save := func(now int, stopped bool, captureState health.State, message string, lastFrame int, devices ...string) {
 		t.Helper()
 		heard := at(lastFrame)
+		code := ""
+		if message != "" {
+			code = health.CauseInterface
+		}
 		snapshot := health.Snapshot{
 			Service: health.Service{Version: "test", StartedAt: at(0), Heartbeat: at(now)},
 			Collectors: []health.Collector{
-				{Name: "capture:eth0", State: captureState, Cause: cause, Since: at(0), LastSuccess: &heard},
+				{Name: "capture:eth0", State: captureState, Cause: code, Message: message, Since: at(0), LastSuccess: &heard},
 				{Name: "capture:gone0", State: health.Unreachable, Since: at(0)}, // no longer configured
 				{Name: "discovery", State: health.Healthy, Since: at(1), LastSuccess: &heard},
 			},
@@ -198,6 +203,21 @@ discovery_segments = ["192.168.1.0/24"]
 	show(40, exitDegraded, "capture eth0: no frame received for 30 min", "2 undetermined")
 	save(41, false, health.Unreachable, "network is down", 10)
 	show(41, exitDegraded, "capture eth0: unreachable (network is down)")
+	clock = func() time.Time { return at(41) }
+	var degraded bytes.Buffer
+	run([]string{"status", "--json", "--config", configPath}, &degraded, io.Discard)
+	var coded struct {
+		SchemaVersion int `json:"schema_version"`
+		Problems      []finding
+		Collectors    []health.Collector
+	}
+	if err := json.Unmarshal(degraded.Bytes(), &coded); err != nil {
+		t.Fatal(err)
+	}
+	want := finding{Code: problemCollector, Subject: "capture:eth0", Cause: "interface", Message: "capture eth0: unreachable (network is down)"}
+	if coded.SchemaVersion != 2 || len(coded.Problems) != 1 || coded.Problems[0] != want || coded.Collectors[0].Cause != "interface" || coded.Collectors[0].Message != "network is down" {
+		t.Errorf("JSON = %s", &degraded)
+	}
 
 	// Back for long enough: only the silent device is reported as gone.
 	save(60, false, health.Healthy, "", 60, a)
@@ -216,7 +236,7 @@ discovery_segments = ["192.168.1.0/24"]
 	}
 	var got struct {
 		Healthy, Running bool
-		Problems         []string
+		Problems         []finding
 		Collectors       []struct{ Name, State string }
 		Devices          map[string]int
 		Sync             struct{ Enabled bool }
@@ -224,7 +244,7 @@ discovery_segments = ["192.168.1.0/24"]
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Healthy || got.Running || len(got.Problems) != 1 || len(got.Collectors) != 6 || got.Devices["stale"] != 1 || got.Sync.Enabled {
+	if got.Healthy || got.Running || len(got.Problems) != 1 || got.Problems[0].Code != problemStopped || len(got.Collectors) != 6 || got.Devices["stale"] != 1 || got.Sync.Enabled {
 		t.Errorf("JSON = %s", &stdout)
 	}
 	if strings.Contains(stdout.String(), a) || strings.Contains(stdout.String(), "192.168.1.10") {

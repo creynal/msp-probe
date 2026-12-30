@@ -2,7 +2,6 @@ package measure
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"time"
@@ -107,6 +106,6 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 		if d.Cause == CausePermission {
 			state = health.Denied
 		}
-		sink.Report(name, state, errors.New(d.Cause))
+		sink.Report(name, state, health.Fault(d.Cause, notSentText(d.Cause)))
 	}
 }

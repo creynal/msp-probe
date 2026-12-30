@@ -69,13 +69,15 @@ type Computer struct {
 // failure tells how bad an error is, for the health of the collector.
 type failure struct {
 	state health.State
-	cause string
+	code  string
+	text  string
 }
 
-func (f failure) Error() string { return f.cause }
+func (f failure) Error() string { return f.text }
+func (f failure) Code() string  { return f.code }
 
-func unreachable(format string, args ...any) error {
-	return failure{health.Unreachable, fmt.Sprintf(format, args...)}
+func unreachable(code, format string, args ...any) error {
+	return failure{health.Unreachable, code, fmt.Sprintf(format, args...)}
 }
 
 type credentials struct {
@@ -87,23 +89,23 @@ type credentials struct {
 func (a Access) load() (c credentials, err error) {
 	text, err := secret.ReadFile(a.PasswordFile, true)
 	if err != nil {
-		return c, failure{health.Denied, err.Error()}
+		return c, failure{health.Denied, health.CauseFile, err.Error()}
 	}
 	// A space may belong to the password, unlike the end of the line.
 	c.password = strings.TrimRight(string(text), "\r\n")
 	if c.password == "" || strings.ContainsAny(c.password, "\r\n\x00") {
-		return c, failure{health.Denied, a.PasswordFile + ": expected a password on a single line"}
+		return c, failure{health.Denied, health.CauseFile, a.PasswordFile + ": expected a password on a single line"}
 	}
 	hash := sha256.New()
 	fmt.Fprintf(hash, "%d:%s", len(text), text)
 	if a.CAFile != "" {
 		text, err := secret.ReadFile(a.CAFile, false)
 		if err != nil {
-			return c, unreachable("%v", err)
+			return c, unreachable(health.CauseFile, "%v", err)
 		}
 		c.roots = x509.NewCertPool()
 		if !c.roots.AppendCertsFromPEM(text) {
-			return c, unreachable("%s: no readable CA certificate", a.CAFile)
+			return c, unreachable(health.CauseFile, "%s: no readable CA certificate", a.CAFile)
 		}
 		hash.Write(text)
 	}
@@ -133,7 +135,7 @@ func (a Access) read(ctx context.Context, c credentials) ([]Computer, error) {
 	defer cancel()
 	raw, err := (&net.Dialer{Timeout: connectWithin}).DialContext(ctx, "tcp", a.Address.String())
 	if err != nil {
-		return nil, unreachable("cannot connect: %v", err)
+		return nil, unreachable(health.NetworkCode(err), "cannot connect: %v", err)
 	}
 	defer raw.Close()
 	defer context.AfterFunc(ctx, func() { raw.Close() })()
@@ -143,9 +145,13 @@ func (a Access) read(ctx context.Context, c credentials) ([]Computer, error) {
 	defer done()
 	if err := secure.HandshakeContext(handshake); err != nil {
 		if _, refused := errors.AsType[*tls.CertificateVerificationError](err); refused {
-			return nil, unreachable("certificate refused: %v", err)
+			return nil, unreachable(health.CauseCertificate, "certificate refused: %v", err)
 		}
-		return nil, unreachable("TLS failed: %v", err)
+		code := health.NetworkCode(err)
+		if code == health.CauseProtocol {
+			code = health.CauseTLS
+		}
+		return nil, unreachable(code, "TLS failed: %v", err)
 	}
 	conn := ldap.NewConn(secure, true)
 	conn.SetTimeout(answerWithin)
@@ -174,17 +180,17 @@ func (a Access) read(ctx context.Context, c credentials) ([]Computer, error) {
 		next, _ := ldap.FindControl(result.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging)
 		more := next != nil && len(next.Cookie) > 0
 		if len(list) > maxComputers || more && len(list) == maxComputers {
-			return list[:maxComputers], failure{health.Partial, fmt.Sprintf("more than %d computers, narrow base_dn", maxComputers)}
+			return list[:maxComputers], failure{health.Partial, health.CauseLimit, fmt.Sprintf("more than %d computers, narrow base_dn", maxComputers)}
 		}
 		if !more {
 			if len(list) == 0 {
-				return nil, failure{health.Partial, "no readable computer under base_dn"}
+				return nil, failure{health.Partial, health.CauseEmpty, "no readable computer under base_dn"}
 			}
 			return list, nil
 		}
 		paging.SetCookie(next.Cookie)
 	}
-	return list, failure{health.Partial, "endless paging"}
+	return list, failure{health.Partial, health.CauseProtocol, "endless paging"}
 }
 
 // parse leaves out the accounts prepared for a computer that never joined.
@@ -207,20 +213,20 @@ func parse(e *ldap.Entry) (Computer, bool) {
 func describe(err error) error {
 	e, ok := errors.AsType[*ldap.Error](err)
 	if !ok {
-		return unreachable("exchange interrupted: %v", err)
+		return unreachable(health.NetworkCode(err), "exchange interrupted: %v", err)
 	}
 	switch e.ResultCode {
 	case ldap.LDAPResultInvalidCredentials, ldap.LDAPResultInappropriateAuthentication, ldap.LDAPResultStrongAuthRequired:
-		return failure{health.Denied, "account or password refused"}
+		return failure{health.Denied, health.CauseCredentials, "account or password refused"}
 	case ldap.LDAPResultInsufficientAccessRights:
-		return failure{health.Denied, "read access refused"}
+		return failure{health.Denied, health.CausePermission, "read access refused"}
 	case ldap.LDAPResultNoSuchObject, ldap.LDAPResultReferral:
-		return failure{health.Partial, "base_dn not found on this controller"}
+		return failure{health.Partial, health.CauseNotFound, "base_dn not found on this controller"}
 	case ldap.LDAPResultSizeLimitExceeded, ldap.LDAPResultTimeLimitExceeded, ldap.LDAPResultAdminLimitExceeded:
-		return failure{health.Partial, "server limit reached"}
+		return failure{health.Partial, health.CauseLimit, "server limit reached"}
 	}
 	if e.ResultCode < ldap.ErrorNetwork {
-		return unreachable("LDAP error %d", e.ResultCode)
+		return unreachable(health.CauseProtocol, "LDAP error %d", e.ResultCode)
 	}
-	return unreachable("exchange interrupted: %v", e.Err)
+	return unreachable(health.NetworkCode(e.Err), "exchange interrupted: %v", e.Err)
 }

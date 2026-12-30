@@ -68,7 +68,7 @@ func TestDownloadTargets(t *testing.T) {
 	if got := downloads(cfg); len(got) != 1 || got[0] != want {
 		t.Errorf("targets = %+v", got)
 	}
-	if text := strings.Join(limits(cfg), "\n"); !strings.Contains(text, "Throughput (internet): up to 50 MB received per day") {
+	if text := messages(limits(cfg)); !strings.Contains(text, "Throughput (internet): up to 50 MB received per day") {
 		t.Errorf("limits:\n%s", text)
 	}
 }

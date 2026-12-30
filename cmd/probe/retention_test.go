@@ -304,6 +304,14 @@ func TestDiskFull(t *testing.T) {
 	}
 }
 
+func messages(list []finding) string {
+	var texts []string
+	for _, f := range list {
+		texts = append(texts, f.Message)
+	}
+	return strings.Join(texts, "|")
+}
+
 func TestStatusStorage(t *testing.T) {
 	now := time.Date(2026, 1, 2, 8, 0, 0, 0, time.UTC)
 	setClock(t, now)
@@ -312,8 +320,11 @@ func TestStatusStorage(t *testing.T) {
 		{Kind: health.LossPrecision, Count: 50, Last: now}}}}
 	s.judgeStorage()
 	want := "local storage full, collection reduced|out of space, link measurements lost: 12 in total, last 1 h 00 min ago"
-	if got := strings.Join(s.Problems, "|"); got != want {
+	if got := messages(s.Problems); got != want {
 		t.Errorf("problems = %q", got)
+	}
+	if s.Problems[0].Code != problemStorageCritical || s.Problems[1].Code != problemDataLost || s.Problems[1].Subject != health.LossLinkWindow {
+		t.Errorf("codes = %+v", s.Problems)
 	}
 	for _, f := range []string{"Storage: 400.0 MB of 440", "measurements grouped by hour: 50", "health states not sent: 3"} {
 		if !strings.Contains(s.text(), f) {

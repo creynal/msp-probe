@@ -210,6 +210,29 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 }
 ```
 
+### État des collecteurs
+
+- `state` : `healthy`, `partial`, `unreachable`, `denied`, `disabled`, `pending`. `since` date le dernier changement de `state` ou de `cause`.
+- `cause` : code stable, absent si le collecteur est sain ou si la cause n'est pas connue. Pour `link:` et `throughput:`, ce sont les causes de [mesures.md](mesures.md#causes).
+
+| `cause` | Sens |
+|---|---|
+| `permission` | Capacité `CAP_NET_RAW` manquante, ou droit de lecture insuffisant pour le compte |
+| `credentials` | Compte, mot de passe, jeton, certificat de la sonde ou clé d'enrôlement refusés |
+| `file` | Fichier absent, illisible, trop ouvert ou invalide |
+| `interface` | Interface absente, coupée, non Ethernet ou sans adresse dans le segment |
+| `timeout`, `refused`, `reset`, `no_route`, `unreachable` | Échec réseau |
+| `resolution` | Le serveur DNS ne donne pas de réponse valide |
+| `certificate`, `tls` | Certificat du serveur refusé, échec TLS |
+| `protocol`, `http_<statut>`, `redirect` | Réponse illisible ou inattendue, statut HTTP, redirection refusée |
+| `limit` | Limite de la sonde ou du serveur atteinte : résultat tronqué |
+| `not_found` | Élément inconnu du serveur : `base_dn`, API absente du réseau privé |
+| `empty`, `incomplete`, `outdated` | Rien d'exploitable, une partie manque, données trop anciennes |
+| `not_enrolled`, `approval`, `revoked` | Sonde non enrôlée, en attente d'approbation, identité Tailscale révoquée ou expirée |
+| `local` | Autre problème de la sonde ou de sa machine |
+
+**Un code publié ne change jamais de sens, mais de nouveaux codes peuvent apparaître.** Face à un code inconnu, le récepteur se fie à `state`. Le détail lisible n'est pas transmis, car il peut contenir des chemins ou des adresses du site : `probe status` l'affiche sur place.
+
 ### Mesures regroupées et stockage
 
 - Un `link_window` qui porte `merged` regroupe ce nombre de périodes successives, faute de place sur la sonde. Compteurs, minimum et maximum sont exacts. `median_ns` est la médiane des médianes, `p95_ns` le plus élevé des p95, et `variation_ns` est absent.

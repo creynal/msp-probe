@@ -9,6 +9,8 @@ import (
 
 	"golang.org/x/net/bpf"
 	"golang.org/x/sys/unix"
+
+	"github.com/creynal/msp-probe/internal/health"
 )
 
 type handle struct {
@@ -30,11 +32,11 @@ func open(name string) (int, *os.File, *net.Interface, error) {
 	iface, err := net.InterfaceByName(name)
 	switch {
 	case err != nil:
-		err = errors.New("interface not found")
+		err = health.Fault(health.CauseInterface, "interface not found")
 	case iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) != 6:
-		err = errors.New("not an Ethernet interface")
+		err = health.Fault(health.CauseInterface, "not an Ethernet interface")
 	case iface.Flags&net.FlagUp == 0:
-		err = errors.New("interface down")
+		err = health.Fault(health.CauseInterface, "interface down")
 	}
 	if err != nil {
 		file.Close()
@@ -123,6 +125,9 @@ func (h *handle) Read(buffer []byte) (int, error) {
 		}
 		if errors.Is(failure, unix.EINTR) {
 			continue
+		}
+		if errors.Is(failure, unix.ENETDOWN) || errors.Is(failure, unix.ENODEV) || errors.Is(failure, unix.ENXIO) {
+			return 0, health.Fault(health.CauseInterface, failure.Error())
 		}
 		if failure != nil {
 			return 0, failure

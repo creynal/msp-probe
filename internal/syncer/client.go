@@ -34,9 +34,10 @@ const (
 type Dialer func(ctx context.Context, network, address string) (net.Conn, error)
 
 // TransportError explains why the private transport is not available. The
-// cause is stable, the detail is only for the log.
+// detail is only for the log.
 type TransportError struct {
 	State  health.State
+	Code   string
 	Cause  string
 	Detail error
 }
@@ -59,12 +60,14 @@ const (
 type failure struct {
 	kind       kind
 	state      health.State
+	code       string
 	cause      string
 	retryAfter time.Duration // zero if the API does not say
 	detail     error
 }
 
 func (f *failure) Error() string { return f.cause }
+func (f *failure) Code() string  { return f.code }
 
 // client serves one series of requests.
 type client struct {
@@ -152,36 +155,36 @@ func (c *client) send(ctx context.Context, b outbox.Batch) (outbox.Response, err
 }
 
 func badResponse(err error) *failure {
-	return &failure{state: health.Partial, cause: outbox.ErrResponse.Error(), detail: err}
+	return &failure{state: health.Partial, code: health.CauseProtocol, cause: outbox.ErrResponse.Error(), detail: err}
 }
 
 func (c *client) unreachable(err error) *failure {
-	f := &failure{state: health.Unreachable, cause: "API unreachable", detail: err}
+	f := &failure{state: health.Unreachable, code: health.CauseUnreachable, cause: "API unreachable", detail: err}
 	var certificate *tls.CertificateVerificationError
 	var op *net.OpError
 	if e, ok := errors.AsType[*TransportError](err); ok {
-		f.state, f.cause, f.detail = e.State, e.Cause, e.Detail
+		f.state, f.code, f.cause, f.detail = e.State, e.Code, e.Cause, e.Detail
 		return f
 	}
 	switch {
 	case errors.As(err, &certificate):
-		f.cause = "API certificate refused"
+		f.code, f.cause = health.CauseCertificate, "API certificate refused"
 	case c.hasCert && errors.As(err, &op) && op.Op == "remote error": // TLS alert
-		f.kind, f.state, f.cause = refused, health.Denied, "probe certificate refused by the API"
+		f.kind, f.state, f.code, f.cause = refused, health.Denied, health.CauseCredentials, "probe certificate refused by the API"
 	case errors.Is(err, context.DeadlineExceeded):
-		f.cause = "no response from the API in time"
+		f.code, f.cause = health.CauseTimeout, "no response from the API in time"
 	}
 	return f
 }
 
 func statusFailure(r *http.Response) *failure {
 	code := strconv.Itoa(r.StatusCode)
-	f := &failure{state: health.Partial, cause: "HTTP " + code + " response from the API", detail: errors.New(r.Proto + " " + code)}
+	f := &failure{state: health.Partial, code: "http_" + code, cause: "HTTP " + code + " response from the API", detail: errors.New(r.Proto + " " + code)}
 	switch {
 	case r.StatusCode == http.StatusBadRequest:
 		f.kind, f.cause = malformed, "batch refused by the API (400)"
 	case r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden:
-		f.kind, f.state, f.cause = refused, health.Denied, "authentication refused by the API ("+code+")"
+		f.kind, f.state, f.code, f.cause = refused, health.Denied, health.CauseCredentials, "authentication refused by the API ("+code+")"
 	case r.StatusCode == http.StatusConflict:
 		f.kind, f.cause = conflict, "numbers already used, new stream (409)"
 	case r.StatusCode == http.StatusRequestEntityTooLarge:
@@ -191,7 +194,7 @@ func statusFailure(r *http.Response) *failure {
 	case r.StatusCode >= 500:
 		f.state = health.Unreachable
 	case r.StatusCode >= 300 && r.StatusCode < 400:
-		f.cause = "redirect refused"
+		f.code, f.cause = health.CauseRedirect, "redirect refused"
 	}
 	return f
 }

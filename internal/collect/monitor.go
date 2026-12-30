@@ -51,11 +51,11 @@ func newMonitor(now func() time.Time, gap time.Duration) *monitor {
 // Report implements part of Sink.
 func (m *monitor) Report(name string, state health.State, err error) {
 	at := m.now().UTC()
-	cause := ""
+	cause, message := health.CodeOf(err), ""
 	if err == nil {
 		state = health.Healthy
 	} else {
-		cause = strings.ReplaceAll(err.Error(), "\n", " ; ")
+		message = strings.ReplaceAll(err.Error(), "\n", " ; ")
 		if errors.Is(err, capture.ErrPermission) {
 			state = health.Denied
 		}
@@ -69,6 +69,10 @@ func (m *monitor) Report(name string, state health.State, err error) {
 	}
 	if c.State != state || c.Cause != cause {
 		c.State, c.Cause, c.Since = state, cause, at
+		m.changed = true
+	}
+	if c.Message != message {
+		c.Message = message
 		m.changed = true
 	}
 	// Opening an interface proves nothing: heard dates the success.

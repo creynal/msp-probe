@@ -201,7 +201,7 @@ func TestForget(t *testing.T) {
 			}
 			f.now = start.Add(60 * day)
 			f.listened("eth0", f.now.Add(-10*day), f.now)
-			f.exec("INSERT INTO collectors VALUES ('directory', ?, '', 0, ?)", tt.state, f.now.Add(-tt.last).UnixMilli())
+			f.exec("INSERT INTO collectors (name, state, cause, since, last_success) VALUES ('directory', ?, '', 0, ?)", tt.state, f.now.Add(-tt.last).UnixMilli())
 			f.purge()
 			if n := f.count("devices"); n != tt.want {
 				t.Errorf("%d devices, want %d", n, tt.want)

@@ -2,7 +2,6 @@ package measure
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"sync"
@@ -125,7 +124,7 @@ func (r *Runner) watch(ctx context.Context, l Link, sink Sink) {
 		if result.Cause == CausePermission {
 			state = health.Denied
 		}
-		sink.Report(health.LinkPrefix+l.Name, state, errors.New(result.Cause))
+		sink.Report(health.LinkPrefix+l.Name, state, health.Fault(result.Cause, notSentText(result.Cause)))
 	}
 }
 

@@ -68,7 +68,7 @@ func (r *Resolver) Run(ctx context.Context, sink Sink) {
 	})
 }
 
-var errDNSDown = errors.New("no valid answer from the DNS server")
+var errDNSDown = health.Fault(health.CauseResolution, "no valid answer from the DNS server")
 
 func (r *Resolver) round(ctx context.Context, next map[question]time.Time, sink Sink) (answers int, err error) {
 	known, err := r.Known(ctx)

@@ -57,16 +57,6 @@ type Target struct {
 	Every         time.Duration
 }
 
-// Causes of a failed reading.
-const (
-	causeTimeout  = "timeout"
-	causeRefused  = "refused" // nothing listens there
-	causeDenied   = "denied"
-	causeProtocol = "protocol"
-	causeLimit    = "limit"
-	causeLocal    = "local"
-)
-
 // failure tells how bad an error is. The messages of the library are left
 // out: they may hold a part of the exchange.
 type failure struct {
@@ -77,6 +67,7 @@ type failure struct {
 }
 
 func (f failure) Error() string { return f.text }
+func (f failure) Code() string  { return f.code }
 
 type credentials struct {
 	community, auth, priv string
@@ -91,12 +82,12 @@ func (t Target) load() (c credentials, err error) {
 		}
 		text, fileErr := secret.ReadFile(path, true)
 		if fileErr != nil {
-			err = failure{health.Denied, causeDenied, fileErr.Error(), false}
+			err = failure{health.Denied, health.CauseFile, fileErr.Error(), false}
 			return
 		}
 		*value = strings.TrimRight(string(text), "\r\n")
 		if len(*value) < least || strings.ContainsAny(*value, "\r\n\x00") {
-			err = failure{health.Denied, causeDenied, fmt.Sprintf("%s: expected a single line of at least %d characters", path, least), false}
+			err = failure{health.Denied, health.CauseFile, fmt.Sprintf("%s: expected a single line of at least %d characters", path, least), false}
 		}
 		fmt.Fprintf(hash, "%d:%s", len(text), text)
 	}
@@ -216,7 +207,7 @@ func (t Target) open(ctx context.Context, c credentials) (*session, error) {
 		}
 	}
 	if err := g.Connect(); err != nil {
-		return nil, failure{health.Unreachable, causeLocal, "cannot open a socket on this machine", false}
+		return nil, failure{health.Unreachable, health.CauseLocal, "cannot open a socket on this machine", false}
 	}
 	w := &wire{Conn: g.Conn, requests: maxRequests, left: maxRead}
 	g.Conn = w
@@ -262,25 +253,25 @@ func (s *session) check(p *gosnmp.SnmpPacket, err error) error {
 		switch p.Error {
 		case gosnmp.NoError:
 			if p.PDUType != gosnmp.GetResponse {
-				return failure{health.Unreachable, causeProtocol, "unexpected response", false}
+				return failure{health.Unreachable, health.CauseProtocol, "unexpected response", false}
 			}
 			return nil
 		case gosnmp.AuthorizationError, gosnmp.NoAccess:
-			return failure{health.Denied, causeDenied, "read refused to this account by the device", true}
+			return failure{health.Denied, health.CausePermission, "read refused to this account by the device", true}
 		}
-		return failure{health.Partial, causeProtocol, "error reported by the device: " + p.Error.String(), false}
+		return failure{health.Partial, health.CauseProtocol, "error reported by the device: " + p.Error.String(), false}
 	}
 	if s.Context.Err() == nil {
 		if text := s.refusal(); text != "" {
-			return failure{health.Denied, causeDenied, text, true}
+			return failure{health.Denied, health.CauseCredentials, text, true}
 		}
 	}
 	timeout := net.Error(nil)
 	switch {
 	case errors.Is(err, errLimit) || s.wire.requests < 0 || s.wire.left <= 0:
-		return failure{health.Partial, causeLimit, "device too large or too verbose, read interrupted", false}
+		return failure{health.Partial, health.CauseLimit, "device too large or too verbose, read interrupted", false}
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return failure{health.Unreachable, causeRefused, "no SNMP service at this address", false}
+		return failure{health.Unreachable, health.CauseRefused, "no SNMP service at this address", false}
 	case errors.Is(err, gosnmp.ErrMaxRetriesExceeded), errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
 		text := "no answer: device off, filtering or community refused"
 		if s.Version == gosnmp.Version3 {
@@ -289,11 +280,11 @@ func (s *session) check(p *gosnmp.SnmpPacket, err error) error {
 				text = "the device answers but ignores the request: check the encryption password"
 			}
 		}
-		return failure{health.Unreachable, causeTimeout, text, false}
+		return failure{health.Unreachable, health.CauseTimeout, text, false}
 	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.EPERM):
-		return failure{health.Unreachable, causeLocal, "no route, or sending refused by this machine", false}
+		return failure{health.Unreachable, health.CauseLocal, "no route, or sending refused by this machine", false}
 	}
-	return failure{health.Unreachable, causeProtocol, "unreadable or unauthentic response", false}
+	return failure{health.Unreachable, health.CauseProtocol, "unreadable or unauthentic response", false}
 }
 
 // absent reports that the device has no such object.
@@ -409,7 +400,7 @@ func (t Target) read(ctx context.Context, c credentials, now func() time.Time) (
 	r := &reading{at: now(), description: clean(octets(system[oidDescription])), name: clean(octets(system[oidName]))}
 	uptime, ok := number(system[oidUptime])
 	if !ok || uptime > 1<<32-1 {
-		return nil, failure{health.Partial, causeDenied, "unreadable identity: SNMP view of the account too narrow", false}
+		return nil, failure{health.Partial, health.CausePermission, "unreadable identity: SNMP view of the account too narrow", false}
 	}
 	r.uptime = uint32(uptime)
 	r.object, _ = system[oidObject].Value.(string)

@@ -150,7 +150,7 @@ func (v *Verifier) discover(ctx context.Context, budget <-chan time.Time) error 
 		}
 	}
 	if slices.Contains(covered, false) {
-		errs = append(errs, errors.New("no local interface with an address in the segment"))
+		errs = append(errs, health.Fault(health.CauseInterface, "no local interface with an address in the segment"))
 	}
 	return errors.Join(errs...)
 }

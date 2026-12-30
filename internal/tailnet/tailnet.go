@@ -57,8 +57,8 @@ type Transport struct {
 	server *tsnet.Server
 }
 
-func failure(state health.State, cause string, detail error) error {
-	return &syncer.TransportError{State: state, Cause: cause, Detail: detail}
+func failure(state health.State, code, cause string, detail error) error {
+	return &syncer.TransportError{State: state, Code: code, Cause: cause, Detail: detail}
 }
 
 // Dial connects to a node of the tailnet, designated by its full name. The
@@ -83,7 +83,7 @@ func (t *Transport) Dial(ctx context.Context, _, address string) (net.Conn, erro
 	}
 	target, ok := lookup(status, host)
 	if !ok {
-		return nil, failure(health.Unreachable, "API absent from the private network, or not allowed for this probe", nil)
+		return nil, failure(health.Unreachable, health.CauseNotFound, "API absent from the private network, or not allowed for this probe", nil)
 	}
 	source, ok := sameFamily(status.TailscaleIPs, target)
 	if !ok {
@@ -126,15 +126,15 @@ func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
 	enrolled := err == nil
 	key, err := readKey(keyPath)
 	if err != nil {
-		return nil, failure(health.Denied, "unusable enrollment key", err)
+		return nil, failure(health.Denied, health.CauseFile, "unusable enrollment key", err)
 	}
 	if t.server == nil {
 		if key == "" && !enrolled {
-			return nil, failure(health.Denied, "probe not enrolled, enrollment key expected", nil) // nothing was emitted
+			return nil, failure(health.Denied, health.CauseNotEnrolled, "probe not enrolled, enrollment key expected", nil) // nothing was emitted
 		}
 		if err := t.start(ctx, dir, key); err != nil {
 			t.stop()
-			return nil, failure(health.Partial, "cannot start the private transport", err)
+			return nil, failure(health.Partial, health.CauseLocal, "cannot start the private transport", err)
 		}
 	}
 	status, err := t.server.Up(ctx)
@@ -144,11 +144,11 @@ func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
 	// A key without the tag would give the rights of a person.
 	if status.Self == nil || status.Self.Tags == nil || !slices.Equal(status.Self.Tags.AsSlice(), []string{Tag}) {
 		t.stop()
-		return nil, failure(health.Denied, "Tailscale identity without the single tag "+Tag, nil)
+		return nil, failure(health.Denied, health.CauseCredentials, "Tailscale identity without the single tag "+Tag, nil)
 	}
 	if !enrolled {
 		if err := os.WriteFile(marker, nil, 0o600); err != nil {
-			return nil, failure(health.Partial, "cannot save the enrollment", err)
+			return nil, failure(health.Partial, health.CauseLocal, "cannot save the enrollment", err)
 		}
 		t.Log.Info("probe enrolled in the private network")
 	}
@@ -209,18 +209,18 @@ func (t *Transport) explain(err error, key, enrolled bool) error {
 	err = fmt.Errorf("state %q: %w", state, err)
 	switch state {
 	case ipn.NeedsMachineAuth.String():
-		return failure(health.Denied, "probe waiting for approval in the Tailscale console", err)
+		return failure(health.Denied, health.CauseApproval, "probe waiting for approval in the Tailscale console", err)
 	case ipn.NeedsLogin.String():
 		t.stop()
 		switch {
 		case enrolled && !key:
-			return failure(health.Denied, "Tailscale identity revoked or expired, new enrollment key expected", err)
+			return failure(health.Denied, health.CauseRevoked, "Tailscale identity revoked or expired, new enrollment key expected", err)
 		case errors.Is(err, context.DeadlineExceeded):
-			return failure(health.Unreachable, "no answer to the enrollment, key refused or Tailscale unreachable", err)
+			return failure(health.Unreachable, health.CauseTimeout, "no answer to the enrollment, key refused or Tailscale unreachable", err)
 		}
-		return failure(health.Denied, "enrollment key refused", err)
+		return failure(health.Denied, health.CauseCredentials, "enrollment key refused", err)
 	}
-	return failure(health.Unreachable, "private network unreachable", err)
+	return failure(health.Unreachable, health.CauseUnreachable, "private network unreachable", err)
 }
 
 // readKey returns "" if there is no key.

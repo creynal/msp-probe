@@ -309,7 +309,7 @@ func TestSeveralCardsAndDock(t *testing.T) {
 func TestRefusedAccountIsNotRetried(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSite(t)
-		s.err = failure{health.Denied, "account or password refused"}
+		s.err = failure{health.Denied, health.CauseCredentials, "account or password refused"}
 		s.start()
 		defer s.stop()
 		s.wait(23 * time.Hour)
@@ -349,7 +349,7 @@ func TestOutages(t *testing.T) {
 
 		// The previous list still helps, but is no longer confirmed.
 		documented := s.devices()[0].Attributes[inventory.AttrOS].ObservedAt
-		s.computers, s.err = nil, failure{health.Unreachable, "cannot connect"}
+		s.computers, s.err = nil, failure{health.Unreachable, health.CauseRefused, "cannot connect"}
 		s.wait(6 * time.Hour)
 		if s.state != health.Unreachable || !s.devices()[0].Attributes[inventory.AttrOS].ObservedAt.Equal(documented) {
 			t.Errorf("outage: %s, documented %v then %v", s.state, documented, s.devices()[0].Attributes[inventory.AttrOS].ObservedAt)
@@ -371,7 +371,7 @@ func TestOutages(t *testing.T) {
 
 		// An empty answer confirms nobody either.
 		documented = s.devices()[0].Attributes[inventory.AttrOS].ObservedAt
-		s.err = failure{health.Partial, "no readable computer"}
+		s.err = failure{health.Partial, health.CauseEmpty, "no readable computer"}
 		s.wait(2 * time.Hour)
 		if s.state != health.Partial || !s.devices()[0].Attributes[inventory.AttrOS].ObservedAt.Equal(documented) {
 			t.Errorf("empty answer: %s", s.state)

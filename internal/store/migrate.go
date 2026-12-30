@@ -182,6 +182,11 @@ var migrations = []string{
 	) STRICT;
 	CREATE INDEX throughput_metrics_target ON throughput_metrics (target, id);
 	CREATE INDEX throughput_metrics_at ON throughput_metrics (at);`,
+
+	// The cause was a sentence, except for the measurements.
+	`ALTER TABLE collectors ADD COLUMN message TEXT NOT NULL DEFAULT '';
+	UPDATE collectors SET message = cause, cause = ''
+		WHERE name NOT LIKE 'link:%' AND name NOT LIKE 'throughput:%';`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

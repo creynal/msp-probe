@@ -160,6 +160,26 @@ func TestMigrateFailureLeavesPreviousVersion(t *testing.T) {
 	}
 }
 
+// The first version of the collectors stored sentences where codes are now.
+func TestMigrateCauses(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir() + "/s"
+	s := mustOpen(t, dir, testClock)
+	if _, err := s.db.Exec(`ALTER TABLE collectors DROP COLUMN message;
+		INSERT INTO collectors (name, state, cause, since) VALUES ('directory', 'denied', 'account refused', 1), ('link:a', 'unreachable', 'interface', 1);
+		PRAGMA user_version = 9`); err != nil {
+		t.Fatal(err)
+	}
+	mustClose(t, s)
+	s = mustOpen(t, dir, testClock)
+	for name, want := range map[string][2]string{"directory": {"", "account refused"}, "link:a": {"interface", ""}} {
+		var got [2]string
+		if err := s.db.QueryRow("SELECT cause, message FROM collectors WHERE name = ?", name).Scan(&got[0], &got[1]); err != nil || got != want {
+			t.Errorf("%s: %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
+
 func TestOpenRefusesNewerSchema(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir() + "/s"

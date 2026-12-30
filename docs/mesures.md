@@ -73,7 +73,7 @@ Enregistrés dans la table `snmp_metrics` et transmis en événements `snmp_samp
 
 | Champ | Sens |
 |---|---|
-| `answered` | L'équipement a répondu. Sinon `cause` : `timeout`, `refused` (rien n'écoute sur le port), `denied` (compte refusé), `protocol` (réponse illisible ou erreur), `limit`, `local` |
+| `answered` | L'équipement a répondu. Sinon `cause` : `timeout`, `refused` (rien n'écoute sur le port), `credentials` (compte refusé), `permission` (droit de lecture insuffisant), `file` (fichier de secret inutilisable), `protocol` (réponse illisible ou erreur), `limit`, `local` |
 | `uptime_s` | Durée de marche annoncée. Repart de zéro après 497 jours, sans que ce soit un redémarrage |
 | `restarted` | L'équipement, ou son agent SNMP, a redémarré depuis la lecture précédente |
 | `elapsed_ms` | Durée couverte par les compteurs, d'après l'horloge de l'équipement. Absente à la première lecture et après un redémarrage |

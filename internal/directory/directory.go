@@ -3,7 +3,6 @@ package directory
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -265,7 +264,7 @@ func (r *run) match(ctx context.Context) error {
 		}
 		found, err := r.confirm(ctx, c.Name, addresses[k])
 		if err != nil {
-			return fmt.Errorf("domain DNS: %w", err)
+			return failure{health.Partial, health.CauseResolution, "domain DNS: " + err.Error()}
 		}
 		if !found {
 			r.matches[k] = match{guid: c.GUID, next: now.Add(doubt)}

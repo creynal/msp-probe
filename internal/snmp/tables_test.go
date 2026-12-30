@@ -183,21 +183,21 @@ func TestLongTable(t *testing.T) {
 		a.set(fmt.Sprintf("%s.0.17.34.1.%d.%d", oidForwarding, i>>8, i&255), gosnmp.Integer, 1)
 	}
 	got, f := fetchTables(t, a.target(Version2c), nil)
-	if f.code != causeLimit || got.forwarding || len(got.learned) != maxEntries || len(got.neighbors) != 1 {
+	if f.code != health.CauseLimit || got.forwarding || len(got.learned) != maxEntries || len(got.neighbors) != 1 {
 		t.Errorf("%+v, %d addresses, %d neighbors", f, len(got.learned), len(got.neighbors))
 	}
 	a.remove(oidForwarding)
 	for i := range maxEntries {
 		a.set(fmt.Sprintf("%s.%d", oidBridgePorts, i+1), gosnmp.Integer, i+1)
 	}
-	if got, f = fetchTables(t, a.target(Version2c), nil); f.code != causeLimit || got.forwarding {
+	if got, f = fetchTables(t, a.target(Version2c), nil); f.code != health.CauseLimit || got.forwarding {
 		t.Errorf("too many ports: %+v", f)
 	}
 	a.remove(oidBridgePorts)
 	for i := range maxEntries + 1 {
 		a.set(fmt.Sprintf("%s.5.10.0.%d.%d", oidNeighbors, i>>8, i&255), gosnmp.OctetString, raw(phone))
 	}
-	if got, f = fetchTables(t, a.target(Version2c), nil); f.code != causeLimit || !strings.Contains(f.text, "(IP neighbors)") || len(got.neighbors) != maxEntries {
+	if got, f = fetchTables(t, a.target(Version2c), nil); f.code != health.CauseLimit || !strings.Contains(f.text, "(IP neighbors)") || len(got.neighbors) != maxEntries {
 		t.Errorf("%+v, %d neighbors", f, len(got.neighbors))
 	}
 }

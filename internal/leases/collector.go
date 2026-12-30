@@ -75,11 +75,11 @@ func (r *run) check(ctx context.Context, sink collect.Sink) error {
 	data, err := readFile(r.File)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return failure{health.Unreachable, "file missing"}
+		return failure{health.Unreachable, health.CauseFile, "file missing"}
 	case errors.Is(err, fs.ErrPermission):
-		return failure{health.Denied, "file not readable by this account"}
+		return failure{health.Denied, health.CauseFile, "file not readable by this account"}
 	case err != nil:
-		return failure{health.Unreachable, err.Error()}
+		return failure{health.Unreachable, health.CauseFile, err.Error()}
 	}
 	now := r.Now()
 	e, err := parse(data, now, r.Scopes)
@@ -87,11 +87,11 @@ func (r *run) check(ctx context.Context, sink collect.Sink) error {
 		return err
 	}
 	if now.Sub(e.at) > r.MaxAge {
-		return failure{health.Partial, "export of " + e.at.Format("2006-01-02 15:04") + " UTC too old, ignored"}
+		return failure{health.Partial, health.CauseOutdated, "export of " + e.at.Format("2006-01-02 15:04") + " UTC too old, ignored"}
 	}
 	known, err := r.Known(ctx)
 	if err != nil {
-		return failure{health.Partial, "local inventory unavailable"}
+		return failure{health.Partial, health.CauseLocal, "local inventory unavailable"}
 	}
 	list, unlocated := r.describe(e, known)
 	before := r.mentions

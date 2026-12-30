@@ -53,7 +53,7 @@ func (o *office) Report(name string, state health.State, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.state, o.cause = health.Healthy, ""; err != nil {
-		o.state, o.cause = state, err.Error()
+		o.state, o.cause = state, health.CodeOf(err)+": "+err.Error()
 	}
 	if name != health.DHCPWindows {
 		o.t.Errorf("report of %q", name)
@@ -340,11 +340,11 @@ func TestFailures(t *testing.T) {
 		if state, _, _ := o.after(startDelay - time.Second); state != "" {
 			t.Errorf("read after a second: %s", state)
 		}
-		want(health.Unreachable, "missing", 0)
+		want(health.Unreachable, "file: file missing", 0)
 		o.export(strings.TrimPrefix(good, "IPAddress"))
-		want(health.Partial, "columns", 0)
+		want(health.Partial, "file: file refused: unexpected first line, expected columns", 0)
 		o.export(dated(good, exported.Add(-24*time.Hour))) // a few minutes too old by now
-		want(health.Partial, "too old", 0)
+		want(health.Partial, "outdated: ", 0)
 		o.export(good)
 		if err := os.Chmod(o.File, 0o602); err != nil {
 			t.Fatal(err)
@@ -354,16 +354,16 @@ func TestFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		if os.Getuid() != 0 {
-			want(health.Denied, "not readable", 0)
+			want(health.Denied, "file: file not readable", 0)
 		}
 		o.export(good + "x\n")
-		want(health.Partial, "line 3", 1)
+		want(health.Partial, "incomplete: 1 lines refused, including line 3", 1)
 		o.export(good)
 		want(health.Healthy, "", 1)
 		if err := os.Remove(o.File); err != nil {
 			t.Fatal(err)
 		}
-		want(health.Unreachable, "missing", 1) // nothing is forgotten
+		want(health.Unreachable, "file: file missing", 1) // nothing is forgotten
 		o.after(3 * time.Hour)
 		if n := strings.Count(o.log.String(), "cause=\"file missing\""); n != 2 {
 			t.Errorf("outage logged %d times, want once each", n)

@@ -42,7 +42,8 @@ const (
 type Collector struct {
 	Name        string     `json:"name"`
 	State       State      `json:"state"`
-	Cause       string     `json:"cause,omitempty"`
+	Cause       string     `json:"cause,omitempty"`   // stable code
+	Message     string     `json:"message,omitempty"` // for people, never sent
 	Since       time.Time  `json:"since"`
 	LastSuccess *time.Time `json:"last_success"` // last frame for a capture
 }
@@ -91,10 +92,10 @@ func Record(ctx context.Context, tx *sql.Tx, s Snapshot) error {
 	}
 	for _, c := range s.Collectors {
 		// A success from a previous run remains the last known one.
-		if err := exec(`INSERT INTO collectors (name, state, cause, since, last_success) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (name) DO UPDATE SET state = excluded.state, cause = excluded.cause, since = excluded.since,
+		if err := exec(`INSERT INTO collectors (name, state, cause, message, since, last_success) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (name) DO UPDATE SET state = excluded.state, cause = excluded.cause, message = excluded.message, since = excluded.since,
 			last_success = coalesce(excluded.last_success, last_success)`,
-			c.Name, string(c.State), c.Cause, c.Since.UnixMilli(), millis(c.LastSuccess)); err != nil {
+			c.Name, string(c.State), c.Cause, c.Message, c.Since.UnixMilli(), millis(c.LastSuccess)); err != nil {
 			return err
 		}
 	}
@@ -127,7 +128,7 @@ func Read(ctx context.Context, tx *sql.Tx) (Service, map[string]Collector, error
 	v.StartedAt, v.Heartbeat, v.StoppedAt = date(started), date(heartbeat), optional(stopped)
 	v.Frames, v.Rejected, v.Lost = uint64(frames), uint64(rejected), uint64(lost)
 
-	rows, err := tx.QueryContext(ctx, "SELECT name, state, cause, since, last_success FROM collectors")
+	rows, err := tx.QueryContext(ctx, "SELECT name, state, cause, message, since, last_success FROM collectors")
 	if err != nil {
 		return v, nil, err
 	}
@@ -137,7 +138,7 @@ func Read(ctx context.Context, tx *sql.Tx) (Service, map[string]Collector, error
 		var c Collector
 		var since int64
 		var success sql.Null[int64]
-		if err := rows.Scan(&c.Name, &c.State, &c.Cause, &since, &success); err != nil {
+		if err := rows.Scan(&c.Name, &c.State, &c.Cause, &c.Message, &since, &success); err != nil {
 			return v, nil, err
 		}
 		c.Since, c.LastSuccess = date(since), optional(success)

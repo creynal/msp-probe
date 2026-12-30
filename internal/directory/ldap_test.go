@@ -266,54 +266,55 @@ func TestReadFailures(t *testing.T) {
 		name   string
 		change func(*fakeDirectory)
 		state  health.State
+		code   string
 		cause  string
 		count  int
 		silent bool // nothing may reach the server, not even the account
 	}{
-		{"wrong password", func(d *fakeDirectory) { write(t, d.PasswordFile, "wrong", 0o600) }, health.Denied, "account or password refused", 0, false},
-		{"password for all", func(d *fakeDirectory) { os.Chmod(d.PasswordFile, 0o644) }, health.Denied, "0600", 0, true},
-		{"empty password", func(d *fakeDirectory) { write(t, d.PasswordFile, "\n", 0o600) }, health.Denied, "a single line", 0, true},
-		{"two lines", func(d *fakeDirectory) { write(t, d.PasswordFile, "wrong\nline", 0o600) }, health.Denied, "a single line", 0, true},
-		{"unknown authority", func(d *fakeDirectory) { write(t, d.CAFile, foreign, 0o644) }, health.Unreachable, "certificate refused", 0, true},
-		{"system authorities", func(d *fakeDirectory) { d.CAFile = "" }, health.Unreachable, "certificate refused", 0, true},
-		{"unreadable authority", func(d *fakeDirectory) { write(t, d.CAFile, "x", 0o644) }, health.Unreachable, "CA certificate", 0, true},
-		{"other name", func(d *fakeDirectory) { d.Server = "dc2.corp.test" }, health.Unreachable, "certificate refused", 0, true},
-		{"server down", func(d *fakeDirectory) { d.Address = netip.MustParseAddrPort("127.0.0.1:1") }, health.Unreachable, "cannot connect", 0, true},
-		{"unknown base", func(d *fakeDirectory) { d.BaseDN = "DC=other" }, health.Partial, "base_dn not found", 0, false},
-		{"empty base", func(d *fakeDirectory) { d.computers = nil }, health.Partial, "no readable computer", 0, false},
+		{"wrong password", func(d *fakeDirectory) { write(t, d.PasswordFile, "wrong", 0o600) }, health.Denied, health.CauseCredentials, "account or password refused", 0, false},
+		{"password for all", func(d *fakeDirectory) { os.Chmod(d.PasswordFile, 0o644) }, health.Denied, health.CauseFile, "0600", 0, true},
+		{"empty password", func(d *fakeDirectory) { write(t, d.PasswordFile, "\n", 0o600) }, health.Denied, health.CauseFile, "a single line", 0, true},
+		{"two lines", func(d *fakeDirectory) { write(t, d.PasswordFile, "wrong\nline", 0o600) }, health.Denied, health.CauseFile, "a single line", 0, true},
+		{"unknown authority", func(d *fakeDirectory) { write(t, d.CAFile, foreign, 0o644) }, health.Unreachable, health.CauseCertificate, "certificate refused", 0, true},
+		{"system authorities", func(d *fakeDirectory) { d.CAFile = "" }, health.Unreachable, health.CauseCertificate, "certificate refused", 0, true},
+		{"unreadable authority", func(d *fakeDirectory) { write(t, d.CAFile, "x", 0o644) }, health.Unreachable, health.CauseFile, "CA certificate", 0, true},
+		{"other name", func(d *fakeDirectory) { d.Server = "dc2.corp.test" }, health.Unreachable, health.CauseCertificate, "certificate refused", 0, true},
+		{"server down", func(d *fakeDirectory) { d.Address = netip.MustParseAddrPort("127.0.0.1:1") }, health.Unreachable, health.CauseRefused, "cannot connect", 0, true},
+		{"unknown base", func(d *fakeDirectory) { d.BaseDN = "DC=other" }, health.Partial, health.CauseNotFound, "base_dn not found", 0, false},
+		{"empty base", func(d *fakeDirectory) { d.computers = nil }, health.Partial, health.CauseEmpty, "no readable computer", 0, false},
 		{"reading refused", func(d *fakeDirectory) {
 			d.page = func(w io.Writer, id int64, _ int) bool { w.Write(result(id, 5, 50, "")); return true }
-		}, health.Denied, "read access", 0, false},
+		}, health.Denied, health.CausePermission, "read access", 0, false},
 		{"interrupted", func(d *fakeDirectory) {
 			d.page = func(w io.Writer, id int64, page int) bool {
 				w.Write(append(entry(id, d.computers[0]), result(id, 5, 0, "next")...))
 				return page == 0
 			}
-		}, health.Unreachable, "exchange interrupted", 2, false},
+		}, health.Unreachable, "", "exchange interrupted", 2, false},
 		{"endless pages", func(d *fakeDirectory) {
 			d.page = func(w io.Writer, id int64, page int) bool { w.Write(result(id, 5, 0, "same")); return true }
-		}, health.Partial, "endless", 0, false},
+		}, health.Partial, health.CauseProtocol, "endless", 0, false},
 		{"oversized entry", func(d *fakeDirectory) {
 			d.page = func(w io.Writer, id int64, _ int) bool {
 				w.Write(entry(id, map[string]string{"dNSHostName": strings.Repeat("a", maxMessage)}))
 				return true
 			}
-		}, health.Unreachable, "exchange interrupted", 0, false},
+		}, health.Unreachable, "", "exchange interrupted", 0, false},
 		{"garbage", func(d *fakeDirectory) {
 			d.page = func(w io.Writer, _ int64, _ int) bool { io.WriteString(w, "\x30\x84\xff\xff\xff\xff"); return false }
-		}, health.Unreachable, "exchange interrupted", 0, false},
+		}, health.Unreachable, "", "exchange interrupted", 0, false},
 		{"too many", func(d *fakeDirectory) {
 			for len(d.computers) <= maxComputers {
 				d.computers = append(d.computers, d.computers...)
 			}
-		}, health.Partial, "base_dn", maxComputers, false},
+		}, health.Partial, health.CauseLimit, "base_dn", maxComputers, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newDirectory(t, 3)
 			tt.change(d)
 			list, err := d.query(t)
 			f, ok := err.(failure)
-			if !ok || f.state != tt.state || !strings.Contains(f.cause, tt.cause) || len(list) != tt.count {
+			if !ok || f.state != tt.state || tt.code != "" && f.code != tt.code || !strings.Contains(f.text, tt.cause) || len(list) != tt.count {
 				t.Errorf("%d computers, %#v", len(list), err)
 			}
 			if err != nil && (strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "LdapErr")) {

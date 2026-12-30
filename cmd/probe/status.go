@@ -41,7 +41,7 @@ type status struct {
 	ProbeUUID     string    `json:"probe_uuid"`
 	GeneratedAt   time.Time `json:"generated_at"`
 	Healthy       bool      `json:"healthy"`
-	Problems      []string  `json:"problems"`
+	Problems      []finding `json:"problems"`
 	Running       bool      `json:"running"`
 
 	Service    *health.Service    `json:"service"` // absent if it never ran
@@ -127,7 +127,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 		return nil, err
 	}
 	defer reader.Close()
-	s := &status{SchemaVersion: 1, ProbeUUID: reader.Probe().UUID.String(), Problems: []string{}, Links: []linkStatus{}, SNMP: []sampleStatus{}, Throughput: []downloadStatus{}, Devices: map[inventory.State]int{
+	s := &status{SchemaVersion: 2, ProbeUUID: reader.Probe().UUID.String(), Problems: []finding{}, Links: []linkStatus{}, SNMP: []sampleStatus{}, Throughput: []downloadStatus{}, Devices: map[inventory.State]int{
 		inventory.StateRecent: 0, inventory.StateStale: 0, inventory.StateExternal: 0, inventory.StateUndetermined: 0,
 	}}
 	err = reader.View(ctx, func(tx *sql.Tx) error {
@@ -185,7 +185,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 			return err
 		}
 		if n := s.Sync.Queue.Rejected; n > 0 {
-			s.problem("%d events rejected by the API", n)
+			s.problem(problemRejected, "", "", "%d events rejected by the API", n)
 		}
 		if s.Storage, err = retention.Read(ctx, tx, int64(cfg.Storage.MaxMegabytes)*1e6, cfg.Storage.StateDir); err != nil {
 			return err
@@ -198,22 +198,22 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 	return s, err
 }
 
-func (s *status) problem(format string, args ...any) {
-	s.Problems = append(s.Problems, fmt.Sprintf(format, args...))
+func (s *status) problem(code, subject, cause, format string, args ...any) {
+	s.Problems = append(s.Problems, finding{code, subject, cause, fmt.Sprintf(format, args...)})
 }
 
 func (s *status) judgeService() {
 	if s.Service == nil {
-		s.problem("the service has not recorded anything yet")
+		s.problem(problemNeverRan, "", "", "the service has not recorded anything yet")
 		return
 	}
 	switch silence := s.GeneratedAt.Sub(s.Service.Heartbeat); {
 	case s.Service.StoppedAt != nil:
-		s.problem("service stopped for %s", age(s.GeneratedAt, *s.Service.StoppedAt))
+		s.problem(problemStopped, "", "", "service stopped for %s", age(s.GeneratedAt, *s.Service.StoppedAt))
 	case silence < 0:
-		s.problem("inconsistent clock: last heartbeat in the future")
+		s.problem(problemClock, "", "", "inconsistent clock: last heartbeat in the future")
 	case silence > maxSilence:
-		s.problem("no heartbeat from the service for %s", age(s.GeneratedAt, s.Service.Heartbeat))
+		s.problem(problemSilent, "", "", "no heartbeat from the service for %s", age(s.GeneratedAt, s.Service.Heartbeat))
 	default:
 		s.Running = true
 	}
@@ -236,7 +236,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 		}
 		switch c.State {
 		case health.Partial, health.Unreachable, health.Denied:
-			s.problem("%s: %s (%s)", label(name), stateLabels[c.State], cause(c))
+			s.problem(problemCollector, name, c.Cause, "%s: %s (%s)", label(name), stateLabels[c.State], cmp.Or(c.Message, c.Cause))
 		case health.Healthy:
 			if !strings.HasPrefix(name, health.CapturePrefix) {
 				return
@@ -247,7 +247,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 				heard = *c.LastSuccess
 			}
 			if s.GeneratedAt.Sub(heard) > cfg.Inventory.RecentAfter.Duration {
-				s.problem("%s: no frame received for %s", label(name), age(s.GeneratedAt, heard))
+				s.problem(problemCaptureSilent, name, "", "%s: no frame received for %s", label(name), age(s.GeneratedAt, heard))
 			}
 		}
 	}
@@ -277,16 +277,16 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 func (s *status) judgeStorage() {
 	switch v := s.Storage; {
 	case v.DiskFull:
-		s.problem("disk almost full")
+		s.problem(problemDiskFull, "", "", "disk almost full")
 	case v.Level == health.LevelHigh:
-		s.problem("local storage almost full, old details erased")
+		s.problem(problemStorageHigh, "", "", "local storage almost full, old details erased")
 	case v.Level == health.LevelCritical:
-		s.problem("local storage full, collection reduced")
+		s.problem(problemStorageCritical, "", "", "local storage full, collection reduced")
 	}
 	for _, l := range s.Storage.Losses {
 		// An erased local copy or a lost precision is not worth an alert.
 		if l.Kind != health.LossLocalMeasure && l.Kind != health.LossPrecision && s.GeneratedAt.Sub(l.Last) < 24*time.Hour {
-			s.problem("out of space, %s: %d in total, last %s ago", lossLabels[l.Kind], l.Count, age(s.GeneratedAt, l.Last))
+			s.problem(problemDataLost, l.Kind, "", "out of space, %s: %d in total, last %s ago", lossLabels[l.Kind], l.Count, age(s.GeneratedAt, l.Last))
 		}
 	}
 }
@@ -335,19 +335,6 @@ var stateLabels = map[health.State]string{
 	health.Denied: "access denied", health.Disabled: "disabled", health.Pending: "pending",
 }
 
-// cause translates the codes stored by the measurements.
-func cause(c health.Collector) string {
-	if strings.HasPrefix(c.Name, health.LinkPrefix) || strings.HasPrefix(c.Name, health.ThroughputPrefix) {
-		if text := map[string]string{
-			measure.CausePermission: "missing CAP_NET_RAW capability", measure.CauseInterface: "interface missing or down",
-			measure.CauseNoRoute: "no route", measure.CauseForbidden: "forbidden destination", measure.CauseLocal: "local error",
-		}[c.Cause]; text != "" {
-			return text
-		}
-	}
-	return c.Cause
-}
-
 var verdictLabels = map[measure.Verdict]string{
 	measure.VerdictOK: "good", measure.VerdictPartial: "partial answers", measure.VerdictNoAnswer: "no answer",
 	measure.VerdictFailing: "failing", measure.VerdictNotMeasured: "not measured",
@@ -386,7 +373,7 @@ func (s *status) text() string {
 	} else {
 		line("Status: degraded")
 		for _, p := range s.Problems {
-			line("  - %s", p)
+			line("  - %s", p.Message)
 		}
 	}
 	if v := s.Service; v != nil {

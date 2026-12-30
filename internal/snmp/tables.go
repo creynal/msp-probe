@@ -165,12 +165,12 @@ func (t Target) readTables(ctx context.Context, c credentials, ports []port) (*t
 	case len(cut) > 0:
 		return r, failure{health.Partial, cause.code, "incomplete tables (" + strings.Join(cut, ", ") + "): " + cause.text, false}
 	case len(r.learned)+len(r.adjacent)+len(r.neighbors) == 0:
-		return r, failure{health.Partial, "", "tables requested, but none is available on this device", false}
+		return r, failure{health.Partial, health.CauseEmpty, "tables requested, but none is available on this device", false}
 	}
 	return r, nil
 }
 
-var errTooLong = failure{health.Partial, causeLimit, "table too long, the rest is ignored", false}
+var errTooLong = failure{health.Partial, health.CauseLimit, "table too long, the rest is ignored", false}
 
 // full reports a table that was cut at the limit.
 func full(n int, err error) error {

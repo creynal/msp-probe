@@ -2,6 +2,7 @@ package measure
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"crypto/tls"
@@ -58,6 +59,14 @@ type failure struct{ Result }
 func (f *failure) Error() string { return f.Cause }
 
 func notSent(cause string) *failure { return &failure{Result{Outcome: NotSent, Cause: cause}} }
+
+// notSentText explains why nothing was sent.
+func notSentText(cause string) string {
+	return cmp.Or(map[string]string{
+		CausePermission: "missing CAP_NET_RAW capability", CauseInterface: "interface missing or down",
+		CauseNoRoute: "no route", CauseForbidden: "forbidden destination", CauseLocal: "local error",
+	}[cause], cause)
+}
 
 // Probe measures a link once. The context must have a deadline.
 func (p *Prober) Probe(ctx context.Context, l Link) Result {

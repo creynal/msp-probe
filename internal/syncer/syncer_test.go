@@ -49,7 +49,7 @@ type fixture struct {
 func (f *fixture) Report(name string, state health.State, err error) {
 	r := report{state: state}
 	if err != nil {
-		r.cause = err.Error()
+		r.cause = health.CodeOf(err) + ": " + err.Error()
 	}
 	if name != health.Sync {
 		f.t.Errorf("collector %q", name)
@@ -233,7 +233,7 @@ func TestSlots(t *testing.T) {
 func TestFailures(t *testing.T) {
 	t.Parallel()
 	big := `{"schema_version":1,"accepted":[],"rejected":[]}` + strings.Repeat(" ", maxResponse) // valid but for its size
-	incoherent := report{health.Partial, "inconsistent response from the API"}
+	incoherent := report{health.Partial, "protocol: inconsistent response from the API"}
 	other := "77777777-7777-4777-8777-777777777777"
 	for _, tt := range []struct {
 		name     string
@@ -241,29 +241,29 @@ func TestFailures(t *testing.T) {
 		want     report
 		min, max time.Duration // before the next request
 	}{
-		{"400", ingesttest.Status(400), report{health.Partial, "batch refused by the API (400)"}, time.Hour, 75 * time.Minute},
-		{"429 in seconds", ingesttest.Status(429, "Retry-After", "600"), report{health.Unreachable, "HTTP 429 response from the API"}, 10 * time.Minute, 750 * time.Second},
-		{"429 excessive", ingesttest.Status(429, "Retry-After", "99999999999999999999999"), report{health.Unreachable, "HTTP 429 response from the API"}, time.Hour, 75 * time.Minute},
-		{"429 immediate", ingesttest.Status(429, "Retry-After", "0"), report{health.Unreachable, "HTTP 429 response from the API"}, 30 * time.Second, 40 * time.Second},
+		{"400", ingesttest.Status(400), report{health.Partial, "http_400: batch refused by the API (400)"}, time.Hour, 75 * time.Minute},
+		{"429 in seconds", ingesttest.Status(429, "Retry-After", "600"), report{health.Unreachable, "http_429: HTTP 429 response from the API"}, 10 * time.Minute, 750 * time.Second},
+		{"429 excessive", ingesttest.Status(429, "Retry-After", "99999999999999999999999"), report{health.Unreachable, "http_429: HTTP 429 response from the API"}, time.Hour, 75 * time.Minute},
+		{"429 immediate", ingesttest.Status(429, "Retry-After", "0"), report{health.Unreachable, "http_429: HTTP 429 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"503 with a date", func(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
 			ingesttest.Status(503, "Retry-After", time.Now().Add(20*time.Minute).UTC().Format(http.TimeFormat))(w, r, next)
-		}, report{health.Unreachable, "HTTP 503 response from the API"}, 19 * time.Minute, 25 * time.Minute},
-		{"503 unreadable", ingesttest.Status(503, "Retry-After", "bientôt"), report{health.Unreachable, "HTTP 503 response from the API"}, 30 * time.Second, 40 * time.Second},
-		{"500", ingesttest.Status(500), report{health.Unreachable, "HTTP 500 response from the API"}, 30 * time.Second, 40 * time.Second},
-		{"204", ingesttest.Status(204), report{health.Partial, "HTTP 204 response from the API"}, 30 * time.Second, 40 * time.Second},
-		{"redirect", ingesttest.Status(307, "Location", "https://"+ingesttest.Host+"/elsewhere"), report{health.Partial, "redirect refused"}, 30 * time.Second, 40 * time.Second},
-		{"cut before", func(http.ResponseWriter, *http.Request, http.HandlerFunc) { panic(http.ErrAbortHandler) }, report{health.Unreachable, "API unreachable"}, 30 * time.Second, 40 * time.Second},
-		{"cut after reception", ingesttest.Cut, report{health.Unreachable, "API unreachable"}, 30 * time.Second, 40 * time.Second},
-		{"silent", func(_ http.ResponseWriter, r *http.Request, _ http.HandlerFunc) { <-r.Context().Done() }, report{health.Unreachable, "no response from the API in time"}, 90 * time.Second, 100 * time.Second},
+		}, report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 19 * time.Minute, 25 * time.Minute},
+		{"503 unreadable", ingesttest.Status(503, "Retry-After", "bientôt"), report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 30 * time.Second, 40 * time.Second},
+		{"500", ingesttest.Status(500), report{health.Unreachable, "http_500: HTTP 500 response from the API"}, 30 * time.Second, 40 * time.Second},
+		{"204", ingesttest.Status(204), report{health.Partial, "http_204: HTTP 204 response from the API"}, 30 * time.Second, 40 * time.Second},
+		{"redirect", ingesttest.Status(307, "Location", "https://"+ingesttest.Host+"/elsewhere"), report{health.Partial, "redirect: redirect refused"}, 30 * time.Second, 40 * time.Second},
+		{"cut before", func(http.ResponseWriter, *http.Request, http.HandlerFunc) { panic(http.ErrAbortHandler) }, report{health.Unreachable, "unreachable: API unreachable"}, 30 * time.Second, 40 * time.Second},
+		{"cut after reception", ingesttest.Cut, report{health.Unreachable, "unreachable: API unreachable"}, 30 * time.Second, 40 * time.Second},
+		{"silent", func(_ http.ResponseWriter, r *http.Request, _ http.HandlerFunc) { <-r.Context().Done() }, report{health.Unreachable, "timeout: no response from the API in time"}, 90 * time.Second, 100 * time.Second},
 		{"endless body", func(w http.ResponseWriter, r *http.Request, _ http.HandlerFunc) {
 			w.Header().Set("Content-Type", "application/json")
 			for w.(http.Flusher).Flush(); r.Context().Err() == nil; time.Sleep(time.Second) {
 				io.WriteString(w, " ")
 				w.(http.Flusher).Flush()
 			}
-		}, report{health.Unreachable, "no response from the API in time"}, 90 * time.Second, 100 * time.Second},
+		}, report{health.Unreachable, "timeout: no response from the API in time"}, 90 * time.Second, 100 * time.Second},
 		{"excessive body", ingesttest.Body(big), incoherent, 30 * time.Second, 40 * time.Second},
-		{"excessive header", ingesttest.Status(200, "X-Padding", strings.Repeat("x", 2*maxHeader)), report{health.Unreachable, "API unreachable"}, 30 * time.Second, 40 * time.Second},
+		{"excessive header", ingesttest.Status(200, "X-Padding", strings.Repeat("x", 2*maxHeader)), report{health.Unreachable, "unreachable: API unreachable"}, 30 * time.Second, 40 * time.Second},
 		{"HTML", func(w http.ResponseWriter, _ *http.Request, _ http.HandlerFunc) { io.WriteString(w, "<html>") }, incoherent, 30 * time.Second, 40 * time.Second},
 		{"empty body", ingesttest.Body(""), incoherent, 30 * time.Second, 40 * time.Second},
 		{"other version", ingesttest.Body(`{"schema_version":2,"accepted":[],"rejected":[]}`), incoherent, 30 * time.Second, 40 * time.Second},
@@ -271,7 +271,7 @@ func TestFailures(t *testing.T) {
 		{"duplicate field", ingesttest.Body(`{"schema_version":1,"accepted":[],"accepted":[],"rejected":[]}`), incoherent, 30 * time.Second, 40 * time.Second},
 		{"trailing data", ingesttest.Body(`{"schema_version":1,"accepted":[],"rejected":[]}}`), incoherent, 30 * time.Second, 40 * time.Second},
 		{"event never sent", ingesttest.Body(`{"schema_version":1,"accepted":["` + other + `"],"rejected":[]}`), incoherent, 30 * time.Second, 40 * time.Second},
-		{"nothing acknowledged", ingesttest.Body(`{"schema_version":1,"accepted":[],"rejected":[]}`), report{health.Partial, "no event acknowledged by the API"}, 30 * time.Second, 40 * time.Second},
+		{"nothing acknowledged", ingesttest.Body(`{"schema_version":1,"accepted":[],"rejected":[]}`), report{health.Partial, "protocol: no event acknowledged by the API"}, 30 * time.Second, 40 * time.Second},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -352,7 +352,7 @@ func TestRefusedCredentials(t *testing.T) {
 			f.fill(2, 10)
 			f.api.Fail(ingesttest.Status(code), ingesttest.Status(code))
 			f.wait(5 * time.Hour)
-			denied := report{health.Denied, fmt.Sprintf("authentication refused by the API (%d)", code)}
+			denied := report{health.Denied, fmt.Sprintf("credentials: authentication refused by the API (%d)", code)}
 			f.want(2, 0, denied)
 			if n := len(f.api.Requests()); n != 1 {
 				t.Errorf("%d attempts with refused credentials", n)
@@ -402,7 +402,7 @@ func TestLateEndOfResponse(t *testing.T) {
 		})
 		f.start()
 		f.wait(f.syncer.untilSlot() + requestTimeout + 5*time.Second)
-		f.want(1, 0, report{health.Unreachable, "no response from the API in time"})
+		f.want(1, 0, report{health.Unreachable, "timeout: no response from the API in time"})
 	})
 }
 
@@ -434,7 +434,7 @@ func TestClientCertificate(t *testing.T) {
 		f.syncer.Access.CAFile = stranger.File("ca.pem")
 		f.start()
 		f.wait(sendEvery)
-		f.want(1, 0, report{health.Unreachable, "API certificate refused"})
+		f.want(1, 0, report{health.Unreachable, "certificate: API certificate refused"})
 		f.stop()
 		f.syncer.Access = good
 		f.syncer.Access.Host = "other.example.test"
@@ -442,7 +442,7 @@ func TestClientCertificate(t *testing.T) {
 		f.reports = nil // stopped
 		f.start()
 		f.wait(sendEvery)
-		f.want(1, 0, report{health.Unreachable, "API certificate refused"})
+		f.want(1, 0, report{health.Unreachable, "certificate: API certificate refused"})
 		if n := len(f.api.Requests()); n != 0 {
 			t.Errorf("%d requests received", n)
 		}
@@ -543,7 +543,7 @@ func TestStreamConflict(t *testing.T) {
 		f.api.Requests()
 		time.Sleep(f.syncer.untilSlot() + 2*time.Second)
 		synctest.Wait()
-		if last := f.last(); last.cause != "numbers already used, new stream (409)" {
+		if last := f.last(); last.cause != "http_409: numbers already used, new stream (409)" {
 			t.Fatalf("last report = %q", last)
 		}
 		save()
@@ -565,13 +565,13 @@ func TestTransportError(t *testing.T) {
 	simulate(t, false, func(f *fixture) {
 		f.stop()
 		f.syncer.Dial = func(context.Context, string, string) (net.Conn, error) {
-			return nil, &TransportError{State: health.Denied, Cause: "probe not enrolled"}
+			return nil, &TransportError{State: health.Denied, Code: health.CauseNotEnrolled, Cause: "probe not enrolled"}
 		}
 		t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
 		f.start()
 		f.fill(1, 10)
 		f.wait(sendEvery)
-		f.want(1, 0, report{health.Denied, "probe not enrolled"})
+		f.want(1, 0, report{health.Denied, "not_enrolled: probe not enrolled"})
 	})
 }
 

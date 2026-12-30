@@ -106,15 +106,23 @@ func TestCollectorStates(t *testing.T) {
 			return h, nil
 		}, "eth0")
 		l.Tasks = append(l.Tasks, func(ctx context.Context, sink Sink) {
-			sink.Report("reverse_dns", health.Unreachable, errors.New("a\nb"))
+			sink.Report("reverse_dns", health.Unreachable, health.Fault(health.CauseTimeout, "a\nb"))
+			time.Sleep(3 * flushEvery / 2)
+			sink.Report("reverse_dns", health.Unreachable, health.Fault(health.CauseTimeout, "a, 2 times"))
 			time.Sleep(time.Minute)
 			sink.Report("reverse_dns", health.Unreachable, nil)
 			<-ctx.Done()
 		})
 		l.start()
 		time.Sleep(flushEvery)
-		if c := collectorOf(t, l.lastHealth(), "reverse_dns"); c.State != health.Unreachable || c.Cause != "a ; b" || c.LastSuccess != nil {
-			t.Errorf("failing: %+v", c)
+		first := collectorOf(t, l.lastHealth(), "reverse_dns")
+		if first.State != health.Unreachable || first.Cause != health.CauseTimeout || first.Message != "a ; b" || first.LastSuccess != nil {
+			t.Errorf("failing: %+v", first)
+		}
+		// Another wording of the same failure is not a new failure.
+		time.Sleep(flushEvery)
+		if c := collectorOf(t, l.lastHealth(), "reverse_dns"); c.Message != "a, 2 times" || !c.Since.Equal(first.Since) {
+			t.Errorf("reworded: %+v, first %+v", c, first)
 		}
 		failed := time.Now()
 		h.fail <- errors.New("network is down")
@@ -123,7 +131,7 @@ func TestCollectorStates(t *testing.T) {
 		if c := collectorOf(t, s, "reverse_dns"); c.State != health.Healthy || c.LastSuccess == nil {
 			t.Errorf("recovered: %+v", c)
 		}
-		if c := collectorOf(t, s, "capture:eth0"); c.State != health.Unreachable || c.Cause != "interface down" || c.Since.Sub(failed) > retryAfter {
+		if c := collectorOf(t, s, "capture:eth0"); c.State != health.Unreachable || c.Cause != health.CauseLocal || c.Message != "interface down" || c.Since.Sub(failed) > retryAfter {
 			t.Errorf("capture: %+v", c)
 		}
 		l.stop()
@@ -136,7 +144,7 @@ func TestDeniedCaptureIsRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := l.health[0]
-	if c := collectorOf(t, s, "capture:eth0"); c.State != health.Denied || s.Service.StoppedAt == nil {
+	if c := collectorOf(t, s, "capture:eth0"); c.State != health.Denied || c.Cause != health.CausePermission || s.Service.StoppedAt == nil {
 		t.Errorf("snapshot = %+v", s)
 	}
 }
