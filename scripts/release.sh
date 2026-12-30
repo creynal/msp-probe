@@ -37,7 +37,7 @@ install -m 0755 dist/probe-linux-amd64 dist/probe-linux-arm64 "$out"
 mkdir "$out/deploy"
 install -m 0755 deploy/probe-rmm.sh "$out/deploy"
 install -m 0644 deploy/export-dhcp-windows.ps1 "$out/deploy"
-cp -r examples docs README.md AGENTS.md "$out"
+cp -r examples docs README.md "$out"
 {
 	echo "version : $version"
 	echo "révision : $revision"
