@@ -902,7 +902,7 @@ In `status --json` and `diagnostics --json`, a `disabled` or `pending` collector
 
 ## AGPL license, documentation in English (2026-12-30)
 
-- License: GNU AGPL, version 3 or later. The components compiled into the binaries are under MIT, BSD, ISC or Apache 2.0 licenses, all compatible.
+- License: GNU AGPL, version 3 or later, copyright Christophe de Reynal. The components compiled into the binaries are under MIT, BSD, ISC or Apache 2.0 licenses, all compatible.
 - Documentation and `CLAUDE.md` translated. Files of `docs/` and `examples/` renamed.
 - The release archive contains `LICENSE`, and `LICENCES-TIERCES.txt` becomes `THIRD-PARTY-LICENSES.txt`.
 
