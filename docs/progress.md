@@ -900,3 +900,9 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 - 10 des 18 appareils encore inconnus ne donnent que leurs adresses.
 
 **Tests manquants** : ARM64 compilé, non exécuté.
+
+## Constructeur Apple par nom (2026-12-30)
+
+`rules_version` passe à 8. Un nom d'iPhone, d'iPad ou de Watch accepté avec un indice Apple donne aussi le constructeur, qui manquait sans la liste DHCP d'Apple.
+
+`make -j2 -k check` : réussi, tests `-race` compris. Deux cas de `TestClassification` échouaient avant la règle. Scénarios « box seule » et « voisinage » inchangés, hors `rules_version`.

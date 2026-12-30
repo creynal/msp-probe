@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 7
+const RulesVersion = 8
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -486,6 +486,7 @@ func (d deductions) fromName(e Evidence, attributes map[string]Value, services [
 	for _, a := range appleNames {
 		if a.name.MatchString(name) {
 			d.add(e, AttrType, a.kind, Low, a.rule)
+			d.add(e, AttrVendor, "Apple", Low, a.rule)
 			d.add(e, AttrOS, a.os, Low, a.rule)
 			return
 		}

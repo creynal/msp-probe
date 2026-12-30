@@ -115,9 +115,9 @@ func TestClassification(t *testing.T) {
 
 		{name: "iphone", kind: TypeSmartphone, vendor: "Apple", os: "iOS", by: "name-iphone", confidence: Low,
 			facts: []Observation{named("Test-iPhone"), options("1,121,3,6,15,108,114,119,162,252")}},
-		{name: "french iphone", kind: TypeSmartphone, os: "iOS", by: "name-iphone", confidence: Low,
+		{name: "french iphone", kind: TypeSmartphone, vendor: "Apple", os: "iOS", by: "name-iphone", confidence: Low,
 			facts: []Observation{named("iPhone-de-Test"), service("_apple-mobdev2._tcp", nil)}},
-		{name: "ipad by name", kind: TypeTablet, os: "iPadOS", by: "name-ipad", confidence: Low,
+		{name: "ipad by name", kind: TypeTablet, vendor: "Apple", os: "iPadOS", by: "name-ipad", confidence: Low,
 			facts: []Observation{named("iPad"), service("_rdlink._tcp", nil)}},
 		{name: "watch", kind: TypeIoT, vendor: "Apple", by: "name-apple-watch", confidence: Low,
 			facts: []Observation{named("Watch"), options("1,121,3,6,15,108,114,119,162,252")}},

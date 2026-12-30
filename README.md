@@ -349,7 +349,7 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | UPnP `InternetGatewayDevice`, `Printer`, `DigitalSecurityCamera`, `ZonePlayer` | Routeur, imprimante, caméra, IoT | faible |
 | Classe DHCP ou description LLDP `Omada Switch …` | Constructeur TP-Link et modèle, sans type | moyenne |
 | UPnP `ZonePlayer` d'un logiciel Sonos | Constructeur Sonos et modèle | faible |
-| Nom contenant le mot `iPhone`, `iPad` ou `Watch`, avec un indice Apple | Smartphone sous iOS, tablette sous iPadOS, IoT | faible |
+| Nom contenant le mot `iPhone`, `iPad` ou `Watch`, avec un indice Apple | Constructeur Apple ; smartphone sous iOS, tablette sous iPadOS, IoT | faible |
 | Nom `deco-<modèle>`, avec un client DHCP `udhcp` | Point d'accès TP-Link et modèle | faible |
 | Nom `NOVA-<12 chiffres hexadécimaux>` | Point d'accès Tenda | faible |
 | Nom `dreame_vacuum_<modèle>`, `blink-sync-module`, ou `Legrand Gateway` avec HomeKit | IoT, constructeur, modèle s'il est connu | faible |
