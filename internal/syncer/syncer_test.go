@@ -375,6 +375,37 @@ func TestRefusedCredentials(t *testing.T) {
 	}
 }
 
+// slowClose leaves time for the server to react to the end of the TLS session.
+type slowClose struct{ net.Conn }
+
+func (c slowClose) Close() error {
+	time.Sleep(time.Second)
+	return c.Conn.Close()
+}
+
+// At the deadline the probe ends the session, and the API may then finish its
+// response properly: it is still late, not incoherent.
+func TestLateEndOfResponse(t *testing.T) {
+	t.Parallel()
+	simulate(t, false, func(f *fixture) {
+		f.stop()
+		dial := f.syncer.Dial
+		f.syncer.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			c, err := dial(ctx, network, address)
+			return slowClose{c}, err
+		}
+		f.fill(1, 10)
+		f.api.Fail(func(w http.ResponseWriter, r *http.Request, _ http.HandlerFunc) {
+			w.Header().Set("Content-Type", "application/json")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		})
+		f.start()
+		f.wait(f.syncer.untilSlot() + requestTimeout + 5*time.Second)
+		f.want(1, 0, report{health.Unreachable, "API sans réponse dans le délai"})
+	})
+}
+
 func TestClientCertificate(t *testing.T) {
 	t.Parallel()
 	simulate(t, true, func(f *fixture) {

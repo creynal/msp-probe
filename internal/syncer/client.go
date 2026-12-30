@@ -142,6 +142,10 @@ func (c *client) send(ctx context.Context, b outbox.Batch) (outbox.Response, err
 	}
 	r, err := outbox.ParseResponse(text)
 	if err != nil {
+		// Closing at the deadline may make the API end its response early.
+		if ctx.Err() != nil {
+			return none, c.unreachable(ctx.Err())
+		}
 		return none, badResponse(err)
 	}
 	return r, nil
