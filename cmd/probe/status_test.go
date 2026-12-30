@@ -218,6 +218,10 @@ discovery_segments = ["192.168.1.0/24"]
 	if coded.SchemaVersion != 2 || len(coded.Problems) != 1 || coded.Problems[0] != want || coded.Collectors[0].Cause != "interface" || coded.Collectors[0].Message != "network is down" {
 		t.Errorf("JSON = %s", &degraded)
 	}
+	// A disabled or pending collector has no date, rather than a false one.
+	if text := degraded.String(); strings.Contains(text, "0001-01-01") || !strings.Contains(text, `"since": "`+at(0).Format(time.RFC3339)+`"`) {
+		t.Errorf("dates of the collectors: %s", text)
+	}
 
 	// Back for long enough: only the silent device is reported as gone.
 	save(60, false, health.Healthy, "", 60, a)

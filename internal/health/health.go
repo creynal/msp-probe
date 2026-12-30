@@ -44,8 +44,8 @@ type Collector struct {
 	State       State      `json:"state"`
 	Cause       string     `json:"cause,omitempty"`   // stable code
 	Message     string     `json:"message,omitempty"` // for people, never sent
-	Since       time.Time  `json:"since"`
-	LastSuccess *time.Time `json:"last_success"` // last frame for a capture
+	Since       time.Time  `json:"since,omitzero"`    // absent if disabled or pending
+	LastSuccess *time.Time `json:"last_success"`      // last frame for a capture
 }
 
 // Service describes the current or last run.

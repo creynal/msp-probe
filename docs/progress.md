@@ -940,3 +940,9 @@ Aides, erreurs, journaux, `status`, `diagnostics`, tableau d'inventaire, unité 
 - Migration 10 : colonne `collectors.message`. Une version antérieure refuse ensuite la base.
 
 `make check` : réussi, tests `-race` compris, exécuté en deux parties. Migration essayée sur une copie de la base d'un LAN réel : base intègre, mêmes appareils et mêmes types. **Limite** : laboratoires non relancés.
+
+## `since` absent sans résultat (2026-12-30)
+
+Dans `status --json` et `diagnostics --json`, un collecteur `disabled` ou `pending` n'a plus de champ `since`, au lieu de `0001-01-01T00:00:00Z`. L'événement `health` ne change pas : il ne contient que des collecteurs datés.
+
+`make check` : réussi, tests `-race` compris, exécuté en deux parties. Vu aussi en lecture seule sur la base d'un LAN réel. **Limite** : laboratoires non relancés.

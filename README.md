@@ -96,7 +96,7 @@ Limites : un site dont le LAN utilise des adresses publiques, IPv4 ou IPv6 globa
 `probe status` lit la base sans la modifier, service démarré ou non, et ne cite aucun appareil. Il renvoie le code 0 si tout est sain et 4 si un problème est signalé.
 
 - **Service** : `run` enregistre un signe de vie chaque minute. Au-delà de 3 min de silence, le service est considéré comme interrompu.
-- **Collecteurs** : `healthy`, `partial`, `unreachable`, `denied`, `disabled` (non configuré) ou `pending` (pas encore de résultat).
+- **Collecteurs** : `healthy`, `partial`, `unreachable`, `denied`, `disabled` (non configuré) ou `pending` (pas encore de résultat). Ces deux derniers n'ont pas de date `since` dans le JSON.
 - **Écoute sans trame** : signalée après `recent_after`, car un câble débranché ne provoque aucune erreur.
 - **Couverture** d'un segment : `covered` (écoute et découverte ARP), `partial` (écoute seule : les appareils muets restent invisibles) ou `invisible` (aucun appareil vu récemment). Même `covered` ne garantit pas que tout est vu.
 - **Nouveaux appareils** : un seul événement par appareil, à sa première présence sur le LAN. Une simple attribution DHCP n'en crée pas. Au premier démarrage, tout le parc est nouveau. Une MAC privée renouvelée compte comme un nouvel appareil.
