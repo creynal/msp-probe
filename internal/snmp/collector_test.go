@@ -366,7 +366,7 @@ func TestSwitchLife(t *testing.T) {
 
 		// An outage: it is measured, and the next comparison covers it.
 		x.take(func(string) (*reading, error) {
-			return nil, failure{health.Unreachable, causeTimeout, "aucune réponse", false}
+			return nil, failure{health.Unreachable, causeTimeout, "no answer", false}
 		})
 		x.wait(10 * time.Minute)
 		if state, _ := x.state("sw"); state != health.Unreachable {
@@ -390,7 +390,7 @@ func TestRefusedAccount(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		origin := time.Now()
 		x := newSite(t, "bad", "good")
-		denied := failure{health.Denied, causeDenied, "mot de passe refusé", true}
+		denied := failure{health.Denied, causeDenied, "password refused", true}
 		x.answer = func(name string) (*reading, error) {
 			if name == "bad" {
 				return nil, denied
@@ -433,7 +433,7 @@ func TestRefusedAfterSuccess(t *testing.T) {
 		defer func() { x.stop() }()
 		x.wait(time.Minute)
 		x.take(func(string) (*reading, error) {
-			return nil, failure{health.Denied, causeDenied, "compte inconnu", true}
+			return nil, failure{health.Denied, causeDenied, "account unknown", true}
 		})
 		x.wait(5 * time.Minute)
 		if _, reads := x.take(func(string) (*reading, error) { return working(origin), nil }); reads["sw"] != 1 {
@@ -454,7 +454,7 @@ func TestSilentDevice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		x := newSite(t, "sw")
 		x.answer = func(string) (*reading, error) {
-			return nil, failure{health.Unreachable, causeTimeout, "aucune réponse", false}
+			return nil, failure{health.Unreachable, causeTimeout, "no answer", false}
 		}
 		x.start()
 		defer func() { x.stop() }()
@@ -503,10 +503,10 @@ func TestIncompleteReadings(t *testing.T) {
 		x.take(func(string) (*reading, error) {
 			r := working(origin)
 			r.ports, r.bridge, r.name, r.listed = nil, "", "interrupted", false
-			return r, partial(failure{health.Unreachable, causeTimeout, "aucune réponse", false})
+			return r, partial(failure{health.Unreachable, causeTimeout, "no answer", false})
 		})
 		x.wait(5 * time.Minute)
-		if state, cause := x.state("sw"); state != health.Partial || !strings.Contains(cause, "incomplète") {
+		if state, cause := x.state("sw"); state != health.Partial || !strings.Contains(cause, "incomplete") {
 			t.Errorf("%s, %s", state, cause)
 		}
 		for _, d := range x.devices() {
@@ -525,7 +525,7 @@ func TestIncompleteReadings(t *testing.T) {
 			return r, nil
 		})
 		x.wait(5 * time.Minute)
-		if state, cause := x.state("sw"); state != health.Partial || !strings.Contains(cause, "objets absents") {
+		if state, cause := x.state("sw"); state != health.Partial || !strings.Contains(cause, "missing objects") {
 			t.Errorf("%s, %s", state, cause)
 		}
 		x.take(func(string) (*reading, error) { return nil, errors.New("unexpected") })
@@ -642,14 +642,14 @@ func TestTablesLife(t *testing.T) {
 			t.Errorf("written again at %s", at)
 		}
 		x.mu.Lock()
-		moved, failing = true, failure{health.Partial, causeLimit, "tables incomplètes", false}
+		moved, failing = true, failure{health.Partial, causeLimit, "incomplete tables", false}
 		x.mu.Unlock()
 		x.wait(31 * time.Minute)
 		if d := find(phone)[0]; d.Attributes[inventory.AttrVLAN].Value != "20" || !d.DocumentedAt.After(documented) {
 			t.Errorf("change not written: %+v", d.Attributes[inventory.AttrVLAN])
 		}
 		// Reported until the tables are complete again, without hiding the counters.
-		if state, cause := x.state("sw"); state != health.Partial || cause != "tables incomplètes" {
+		if state, cause := x.state("sw"); state != health.Partial || cause != "incomplete tables" {
 			t.Errorf("%s, %s", state, cause)
 		}
 		x.mu.Lock()

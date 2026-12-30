@@ -66,17 +66,17 @@ func TestExpiry(t *testing.T) {
 func TestParseRefusesTheFile(t *testing.T) {
 	good := row("192.168.1.10", "00-11-22-00-00-10", "hunter2")
 	for name, tt := range map[string]struct{ text, want string }{
-		"empty":           {"", "colonnes"},
-		"header only":     {header, "aucun bail"},
-		"type line":       {"#TYPE System.Object\n" + header + good, "colonnes"},
-		"semicolons":      {strings.ReplaceAll(header+good, ",", ";"), "colonnes"},
-		"missing column":  {strings.Replace(header, "HostName,", "", 1) + good, "colonnes"},
-		"other order":     {strings.Replace(header, "IPAddress,ClientId", "ClientId,IPAddress", 1) + good, "colonnes"},
+		"empty":           {"", "columns"},
+		"header only":     {header, "no readable lease"},
+		"type line":       {"#TYPE System.Object\n" + header + good, "columns"},
+		"semicolons":      {strings.ReplaceAll(header+good, ",", ";"), "columns"},
+		"missing column":  {strings.Replace(header, "HostName,", "", 1) + good, "columns"},
+		"other order":     {strings.Replace(header, "IPAddress,ClientId", "ClientId,IPAddress", 1) + good, "columns"},
 		"utf-16":          {"\xff\xfeI\x00P\x00", "UTF-16"},
 		"utf-16 be":       {"\xfe\xff\x00I\x00P", "UTF-16"},
-		"two exports":     {header + good + strings.Replace(good, "2026-01-02T08:00:00Z", "2026-01-02T09:00:00Z", 1), "plusieurs dates"},
-		"future":          {header + strings.Replace(good, "2026-01-02T08:00:00Z", "2026-01-02T08:05:01Z", 1), "futur"},
-		"unreadable date": {header + strings.Replace(good, "2026-01-02T08:00:00Z", "02/01/2026 08:00:00", 1), "aucun bail"},
+		"two exports":     {header + good + strings.Replace(good, "2026-01-02T08:00:00Z", "2026-01-02T09:00:00Z", 1), "several export dates"},
+		"future":          {header + strings.Replace(good, "2026-01-02T08:00:00Z", "2026-01-02T08:05:01Z", 1), "future"},
+		"unreadable date": {header + strings.Replace(good, "2026-01-02T08:00:00Z", "02/01/2026 08:00:00", 1), "no readable lease"},
 	} {
 		if e, err := parse([]byte(tt.text), exported, site); err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %+v, %v", name, e, err)
@@ -102,7 +102,7 @@ func TestParseRefusesALine(t *testing.T) {
 		"unquoted comma": row("192.168.1.11", "00-11-22-00-00-11", "b,c"),
 	} {
 		e, err := parse([]byte(header+good+bad+row("192.168.1.12", "00-11-22-00-00-12", "c")), exported, site)
-		if err != nil || len(e.leases) != 2 || e.invalid != 1 || e.first != 3 || e.problem() == nil || !strings.Contains(e.problem().Error(), "ligne 3") {
+		if err != nil || len(e.leases) != 2 || e.invalid != 1 || e.first != 3 || e.problem() == nil || !strings.Contains(e.problem().Error(), "line 3") {
 			t.Errorf("%s: %+v, %v", name, e, err)
 		}
 	}

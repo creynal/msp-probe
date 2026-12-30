@@ -44,7 +44,7 @@ func (p packet) ndp(src netip.Addr, hopLimit byte, b []byte) ([]inventory.Observ
 	}
 	// A lower limit means that a router forwarded a forged message.
 	if hopLimit != 255 || b[1] != 0 {
-		return nil, errors.New("NDP : message non local ou invalide")
+		return nil, errors.New("NDP: message not local or invalid")
 	}
 	links, err := ndpLinks(b[fixed:])
 	if err != nil {
@@ -52,7 +52,7 @@ func (p packet) ndp(src netip.Addr, hopLimit byte, b []byte) ([]inventory.Observ
 	}
 	for kind, link := range links {
 		if len(link) < 6 || !bytes.Equal(link[:6], p.source) {
-			return nil, fmt.Errorf("NDP : adresse de liaison (option %d) différente de l'émetteur", kind)
+			return nil, fmt.Errorf("NDP: link-layer address (option %d) differs from the sender", kind)
 		}
 	}
 
@@ -85,7 +85,7 @@ func ndpLinks(b []byte) (map[byte][]byte, error) {
 	links := make(map[byte][]byte)
 	for len(b) > 0 {
 		if len(b) < 8 || b[1] == 0 || len(b) < int(b[1])*8 {
-			return nil, errors.New("NDP : option invalide")
+			return nil, errors.New("NDP: invalid option")
 		}
 		end := int(b[1]) * 8
 		if b[0] == ndpSourceLink || b[0] == ndpTargetLink {

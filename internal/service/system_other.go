@@ -6,5 +6,5 @@ import "errors"
 
 // System is only available on Linux.
 func System() (Installer, error) {
-	return Installer{}, errors.New("l'installation exige Linux et systemd")
+	return Installer{}, errors.New("installation requires Linux and systemd")
 }

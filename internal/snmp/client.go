@@ -96,7 +96,7 @@ func (t Target) load() (c credentials, err error) {
 		}
 		*value = strings.TrimRight(string(text), "\r\n")
 		if len(*value) < least || strings.ContainsAny(*value, "\r\n\x00") {
-			err = failure{health.Denied, causeDenied, fmt.Sprintf("%s : une seule ligne de %d caractères au moins attendue", path, least), false}
+			err = failure{health.Denied, causeDenied, fmt.Sprintf("%s: expected a single line of at least %d characters", path, least), false}
 		}
 		fmt.Fprintf(hash, "%d:%s", len(text), text)
 	}
@@ -175,7 +175,7 @@ type wire struct {
 	last           []byte
 }
 
-var errLimit = errors.New("limite atteinte")
+var errLimit = errors.New("limit reached")
 
 func (w *wire) Write(b []byte) (int, error) {
 	if w.requests--; w.requests < 0 || w.left <= 0 {
@@ -216,7 +216,7 @@ func (t Target) open(ctx context.Context, c credentials) (*session, error) {
 		}
 	}
 	if err := g.Connect(); err != nil {
-		return nil, failure{health.Unreachable, causeLocal, "ouverture impossible depuis cette machine", false}
+		return nil, failure{health.Unreachable, causeLocal, "cannot open a socket on this machine", false}
 	}
 	w := &wire{Conn: g.Conn, requests: maxRequests, left: maxRead}
 	g.Conn = w
@@ -225,10 +225,10 @@ func (t Target) open(ctx context.Context, c credentials) (*session, error) {
 
 // refusals are the reports by which a device rejects the account.
 var refusals = map[string]string{
-	".1.3.6.1.6.3.15.1.1.1.0": "niveau de sécurité authPriv refusé pour ce compte",
-	".1.3.6.1.6.3.15.1.1.3.0": "compte inconnu de l'équipement",
-	".1.3.6.1.6.3.15.1.1.5.0": "mot de passe ou protocole d'authentification refusé",
-	".1.3.6.1.6.3.15.1.1.6.0": "mot de passe ou protocole de chiffrement refusé",
+	".1.3.6.1.6.3.15.1.1.1.0": "authPriv security level refused for this account",
+	".1.3.6.1.6.3.15.1.1.3.0": "account unknown to the device",
+	".1.3.6.1.6.3.15.1.1.5.0": "authentication password or protocol refused",
+	".1.3.6.1.6.3.15.1.1.6.0": "encryption password or protocol refused",
 }
 
 // refusal reads the last answer without the account. A report about the
@@ -250,7 +250,7 @@ func (s *session) refusal() string {
 func decodeSafely(g *gosnmp.GoSNMP, data []byte) (p *gosnmp.SnmpPacket, err error) {
 	defer func() {
 		if recover() != nil {
-			err = errors.New("message illisible")
+			err = errors.New("unreadable message")
 		}
 	}()
 	return g.SnmpDecodePacket(slices.Clone(data))
@@ -262,13 +262,13 @@ func (s *session) check(p *gosnmp.SnmpPacket, err error) error {
 		switch p.Error {
 		case gosnmp.NoError:
 			if p.PDUType != gosnmp.GetResponse {
-				return failure{health.Unreachable, causeProtocol, "réponse inattendue", false}
+				return failure{health.Unreachable, causeProtocol, "unexpected response", false}
 			}
 			return nil
 		case gosnmp.AuthorizationError, gosnmp.NoAccess:
-			return failure{health.Denied, causeDenied, "lecture refusée à ce compte par l'équipement", true}
+			return failure{health.Denied, causeDenied, "read refused to this account by the device", true}
 		}
-		return failure{health.Partial, causeProtocol, "erreur signalée par l'équipement : " + p.Error.String(), false}
+		return failure{health.Partial, causeProtocol, "error reported by the device: " + p.Error.String(), false}
 	}
 	if s.Context.Err() == nil {
 		if text := s.refusal(); text != "" {
@@ -278,22 +278,22 @@ func (s *session) check(p *gosnmp.SnmpPacket, err error) error {
 	timeout := net.Error(nil)
 	switch {
 	case errors.Is(err, errLimit) || s.wire.requests < 0 || s.wire.left <= 0:
-		return failure{health.Partial, causeLimit, "équipement trop volumineux ou trop bavard, lecture interrompue", false}
+		return failure{health.Partial, causeLimit, "device too large or too verbose, read interrupted", false}
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return failure{health.Unreachable, causeRefused, "aucun service SNMP à cette adresse", false}
+		return failure{health.Unreachable, causeRefused, "no SNMP service at this address", false}
 	case errors.Is(err, gosnmp.ErrMaxRetriesExceeded), errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
-		text := "aucune réponse : équipement éteint, filtrage ou communauté refusée"
+		text := "no answer: device off, filtering or community refused"
 		if s.Version == gosnmp.Version3 {
-			text = "aucune réponse : équipement éteint ou filtrage"
+			text = "no answer: device off or filtering"
 			if len(s.wire.last) > 0 {
-				text = "l'équipement répond mais ignore la requête : vérifier le mot de passe de chiffrement"
+				text = "the device answers but ignores the request: check the encryption password"
 			}
 		}
 		return failure{health.Unreachable, causeTimeout, text, false}
 	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.EPERM):
-		return failure{health.Unreachable, causeLocal, "aucune route ou envoi refusé par cette machine", false}
+		return failure{health.Unreachable, causeLocal, "no route, or sending refused by this machine", false}
 	}
-	return failure{health.Unreachable, causeProtocol, "réponse illisible ou non authentique", false}
+	return failure{health.Unreachable, causeProtocol, "unreadable or unauthentic response", false}
 }
 
 // absent reports that the device has no such object.
@@ -409,7 +409,7 @@ func (t Target) read(ctx context.Context, c credentials, now func() time.Time) (
 	r := &reading{at: now(), description: clean(octets(system[oidDescription])), name: clean(octets(system[oidName]))}
 	uptime, ok := number(system[oidUptime])
 	if !ok || uptime > 1<<32-1 {
-		return nil, failure{health.Partial, causeDenied, "identité illisible : vue SNMP du compte trop restreinte", false}
+		return nil, failure{health.Partial, causeDenied, "unreadable identity: SNMP view of the account too narrow", false}
 	}
 	r.uptime = uint32(uptime)
 	r.object, _ = system[oidObject].Value.(string)
@@ -445,7 +445,7 @@ func (t Target) read(ctx context.Context, c credentials, now func() time.Time) (
 func partial(err error) error {
 	f, _ := errors.AsType[failure](err)
 	f.state, f.final = health.Partial, false
-	f.text = "lecture incomplète : " + f.text
+	f.text = "incomplete read: " + f.text
 	return f
 }
 

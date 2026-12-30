@@ -84,13 +84,13 @@ PY
 
 # 1. Mot de passe refusé : aucun nouvel essai.
 start_probe
-check "mot de passe refusé" wait_status "SNMP sw : accès refusé (mot de passe ou protocole d'authentification refusé"
+check "mot de passe refusé" wait_status "SNMP sw: access denied (authentication password or protocol refused"
 before=$(requests); sleep 130; after=$(requests)
 [[ $before -gt 0 && $before == "$after" ]] && ok "aucun nouvel essai en deux périodes ($before requêtes)" || ko "requêtes : $before puis $after"
 
 # 2. Fichier corrigé, sans redémarrer la sonde.
 secret auth Synthetic-Auth-1
-check "reprise après correction du fichier" wait_status "SNMP sw : sain"
+check "reprise après correction du fichier" wait_status "SNMP sw: healthy"
 expected() { python3 - "$work/live.json" "$mac" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["devices"]
@@ -123,8 +123,8 @@ echo "Mémoire de la sonde : $(awk '/VmRSS|VmHWM/ {print $1, $2, $3}' "/proc/$se
 
 # 3. Agent arrêté, puis relancé.
 kill -TERM "$agent"
-check "agent arrêté" wait_status "SNMP sw : inaccessible (aucun service SNMP"
-check "écoute sans interruption" wait_status "écoute eth0 : sain"
+check "agent arrêté" wait_status "SNMP sw: unreachable (no SNMP service"
+check "écoute sans interruption" wait_status "capture eth0: healthy"
 start_agent
 check "redémarrage reconnu, compteurs non comparés" sample 's["answered"] and s["restarted"] and "in_octets" not in port'
 check "comparaison reprise" sample 's["answered"] and not s["restarted"] and port.get("in_octets", 0) > 0'
@@ -147,8 +147,8 @@ community_file = "$work/community"
 every = "1m"
 TOML
 start_probe
-check "SNMPv2c lu" wait_status "SNMP ancien : sain"
-check "communauté en clair signalée" bash -c "setpriv --reuid=$user --regid=$group --clear-groups $work/probe diagnostics --config $work/config.toml | grep -o 'la communauté circule en clair'"
+check "SNMPv2c lu" wait_status "SNMP ancien: healthy"
+check "communauté en clair signalée" bash -c "setpriv --reuid=$user --regid=$group --clear-groups $work/probe diagnostics --config $work/config.toml | grep -o 'the community travels in clear text'"
 around() { python3 - "$work/live.json" "$own" "ancien peer0" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["devices"]

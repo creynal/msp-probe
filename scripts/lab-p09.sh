@@ -41,29 +41,29 @@ create_network
 start_probe
 in_peer "$work/labtool" arp peer0 $quiet 192.168.1.11
 in_peer "$work/labtool" arp peer0 $chatty 192.168.1.12
-check "service sain, deux nouveaux appareils" within 20 status 0 "État : sain" "2 récents" "Nouveaux sur 24 h : 2"
+check "service sain, deux nouveaux appareils" within 20 status 0 "Status: healthy" "2 recent" "New in the last 24 h: 2"
 
 # Câble débranché : l'interface reste active et aucune erreur n'est levée.
 ip -n "$peer_ns" link set peer0 down
 sleep 75
 check "câble débranché : signalé, aucun appareil déclaré ancien" \
-	status 4 "aucune trame reçue" "0 récents, 0 anciens, 0 connus par une autre source, 2 indéterminés"
+	status 4 "no frame received" "0 recent, 0 stale, 0 known from another source, 2 undetermined"
 
 # Rebranché : seul l'appareil réellement absent devient ancien.
 ip -n "$peer_ns" link set peer0 up
 sleep 1
 talk 80
-check "rebranché : un appareil récent, l'autre ancien" within 15 status 0 "État : sain" "1 récents, 1 anciens"
-check "aucune nouveauté en double" status 0 "Nouveaux sur 24 h : 2"
+check "rebranché : un appareil récent, l'autre ancien" within 15 status 0 "Status: healthy" "1 recent, 1 stale"
+check "aucune nouveauté en double" status 0 "New in the last 24 h: 2"
 
 # Interface coupée : erreur explicite.
 ip -n "$probe_ns" link set eth0 down
-check "interface coupée : cause affichée" within 25 status 4 "écoute eth0 : inaccessible"
+check "interface coupée : cause affichée" within 25 status 4 "capture eth0: unreachable"
 ip -n "$probe_ns" link set eth0 up
-check "interface rétablie" within 25 status 0 "État : sain"
+check "interface rétablie" within 25 status 0 "Status: healthy"
 
 stop_probe
-check "service arrêté : signalé" status 4 "service arrêté depuis"
+check "service arrêté : signalé" status 4 "service stopped for"
 
 if [[ ! -s $work/sniff0 && ! -s $work/sniff1 ]]; then ok "aucune trame émise"; else ko "trames émises"; fi
 finish

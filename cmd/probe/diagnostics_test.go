@@ -56,8 +56,8 @@ token_file = %q
 	}
 
 	// Useful even before the first start, and changes nothing.
-	d := show("base illisible", "absent0 : introuvable", "répertoire d'état : absent", "jeton de la sonde : absent",
-		"192.168.2.0/24 : pas entièrement vérifié", "DNS inverse non configuré")
+	d := show("cannot read the database", "absent0: not found", "state directory: missing", "probe token: missing",
+		"192.168.2.0/24: not fully checked", "Reverse DNS not configured")
 	if d.Status != nil {
 		t.Error("a status without a database")
 	}
@@ -76,7 +76,7 @@ token_file = %q
 	if err := os.WriteFile(filepath.Join(state, "enroll.key"), []byte("tskey-auth-synthetic-secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d = show("jeton de la sonde : type, taille ou droits incorrects", "clé d'enrôlement en attente", "n'a encore rien enregistré")
+	d = show("probe token: wrong type, size or permissions", "pending enrollment key", "has not recorded anything yet")
 	if d.Status == nil || d.DatabaseBytes == 0 || len(d.Files) != 3 || d.Files[0].State != "ok" {
 		t.Errorf("diagnostics = %+v", d)
 	}

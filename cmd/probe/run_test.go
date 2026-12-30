@@ -111,12 +111,12 @@ func TestObserveSynchronizes(t *testing.T) {
 		}
 		serve(readFrames(t, filepath.Join(boxDir, "frames.txt")), nil, func(s *status) {
 			if s.Healthy || !s.Sync.Enabled || s.Sync.Last != nil || s.Sync.Queue.Pending < 9 ||
-				!strings.Contains(s.text(), "transmission : accès refusé (sonde non enrôlée, clé d'enrôlement attendue)") || !strings.Contains(s.text(), "aucun envoi réussi") {
+				!strings.Contains(s.text(), "sync: access denied (probe not enrolled, enrollment key expected)") || !strings.Contains(s.text(), "never succeeded") {
 				t.Errorf("without transport:\n%s", s.text())
 			}
 		})
 		serve(nil, api.Dial, func(s *status) {
-			if s.Sync.Last == nil || !strings.Contains(s.text(), "transmission : sain") || !strings.Contains(s.text(), "dernier envoi réussi il y a") {
+			if s.Sync.Last == nil || !strings.Contains(s.text(), "sync: healthy") || !strings.Contains(s.text(), "Sync: last success") {
 				t.Errorf("with a transport:\n%s", s.text())
 			}
 		})

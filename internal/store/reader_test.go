@@ -50,7 +50,7 @@ func TestReaderNeverCreatesOrMigrates(t *testing.T) {
 		t.Errorf("files created: %v", entries)
 	}
 
-	for version, want := range map[int]string{1: "ancien", 9999: "plus récent"} {
+	for version, want := range map[int]string{1: "old schema", 9999: "newer"} {
 		dir := t.TempDir() + "/s"
 		s := mustOpen(t, dir, testClock)
 		if _, err := s.db.Exec("PRAGMA user_version = " + map[int]string{1: "1", 9999: "9999"}[version]); err != nil {

@@ -71,12 +71,12 @@ func TestMatrix(t *testing.T) {
 		{"AD", true, false, false, score{visible: 9, found: 9, unknownTypes: 3, unknownNames: 4, extra: 1}},
 		{"SNMP", false, true, false, score{visible: 11, found: 11, unknownTypes: 6, unknownNames: 5, unknownOS: 1}},
 		{"AD et SNMP", true, true, false, score{visible: 11, found: 11, unknownTypes: 4, unknownNames: 5, extra: 1}},
-		{"segmenté, AD et SNMP", true, true, true, score{visible: 20, found: 20, unknownTypes: 9, unknownNames: 9, unknownOS: 1, extra: 1}},
+		{"segmented, AD and SNMP", true, true, true, score{visible: 20, found: 20, unknownTypes: 9, unknownNames: 9, unknownOS: 1, extra: 1}},
 	} {
 		sites.Go(func() {
 			t.Run(tt.name, func(t *testing.T) {
 				got := runSite(t, tt.directory, tt.snmp, tt.second)
-				t.Logf("%s : %d visibles, %d détectés, %d types faux, inconnus : %d types, %d noms, %d systèmes ; %d connus par l'AD seul",
+				t.Logf("%s: %d visible, %d detected, %d wrong types, unknown: %d types, %d names, %d systems; %d known from AD only",
 					tt.name, got.visible, got.found, got.wrongTypes, got.unknownTypes, got.unknownNames, got.unknownOS, got.extra)
 				if got != tt.want {
 					t.Errorf("got  %+v\nwant %+v", got, tt.want)

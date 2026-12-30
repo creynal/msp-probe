@@ -112,7 +112,7 @@ func TestMissingObjects(t *testing.T) {
 		t.Errorf("without interfaces: %+v, missing %v", f, r.missing)
 	}
 	a.remove(oidUptime)
-	if r, f = fetch(t, a.target("3")); r != nil || f.state != health.Partial || !strings.Contains(f.text, "vue SNMP") {
+	if r, f = fetch(t, a.target("3")); r != nil || f.state != health.Partial || !strings.Contains(f.text, "SNMP view") {
 		t.Errorf("restricted view: %+v", f)
 	}
 }
@@ -167,19 +167,19 @@ func TestFailures(t *testing.T) {
 		code, text    string
 		final         bool
 	}{
-		{"wrong password", "3", func(_ *agent, x *Target) { secretIn(x.AuthFile, "not-the-password") }, health.Denied, causeDenied, "authentification refusé", true},
-		{"unknown user", "3", func(_ *agent, x *Target) { x.User = "inconnu" }, health.Denied, causeDenied, "compte inconnu", true},
-		{"wrong encryption password", "3", func(_ *agent, x *Target) { secretIn(x.PrivFile, "not-the-password") }, health.Unreachable, causeTimeout, "mot de passe de chiffrement", false},
-		{"wrong community", Version2c, func(_ *agent, x *Target) { secretIn(x.CommunityFile, "public") }, health.Unreachable, causeTimeout, "communauté", false},
-		{"nothing listens", "3", func(a *agent, _ *Target) { a.conn.Close() }, health.Unreachable, causeRefused, "aucun service", false},
-		{"garbage", "3", func(a *agent, _ *Target) { a.garble([]byte("\x30\x82\xff\xffgarbage")) }, health.Unreachable, causeProtocol, "illisible", false},
-		{"garbage 2c", Version2c, func(a *agent, _ *Target) { a.garble(make([]byte, 40)) }, health.Unreachable, causeProtocol, "illisible", false},
+		{"wrong password", "3", func(_ *agent, x *Target) { secretIn(x.AuthFile, "not-the-password") }, health.Denied, causeDenied, "authentication password or protocol refused", true},
+		{"unknown user", "3", func(_ *agent, x *Target) { x.User = "inconnu" }, health.Denied, causeDenied, "account unknown", true},
+		{"wrong encryption password", "3", func(_ *agent, x *Target) { secretIn(x.PrivFile, "not-the-password") }, health.Unreachable, causeTimeout, "encryption password", false},
+		{"wrong community", Version2c, func(_ *agent, x *Target) { secretIn(x.CommunityFile, "public") }, health.Unreachable, causeTimeout, "community", false},
+		{"nothing listens", "3", func(a *agent, _ *Target) { a.conn.Close() }, health.Unreachable, causeRefused, "no SNMP service", false},
+		{"garbage", "3", func(a *agent, _ *Target) { a.garble([]byte("\x30\x82\xff\xffgarbage")) }, health.Unreachable, causeProtocol, "unreadable", false},
+		{"garbage 2c", Version2c, func(a *agent, _ *Target) { a.garble(make([]byte, 40)) }, health.Unreachable, causeProtocol, "unreadable", false},
 		{"refused by the device", "3", func(a *agent, _ *Target) {
 			a.alter(func(p *gosnmp.SnmpPacket) *gosnmp.SnmpPacket { p.Error = gosnmp.AuthorizationError; return p })
-		}, health.Denied, causeDenied, "lecture refusée", true},
+		}, health.Denied, causeDenied, "read refused", true},
 		{"error of the device", Version2c, func(a *agent, _ *Target) {
 			a.alter(func(p *gosnmp.SnmpPacket) *gosnmp.SnmpPacket { p.Error = gosnmp.GenErr; return p })
-		}, health.Partial, causeProtocol, "erreur signalée", false},
+		}, health.Partial, causeProtocol, "error reported", false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -192,7 +192,7 @@ func TestFailures(t *testing.T) {
 			if r != nil || f.state != test.state || f.code != test.code || !strings.Contains(f.text, test.text) || f.final != test.final {
 				t.Errorf("got %+v", f)
 			}
-			for _, secret := range []string{"password", "public", "synthetic", "goroutine"} {
+			for _, secret := range []string{"not-the", "public", "synthetic", "goroutine"} {
 				if strings.Contains(f.text, secret) {
 					t.Errorf("%q in %q", secret, f.text)
 				}
@@ -244,7 +244,7 @@ func TestInterruptedReading(t *testing.T) {
 		return p
 	})
 	r, f := fetch(t, a.target("3"))
-	if r == nil || r.listed || f.state != health.Partial || f.final || !strings.Contains(f.text, "incomplète") {
+	if r == nil || r.listed || f.state != health.Partial || f.final || !strings.Contains(f.text, "incomplete") {
 		t.Errorf("%+v, %+v", r, f)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

@@ -211,7 +211,7 @@ func Strict(data []byte, v any) error {
 		return err
 	}
 	if _, err := d.Token(); err != io.EOF {
-		return errors.New("données après le document")
+		return errors.New("data after the document")
 	}
 	return nil
 }

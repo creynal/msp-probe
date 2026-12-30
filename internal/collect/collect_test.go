@@ -149,7 +149,7 @@ func TestRepeatedFramesAreGrouped(t *testing.T) {
 		if n := len(l.written); n != 5 || l.written[4].MAC != "00:11:22:00:00:01" {
 			t.Errorf("%d observations after shutdown", n)
 		}
-		if !strings.Contains(l.log.String(), "refusées=1 perdues=0") {
+		if !strings.Contains(l.log.String(), "rejected=1 lost=0") {
 			t.Errorf("log = %s", &l.log)
 		}
 	})
@@ -186,7 +186,7 @@ func TestInterfaceFailureIsIsolated(t *testing.T) {
 			case attempts == 1:
 				return before, nil
 			case attempts < 5:
-				return nil, errors.New("interface inactive")
+				return nil, errors.New("interface down")
 			}
 			return after, nil
 		}, "eth0", "eth1")
@@ -207,7 +207,7 @@ func TestInterfaceFailureIsIsolated(t *testing.T) {
 		if err := l.stop(); err != nil {
 			t.Fatal(err)
 		}
-		if n := strings.Count(l.log.String(), "écoute indisponible"); n != 2 { // one per cause
+		if n := strings.Count(l.log.String(), "capture unavailable"); n != 2 { // one per cause
 			t.Errorf("%d warnings, want 2:\n%s", n, &l.log)
 		}
 		if l.written[1].Segment != "eth1" {
@@ -228,7 +228,7 @@ func TestFailedWriteIsRetried(t *testing.T) {
 		l.setFailure(nil)
 		time.Sleep(flushEvery)
 		l.wantWritten(1)
-		if n := strings.Count(l.log.String(), "enregistrement impossible"); n != 1 {
+		if n := strings.Count(l.log.String(), "cannot save"); n != 1 {
 			t.Errorf("%d errors logged, want 1", n)
 		}
 
@@ -252,7 +252,7 @@ func TestLossesAreReported(t *testing.T) {
 		h.frames <- arp(1)
 		time.Sleep(flushEvery)
 		synctest.Wait()
-		if !strings.Contains(l.log.String(), "noyau=7") {
+		if !strings.Contains(l.log.String(), "kernel=7") {
 			t.Errorf("log = %s", &l.log)
 		}
 		l.stop()

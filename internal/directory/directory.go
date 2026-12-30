@@ -174,9 +174,9 @@ func (r *run) report(read bool) {
 		return
 	}
 	if err != nil {
-		r.Log.Warn("lecture de l'annuaire incomplète", "cause", text)
+		r.Log.Warn("directory read incomplete", "cause", text)
 	} else {
-		r.Log.Info("lecture de l'annuaire rétablie")
+		r.Log.Info("directory read restored")
 	}
 	r.reported = text
 }
@@ -265,7 +265,7 @@ func (r *run) match(ctx context.Context) error {
 		}
 		found, err := r.confirm(ctx, c.Name, addresses[k])
 		if err != nil {
-			return fmt.Errorf("DNS du domaine : %w", err)
+			return fmt.Errorf("domain DNS: %w", err)
 		}
 		if !found {
 			r.matches[k] = match{guid: c.GUID, next: now.Add(doubt)}
@@ -336,10 +336,10 @@ func (s DNSServer) exchange(ctx context.Context, name string, ipv6 bool) ([]neti
 	}
 	answer, _, err := dnsquery.Exchange(conn, name, kind)
 	if err != nil {
-		return nil, errors.New("aucune réponse")
+		return nil, errors.New("no answer")
 	}
 	if answer.RCode != dnsmessage.RCodeSuccess && answer.RCode != dnsmessage.RCodeNameError {
-		return nil, errors.New("refus du serveur")
+		return nil, errors.New("refused by the server")
 	}
 	var list []netip.Addr
 	for _, a := range answer.Answers {

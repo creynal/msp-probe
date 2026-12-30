@@ -31,7 +31,7 @@ func (p packet) ssdp(src netip.Addr, b []byte) ([]inventory.Observation, error) 
 	o.IPs = []netip.Addr{src}
 	first, rest, ok := strings.Cut(string(b), "\r\n")
 	if !ok {
-		return nil, errors.New("SSDP : message invalide")
+		return nil, errors.New("SSDP: invalid message")
 	}
 	if first != ssdpNotifyFirst {
 		return []inventory.Observation{o}, nil // a search says nothing about its sender
@@ -41,7 +41,7 @@ func (p packet) ssdp(src netip.Addr, b []byte) ([]inventory.Observation, error) 
 		var line string
 		line, rest, ok = strings.Cut(rest, "\r\n")
 		if !ok {
-			return nil, errors.New("SSDP : message tronqué")
+			return nil, errors.New("SSDP: truncated message")
 		}
 		if line == "" {
 			break
@@ -49,7 +49,7 @@ func (p packet) ssdp(src netip.Addr, b []byte) ([]inventory.Observation, error) 
 		name, value, ok := strings.Cut(line, ":")
 		name = strings.ToUpper(strings.TrimSpace(name))
 		if _, repeated := headers[name]; !ok || repeated {
-			return nil, errors.New("SSDP : en-tête invalide")
+			return nil, errors.New("SSDP: invalid header")
 		}
 		headers[name] = strings.TrimSpace(value)
 	}

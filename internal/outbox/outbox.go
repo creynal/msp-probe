@@ -369,12 +369,12 @@ func Next(ctx context.Context, tx *sql.Tx, probe uuid.UUID, now time.Time, limit
 
 // ErrResponse means that a response does not match the request. Nothing is
 // deleted from the queue.
-var ErrResponse = errors.New("réponse incohérente de l'API")
+var ErrResponse = errors.New("inconsistent response from the API")
 
 // ParseResponse accepts nothing but the expected fields, each at most once.
 func ParseResponse(text []byte) (r Response, err error) {
 	if err := json2.Unmarshal(text, &r, json2.RejectUnknownMembers(true)); err != nil {
-		return r, fmt.Errorf("%w : JSON inattendu", ErrResponse) // the content is not trusted, even in a log
+		return r, fmt.Errorf("%w: unexpected JSON", ErrResponse) // the content is not trusted, even in a log
 	}
 	return r, nil
 }
@@ -383,7 +383,7 @@ func ParseResponse(text []byte) (r Response, err error) {
 // no longer block the others.
 func Settle(ctx context.Context, tx *sql.Tx, sent Batch, r Response) error {
 	if r.SchemaVersion != SchemaVersion {
-		return fmt.Errorf("%w : version %d", ErrResponse, r.SchemaVersion)
+		return fmt.Errorf("%w: version %d", ErrResponse, r.SchemaVersion)
 	}
 	open := make(map[uuid.UUID]bool)
 	for _, e := range sent.Events {
@@ -391,7 +391,7 @@ func Settle(ctx context.Context, tx *sql.Tx, sent Batch, r Response) error {
 	}
 	take := func(id uuid.UUID) error {
 		if !open[id] {
-			return fmt.Errorf("%w : événement non envoyé ou cité deux fois", ErrResponse)
+			return fmt.Errorf("%w: event never sent or listed twice", ErrResponse)
 		}
 		open[id] = false
 		return nil
@@ -407,7 +407,7 @@ func Settle(ctx context.Context, tx *sql.Tx, sent Batch, r Response) error {
 			return err
 		}
 		if j.Code != RejectInvalid && j.Code != RejectUnsupported && j.Code != RejectTooLarge {
-			return fmt.Errorf("%w : code de rejet inconnu", ErrResponse)
+			return fmt.Errorf("%w: unknown rejection code", ErrResponse)
 		}
 	}
 	for _, id := range r.Accepted {

@@ -6,7 +6,7 @@ Le développement initial est terminé, le projet est en phase d'amélioration. 
 
 ## Travailler ici
 
-- Répondre et documenter en français. Identifiants et commentaires de code en anglais.
+- Répondre et documenter en français. En anglais : code, commentaires, et tout ce que la sonde affiche ou livre (aides, erreurs, journaux, unité systemd, exemples TOML, `deploy/`).
 - Regarder l'état Git avant de modifier et préserver le travail de l'utilisateur. Changements limités au besoin, pas de refonte transversale.
 - Écrire d'abord un test qui échoue, puis le minimum de code. Exécuter les contrôles, relire le diff.
 - Ne jamais présenter comme réussi un test ignoré, simulé ou non exécuté. Une compilation croisée ne valide ni le démarrage ni le comportement réseau.

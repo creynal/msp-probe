@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-  Exporte les baux DHCP IPv4 actifs dans le format lu par la sonde.
+  Exports the active IPv4 DHCP leases in the format read by the probe.
 .DESCRIPTION
-  Lecture seule : un compte du groupe "DHCP Users" suffit. Le fichier n'est
-  remplace qu'en cas de succes. Son transfert vers la sonde revient au RMM.
-  Windows Server 2012 ou plus recent, module DhcpServer.
+  Read-only: an account of the "DHCP Users" group is enough. The file is only
+  replaced on success. Its transfer to the probe is up to the RMM.
+  Windows Server 2012 or later, DhcpServer module.
 .EXAMPLE
   .\export-dhcp-windows.ps1 -Path C:\ProgramData\probe\dhcp-windows.csv -ScopeId 192.168.1.0
 #>
@@ -27,7 +27,7 @@ $scopes = @(Get-DhcpServerv4Scope -ComputerName $ComputerName -ErrorAction Stop 
 # powershell.exe -File hands over a list as one text.
 $ScopeId = @($ScopeId -split ',' | Where-Object { $_ })
 foreach ($wanted in $ScopeId) {
-    if ($scopes -notcontains $wanted) { throw "Etendue inconnue : $wanted" }
+    if ($scopes -notcontains $wanted) { throw "Unknown scope: $wanted" }
 }
 if ($ScopeId) { $scopes = $ScopeId }
 
@@ -43,7 +43,7 @@ $rows = @(foreach ($scope in $scopes) {
         }
     }
 })
-if ($rows.Count -eq 0) { throw "Aucun bail actif, rien d'exportable." }
+if ($rows.Count -eq 0) { throw "No active lease, nothing to export." }
 
 $partial = "$Path.tmp"
 try {

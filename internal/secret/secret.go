@@ -16,10 +16,10 @@ func ReadFile(path string, private bool) ([]byte, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxSize {
-		return nil, fmt.Errorf("%s : fichier ordinaire de 64 Kio au plus attendu", path)
+		return nil, fmt.Errorf("%s: expected a regular file of at most 64 KiB", path)
 	}
 	if perm := info.Mode().Perm(); private && perm&0o077 != 0 && !managed(path) {
-		return nil, fmt.Errorf("%s : accessible à d'autres comptes (mode %04o), 0600 attendu", path, perm)
+		return nil, fmt.Errorf("%s: accessible to other accounts (mode %04o), expected 0600", path, perm)
 	}
 	return os.ReadFile(path)
 }

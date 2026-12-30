@@ -13,10 +13,10 @@ import (
 // System installs on this machine.
 func System() (Installer, error) {
 	if os.Geteuid() != 0 {
-		return Installer{}, errors.New("à lancer en root")
+		return Installer{}, errors.New("must run as root")
 	}
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return Installer{}, errors.New("systemd n'est pas actif sur cette machine")
+		return Installer{}, errors.New("systemd is not running on this machine")
 	}
 	return Installer{
 		Root: "/",

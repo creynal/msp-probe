@@ -45,10 +45,10 @@ func (i Installer) Install(binary, configPath string) (changes []string, err err
 	// Everything is checked before the first change.
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		return nil, fmt.Errorf("configuration invalide : %w", err)
+		return nil, fmt.Errorf("invalid configuration: %w", err)
 	}
 	if cfg.Storage.StateDir != StateDir {
-		return nil, fmt.Errorf("storage.state_dir : le service systemd utilise %s", StateDir)
+		return nil, fmt.Errorf("storage.state_dir: the systemd service uses %s", StateDir)
 	}
 	program, err := os.ReadFile(binary)
 	if err != nil {
@@ -60,17 +60,17 @@ func (i Installer) Install(binary, configPath string) (changes []string, err err
 	}
 
 	if _, _, err := i.Lookup(account); err != nil {
-		if err := i.Run("systemd-sysusers", "--inline", `u probe - "Sonde réseau" `+StateDir); err != nil {
+		if err := i.Run("systemd-sysusers", "--inline", `u probe - "Network probe" `+StateDir); err != nil {
 			return nil, err
 		}
-		changes = append(changes, "compte "+account)
+		changes = append(changes, "account "+account)
 	}
 	uid, gid, err := i.Lookup(account)
 	if err != nil {
 		return changes, err
 	}
 	if uid == 0 {
-		return changes, fmt.Errorf("le compte %s est root", account)
+		return changes, fmt.Errorf("account %s is root", account)
 	}
 
 	done := func(what string, changed bool, stepErr error) {
@@ -149,7 +149,7 @@ func (i Installer) dir(name string, mode fs.FileMode, uid, gid int) (changed boo
 		return changed, err
 	}
 	if !info.IsDir() {
-		return changed, fmt.Errorf("%s n'est pas un répertoire", name)
+		return changed, fmt.Errorf("%s is not a directory", name)
 	}
 	fixed, err := i.fix(path, info, mode, uid, gid)
 	return changed || fixed, err
@@ -163,7 +163,7 @@ func (i Installer) rights(name string, mode fs.FileMode, uid, gid int) (changed 
 		return false, err
 	}
 	if !info.Mode().IsRegular() {
-		return false, fmt.Errorf("%s n'est pas un fichier ordinaire", name)
+		return false, fmt.Errorf("%s is not a regular file", name)
 	}
 	return i.fix(path, info, mode, uid, gid)
 }
@@ -214,5 +214,5 @@ func commandError(name string, output []byte, err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("%s : %w : %s", name, err, strings.TrimSpace(string(output)))
+	return fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(output)))
 }

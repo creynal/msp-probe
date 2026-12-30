@@ -153,7 +153,7 @@ func (t Target) readTables(ctx context.Context, c credentials, ports []port) (*t
 	for _, table := range []struct {
 		name string
 		err  error
-	}{{"adresses MAC par port", forwardingErr}, {"LLDP", lldpErr}, {"voisins IP", neighborsErr}} {
+	}{{"MAC addresses by port", forwardingErr}, {"LLDP", lldpErr}, {"IP neighbors", neighborsErr}} {
 		if table.err != nil {
 			cut = append(cut, table.name)
 			if cause.text == "" {
@@ -163,14 +163,14 @@ func (t Target) readTables(ctx context.Context, c credentials, ports []port) (*t
 	}
 	switch {
 	case len(cut) > 0:
-		return r, failure{health.Partial, cause.code, "tables incomplètes (" + strings.Join(cut, ", ") + ") : " + cause.text, false}
+		return r, failure{health.Partial, cause.code, "incomplete tables (" + strings.Join(cut, ", ") + "): " + cause.text, false}
 	case len(r.learned)+len(r.adjacent)+len(r.neighbors) == 0:
-		return r, failure{health.Partial, "", "tables demandées, mais aucune n'est disponible sur cet équipement", false}
+		return r, failure{health.Partial, "", "tables requested, but none is available on this device", false}
 	}
 	return r, nil
 }
 
-var errTooLong = failure{health.Partial, causeLimit, "table trop longue, la suite est ignorée", false}
+var errTooLong = failure{health.Partial, causeLimit, "table too long, the rest is ignored", false}
 
 // full reports a table that was cut at the limit.
 func full(n int, err error) error {

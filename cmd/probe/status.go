@@ -26,11 +26,11 @@ import (
 	"github.com/creynal/msp-probe/internal/store"
 )
 
-const statusUsage = `Usage : probe status [--json] [--config <fichier>]
+const statusUsage = `Usage: probe status [--json] [--config <file>]
 
-Affiche la santé du service, la couverture et l'ancienneté des données, en
-lecture seule. Code 0 si tout est sain, 4 si un problème est signalé.
-Configuration par défaut : ` + defaultConfigPath + `
+Shows the health of the service, the coverage and the age of the data,
+read-only. Exit code 0 if everything is healthy, 4 if a problem is reported.
+Default configuration: ` + defaultConfigPath + `
 `
 
 // maxSilence tolerates two missed heartbeats.
@@ -101,7 +101,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	}
 	s, err := readStatus(context.Background(), cfg)
 	if err != nil {
-		fmt.Fprintf(stderr, "probe : état indisponible : %v\n", err)
+		fmt.Fprintf(stderr, "probe: status unavailable: %v\n", err)
 		return exitFailure
 	}
 	text := s.text()
@@ -110,7 +110,7 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		encoder := json.NewEncoder(&b)
 		encoder.SetIndent("", "  ")
 		if err := encoder.Encode(s); err != nil {
-			fmt.Fprintf(stderr, "probe : état indisponible : %v\n", err)
+			fmt.Fprintf(stderr, "probe: status unavailable: %v\n", err)
 			return exitFailure
 		}
 		text = b.String()
@@ -185,7 +185,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 			return err
 		}
 		if n := s.Sync.Queue.Rejected; n > 0 {
-			s.problem("%d événements refusés par l'API", n)
+			s.problem("%d events rejected by the API", n)
 		}
 		if s.Storage, err = retention.Read(ctx, tx, int64(cfg.Storage.MaxMegabytes)*1e6, cfg.Storage.StateDir); err != nil {
 			return err
@@ -204,16 +204,16 @@ func (s *status) problem(format string, args ...any) {
 
 func (s *status) judgeService() {
 	if s.Service == nil {
-		s.problem("le service n'a encore rien enregistré")
+		s.problem("the service has not recorded anything yet")
 		return
 	}
 	switch silence := s.GeneratedAt.Sub(s.Service.Heartbeat); {
 	case s.Service.StoppedAt != nil:
-		s.problem("service arrêté depuis %s", age(s.GeneratedAt, *s.Service.StoppedAt))
+		s.problem("service stopped for %s", age(s.GeneratedAt, *s.Service.StoppedAt))
 	case silence < 0:
-		s.problem("horloge incohérente : dernier signe de vie dans le futur")
+		s.problem("inconsistent clock: last heartbeat in the future")
 	case silence > maxSilence:
-		s.problem("service sans signe de vie depuis %s", age(s.GeneratedAt, s.Service.Heartbeat))
+		s.problem("no heartbeat from the service for %s", age(s.GeneratedAt, s.Service.Heartbeat))
 	default:
 		s.Running = true
 	}
@@ -236,7 +236,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 		}
 		switch c.State {
 		case health.Partial, health.Unreachable, health.Denied:
-			s.problem("%s : %s (%s)", label(name), stateLabels[c.State], cause(c))
+			s.problem("%s: %s (%s)", label(name), stateLabels[c.State], cause(c))
 		case health.Healthy:
 			if !strings.HasPrefix(name, health.CapturePrefix) {
 				return
@@ -247,7 +247,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 				heard = *c.LastSuccess
 			}
 			if s.GeneratedAt.Sub(heard) > cfg.Inventory.RecentAfter.Duration {
-				s.problem("%s : aucune trame reçue depuis %s", label(name), age(s.GeneratedAt, heard))
+				s.problem("%s: no frame received for %s", label(name), age(s.GeneratedAt, heard))
 			}
 		}
 	}
@@ -277,24 +277,24 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 func (s *status) judgeStorage() {
 	switch v := s.Storage; {
 	case v.DiskFull:
-		s.problem("espace disque presque épuisé")
+		s.problem("disk almost full")
 	case v.Level == health.LevelHigh:
-		s.problem("stockage local presque plein, détails anciens effacés")
+		s.problem("local storage almost full, old details erased")
 	case v.Level == health.LevelCritical:
-		s.problem("stockage local plein, collecte réduite")
+		s.problem("local storage full, collection reduced")
 	}
 	for _, l := range s.Storage.Losses {
 		// An erased local copy or a lost precision is not worth an alert.
 		if l.Kind != health.LossLocalMeasure && l.Kind != health.LossPrecision && s.GeneratedAt.Sub(l.Last) < 24*time.Hour {
-			s.problem("manque de place, %s : %d au total, la dernière fois il y a %s", lossLabels[l.Kind], l.Count, age(s.GeneratedAt, l.Last))
+			s.problem("out of space, %s: %d in total, last %s ago", lossLabels[l.Kind], l.Count, age(s.GeneratedAt, l.Last))
 		}
 	}
 }
 
 var lossLabels = map[string]string{
-	health.LossLinkWindow: "mesures de liens perdues", health.LossSample: "relevés SNMP perdus", health.LossThroughput: "tests de débit perdus", health.LossHealth: "états de santé non transmis",
-	health.LossDeviceState: "états d'appareils remplacés par un inventaire complet", health.LossLocalMeasure: "mesures locales effacées avant sept jours",
-	health.LossObservation: "observations refusées ou réduites", health.LossPrecision: "mesures regroupées par heure",
+	health.LossLinkWindow: "link measurements lost", health.LossSample: "SNMP samples lost", health.LossThroughput: "throughput tests lost", health.LossHealth: "health states not sent",
+	health.LossDeviceState: "device states replaced by a full inventory", health.LossLocalMeasure: "local measurements erased before seven days",
+	health.LossObservation: "observations refused or reduced", health.LossPrecision: "measurements grouped by hour",
 }
 
 func (s *status) describe(cfg config.Config, devices []inventory.Device) {
@@ -331,16 +331,16 @@ func (s *status) describe(cfg config.Config, devices []inventory.Device) {
 }
 
 var stateLabels = map[health.State]string{
-	health.Healthy: "sain", health.Partial: "partiellement disponible", health.Unreachable: "inaccessible",
-	health.Denied: "accès refusé", health.Disabled: "désactivé", health.Pending: "en attente",
+	health.Healthy: "healthy", health.Partial: "partially available", health.Unreachable: "unreachable",
+	health.Denied: "access denied", health.Disabled: "disabled", health.Pending: "pending",
 }
 
 // cause translates the codes stored by the measurements.
 func cause(c health.Collector) string {
 	if strings.HasPrefix(c.Name, health.LinkPrefix) || strings.HasPrefix(c.Name, health.ThroughputPrefix) {
 		if text := map[string]string{
-			measure.CausePermission: "droit CAP_NET_RAW manquant", measure.CauseInterface: "interface absente ou coupée",
-			measure.CauseNoRoute: "aucune route", measure.CauseForbidden: "destination interdite", measure.CauseLocal: "erreur locale",
+			measure.CausePermission: "missing CAP_NET_RAW capability", measure.CauseInterface: "interface missing or down",
+			measure.CauseNoRoute: "no route", measure.CauseForbidden: "forbidden destination", measure.CauseLocal: "local error",
 		}[c.Cause]; text != "" {
 			return text
 		}
@@ -349,32 +349,32 @@ func cause(c health.Collector) string {
 }
 
 var verdictLabels = map[measure.Verdict]string{
-	measure.VerdictOK: "bon", measure.VerdictPartial: "réponses partielles", measure.VerdictNoAnswer: "aucune réponse",
-	measure.VerdictFailing: "en échec", measure.VerdictNotMeasured: "non mesuré",
+	measure.VerdictOK: "good", measure.VerdictPartial: "partial answers", measure.VerdictNoAnswer: "no answer",
+	measure.VerdictFailing: "failing", measure.VerdictNotMeasured: "not measured",
 }
 
 var coverageLabels = map[string]string{
-	"covered":   "couvert, écoute et découverte",
-	"partial":   "partiellement couvert, appareils muets invisibles",
-	"invisible": "invisible, aucun appareil vu récemment",
+	"covered":   "covered, capture and discovery",
+	"partial":   "partially covered, silent devices invisible",
+	"invisible": "invisible, no device seen recently",
 }
 
 func label(collector string) string {
 	if name, ok := strings.CutPrefix(collector, health.CapturePrefix); ok {
-		return "écoute " + name
+		return "capture " + name
 	}
 	if name, ok := strings.CutPrefix(collector, health.LinkPrefix); ok {
-		return "mesure " + name
+		return "link " + name
 	}
 	if name, ok := strings.CutPrefix(collector, health.SNMPPrefix); ok {
 		return "SNMP " + name
 	}
 	if name, ok := strings.CutPrefix(collector, health.ThroughputPrefix); ok {
-		return "débit " + name
+		return "throughput " + name
 	}
 	return map[string]string{
-		health.KnownDevices: "vérification des appareils connus", health.Discovery: "découverte", health.ReverseDNS: "DNS inverse",
-		health.Directory: "annuaire AD", health.DHCPWindows: "baux DHCP Windows", health.Sync: "transmission",
+		health.KnownDevices: "known device checks", health.Discovery: "discovery", health.ReverseDNS: "reverse DNS",
+		health.Directory: "AD directory", health.DHCPWindows: "Windows DHCP leases", health.Sync: "sync",
 	}[collector]
 }
 
@@ -382,38 +382,38 @@ func (s *status) text() string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	if s.Healthy {
-		line("État : sain")
+		line("Status: healthy")
 	} else {
-		line("État : dégradé")
+		line("Status: degraded")
 		for _, p := range s.Problems {
 			line("  - %s", p)
 		}
 	}
 	if v := s.Service; v != nil {
-		line("Service : version %s, démarré depuis %s, dernier signe de vie il y a %s", v.Version, age(s.GeneratedAt, v.StartedAt), age(s.GeneratedAt, v.Heartbeat))
-		line("Trames : %d reçues, %d refusées, %d pertes", v.Frames, v.Rejected, v.Lost)
+		line("Service: version %s, running for %s, last heartbeat %s ago", v.Version, age(s.GeneratedAt, v.StartedAt), age(s.GeneratedAt, v.Heartbeat))
+		line("Frames: %d received, %d rejected, %d lost", v.Frames, v.Rejected, v.Lost)
 	}
-	line("Collecteurs :")
+	line("Collectors:")
 	for _, c := range s.Collectors {
 		detail := ""
 		if c.LastSuccess != nil {
-			detail = ", dernier succès il y a " + age(s.GeneratedAt, *c.LastSuccess)
+			detail = ", last success " + age(s.GeneratedAt, *c.LastSuccess) + " ago"
 		}
-		line("  %s : %s%s", label(c.Name), stateLabels[c.State], detail)
+		line("  %s: %s%s", label(c.Name), stateLabels[c.State], detail)
 	}
-	line("Couverture :")
+	line("Coverage:")
 	for _, c := range s.Coverage {
-		line("  %s : %s (%d récents)", c.Segment, coverageLabels[c.State], c.Recent)
+		line("  %s: %s (%d recent)", c.Segment, coverageLabels[c.State], c.Recent)
 	}
 	if len(s.SNMP) > 0 {
-		line("Équipements SNMP :")
+		line("SNMP devices:")
 	}
 	for _, t := range s.SNMP {
 		switch v := t.Last; {
 		case v == nil:
-			line("  %s : pas encore de résultat", t.Name)
+			line("  %s: no result yet", t.Name)
 		case !v.Answered:
-			line("  %s : aucune lecture possible (%s), il y a %s", t.Name, v.Cause, age(s.GeneratedAt, v.At))
+			line("  %s: cannot be read (%s), %s ago", t.Name, v.Cause, age(s.GeneratedAt, v.At))
 		default:
 			up, faulty := 0, 0
 			for _, p := range v.Interfaces {
@@ -424,82 +424,82 @@ func (s *status) text() string {
 					faulty++
 				}
 			}
-			line("  %s : %d interfaces actives, %d avec erreurs, en marche depuis %s, il y a %s", t.Name, up, faulty,
+			line("  %s: %d interfaces up, %d with errors, uptime %s, %s ago", t.Name, up, faulty,
 				age(v.At, v.At.Add(-time.Duration(v.Uptime)*time.Second)), age(s.GeneratedAt, v.At))
 			if p := v.Printer; p != nil {
-				line("    imprimante : %s", cmp.Or(strings.Join(p.Errors, ", "), "aucune alerte"))
+				line("    printer: %s", cmp.Or(strings.Join(p.Errors, ", "), "no alert"))
 			}
 			if u := v.UPS; u != nil {
 				detail := ""
 				if u.Charge != nil {
-					detail = fmt.Sprintf(", charge %d %%", *u.Charge)
+					detail = fmt.Sprintf(", charge %d%%", *u.Charge)
 				}
 				if u.Remaining != nil {
-					detail += fmt.Sprintf(", autonomie %d min", *u.Remaining)
+					detail += fmt.Sprintf(", runtime %d min", *u.Remaining)
 				}
-				line("    onduleur : source %s, batterie %s%s", u.Output, u.Battery, detail)
+				line("    UPS: source %s, battery %s%s", u.Output, u.Battery, detail)
 			}
 		}
 	}
 	if len(s.Links) > 0 {
-		line("Liens, dernière période mesurée :")
+		line("Links, last measured period:")
 	}
 	for _, l := range s.Links {
 		if l.Last == nil {
-			line("  %s : pas encore de résultat", l.Name)
+			line("  %s: no result yet", l.Name)
 			continue
 		}
 		detail := ""
 		if l.Last.RTT != nil {
-			detail = fmt.Sprintf(", médiane %.1f ms", float64(l.Last.RTT.Median)/float64(time.Millisecond))
+			detail = fmt.Sprintf(", median %.1f ms", float64(l.Last.RTT.Median)/float64(time.Millisecond))
 		}
 		for _, c := range slices.Sorted(maps.Keys(l.Last.Causes)) {
 			detail += fmt.Sprintf(", %s × %d", c, l.Last.Causes[c])
 		}
-		line("  %s (%s, %s) : %s, %d réponses sur %d%s, il y a %s", l.Name, l.Last.Path, l.Last.Protocol,
+		line("  %s (%s, %s): %s, %d answers out of %d%s, %s ago", l.Name, l.Last.Path, l.Last.Protocol,
 			verdictLabels[l.Last.Verdict], l.Last.Received, l.Last.Sent, detail, age(s.GeneratedAt, l.Last.End))
 	}
 	if len(s.Throughput) > 0 {
-		line("Débit applicatif observé, dernier test :")
+		line("Observed application throughput, last test:")
 	}
 	for _, t := range s.Throughput {
 		v := t.Last
 		if v == nil {
-			line("  %s : pas encore de résultat", t.Name)
+			line("  %s: no result yet", t.Name)
 			continue
 		}
-		result := "inconnu"
+		result := "unknown"
 		if v.Rate != nil {
 			result = fmt.Sprintf("%.1f Mbit/s", *v.Rate)
 		}
-		detail := fmt.Sprintf(", %.1f Mo en %.1f s", float64(v.Bytes)/1e6, float64(v.DurationMS)/1e3)
+		detail := fmt.Sprintf(", %.1f MB in %.1f s", float64(v.Bytes)/1e6, float64(v.DurationMS)/1e3)
 		if v.Cause != "" {
 			detail += ", " + v.Cause
 		}
 		if v.Cached {
-			detail += ", servi par un cache"
+			detail += ", served from a cache"
 		}
-		line("  %s (%s) : %s%s, il y a %s", t.Name, v.Path, result, detail, age(s.GeneratedAt, v.At))
+		line("  %s (%s): %s%s, %s ago", t.Name, v.Path, result, detail, age(s.GeneratedAt, v.At))
 	}
-	line("Appareils : %d récents, %d anciens, %d connus par une autre source, %d indéterminés",
+	line("Devices: %d recent, %d stale, %d known from another source, %d undetermined",
 		s.Devices[inventory.StateRecent], s.Devices[inventory.StateStale], s.Devices[inventory.StateExternal], s.Devices[inventory.StateUndetermined])
-	line("Nouveaux sur 24 h : %d", s.NewLastDay)
+	line("New in the last 24 h: %d", s.NewLastDay)
 	if s.LastObservation == nil {
-		line("Dernière observation : aucune")
+		line("Last observation: none")
 	} else {
-		line("Dernière observation : il y a %s", age(s.GeneratedAt, *s.LastObservation))
+		line("Last observation: %s ago", age(s.GeneratedAt, *s.LastObservation))
 	}
-	line("Stockage : %.1f Mo sur %.0f", float64(s.Storage.UsedBytes)/1e6, float64(s.Storage.LimitBytes)/1e6)
+	line("Storage: %.1f MB of %.0f", float64(s.Storage.UsedBytes)/1e6, float64(s.Storage.LimitBytes)/1e6)
 	for _, l := range s.Storage.Losses {
-		line("  %s : %d", lossLabels[l.Kind], l.Count)
+		line("  %s: %d", lossLabels[l.Kind], l.Count)
 	}
 	switch q := s.Sync.Queue; {
 	case !s.Sync.Enabled:
-		line("Synchronisation : désactivée (mode local)")
+		line("Sync: disabled (local mode)")
 	case s.Sync.Last == nil:
-		line("Synchronisation : aucun envoi réussi, %d événements en attente", q.Pending)
+		line("Sync: never succeeded, %d events pending", q.Pending)
 	default:
-		line("Synchronisation : dernier envoi réussi il y a %s, %d événements en attente", age(s.GeneratedAt, *s.Sync.Last), q.Pending)
+		line("Sync: last success %s ago, %d events pending", age(s.GeneratedAt, *s.Sync.Last), q.Pending)
 	}
 	return b.String()
 }
@@ -508,9 +508,9 @@ func age(now, then time.Time) string {
 	d := now.Sub(then).Truncate(time.Second)
 	switch {
 	case d < 0:
-		return "une date future"
+		return "an unknown time"
 	case d >= 48*time.Hour:
-		return fmt.Sprintf("%d j", int(d.Hours())/24)
+		return fmt.Sprintf("%d d", int(d.Hours())/24)
 	case d >= time.Hour:
 		return fmt.Sprintf("%d h %02d min", int(d.Hours()), int(d.Minutes())%60)
 	case d >= time.Minute:

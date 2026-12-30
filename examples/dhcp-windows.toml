@@ -1,6 +1,6 @@
-# Site dont les baux sont distribués par un serveur DHCP Windows. La sonde lit
-# un fichier exporté par ce serveur et ne s'y connecte jamais. Un bail ne
-# prouve la présence d'aucun appareil. Voir docs/import-dhcp-windows.md.
+# Site whose leases come from a Windows DHCP server. The probe reads a file
+# exported by this server and never connects to it. A lease does not prove the
+# presence of any device. See docs/import-dhcp-windows.md.
 mode = "local"
 
 [inventory]
@@ -8,12 +8,12 @@ interfaces = ["eth0"]
 segments = ["192.168.1.0/24"]
 
 [dhcp_windows]
-# Fichier produit par deploy/export-dhcp-windows.ps1 et déposé par le RMM.
+# File produced by deploy/export-dhcp-windows.ps1 and delivered by the RMM.
 file = "/etc/probe/dhcp-windows.csv"
 
-# Facultatif : réseaux de ce site, par défaut inventory.segments. À préciser
-# pour ajouter un VLAN que la sonde n'écoute pas.
+# Optional: networks of this site, by default inventory.segments. Set it to add
+# a VLAN that the probe does not listen to.
 scopes = ["192.168.1.0/24", "192.168.20.0/24"]
 
-# Facultatif : un export plus ancien est ignoré et signalé.
+# Optional: an older export is ignored and reported.
 max_age = "24h"

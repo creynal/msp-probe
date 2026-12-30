@@ -27,27 +27,27 @@ func (d DHCPWindows) Enabled() bool {
 func (d DHCPWindows) validate() (errs []error) {
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf("dhcp_windows."+format, args...)) }
 	if !validPath(d.File) {
-		fail("file : chemin de fichier absolu et normalisé attendu")
+		fail("file: expected a clean absolute file path")
 	}
 	ipv4 := false
 	for i, p := range d.Scopes {
 		if !p.Addr().Is4() {
-			fail("scopes : %s n'est pas un réseau IPv4", p)
+			fail("scopes: %s is not an IPv4 network", p)
 		} else if err := checkSegment(p.Prefix); err != nil {
-			fail("scopes : %w", err)
+			fail("scopes: %w", err)
 		}
 		ipv4 = ipv4 || p.Addr().Is4()
 		for _, other := range d.Scopes[:i] {
 			if p.Overlaps(other.Prefix) {
-				fail("scopes : %s et %s se chevauchent", other, p)
+				fail("scopes: %s and %s overlap", other, p)
 			}
 		}
 	}
 	if !ipv4 {
-		fail("scopes : au moins un réseau IPv4 du site est obligatoire")
+		fail("scopes: at least one IPv4 network of the site is required")
 	}
 	if v := d.MaxAge.Duration; v < minLeaseAge || v > maxLeaseAge {
-		fail("max_age : %s hors limites, entre %s et %s attendu", v, minLeaseAge, maxLeaseAge)
+		fail("max_age: %s out of range, expected %s to %s", v, minLeaseAge, maxLeaseAge)
 	}
 	return errs
 }

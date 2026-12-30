@@ -111,14 +111,14 @@ func (r *Runner) watch(ctx context.Context, l Link, sink Sink) {
 
 		if result.Outcome != NotSent {
 			if blocked != "" {
-				r.Log.Info("mesure rétablie", "lien", l.Name)
+				r.Log.Info("measurement restored", "link", l.Name)
 			}
 			blocked = ""
 			sink.Report(health.LinkPrefix+l.Name, health.Healthy, nil)
 			continue
 		}
 		if result.Cause != blocked {
-			r.Log.Warn("mesure impossible, le lien n'est pas en cause", "lien", l.Name, "cause", result.Cause)
+			r.Log.Warn("measurement not possible, the link is not at fault", "link", l.Name, "cause", result.Cause)
 			blocked = result.Cause
 		}
 		state := health.Unreachable

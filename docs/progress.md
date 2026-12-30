@@ -922,3 +922,11 @@ Résumé lisible de l'inventaire, une ligne par appareil, les récents d'abord. 
 - Une réponse que l'API termine juste après l'échéance est un délai dépassé, plus une réponse incohérente. Révélé par un échec intermittent de `TestFailures` avec `-race`, reproduit à coup sûr par `TestLateEndOfResponse`.
 
 Contrôles de `make check` : réussis, tests `-race` compris, exécutés en deux parties.
+
+## Affichages en anglais (2026-12-30)
+
+Aides, erreurs, journaux, `status`, `diagnostics`, tableau d'inventaire, unité systemd, exemples TOML et scripts de `deploy/` sont en anglais, en vue d'une publication. Les noms des champs JSON et leurs codes ne changent pas. Les phrases de `problems`, `limits`, `cause` et de l'état des fichiers changent de langue.
+
+**Reste en français** : documentation, noms des fichiers d'exemple, sorties propres aux laboratoires. Les laboratoires cherchent les nouveaux textes, mais n'ont pas été relancés.
+
+`make check` : réussi, tests `-race` compris, exécuté en deux parties. Sur la base d'un LAN réel, mêmes types d'appareils et mêmes champs JSON qu'avant.

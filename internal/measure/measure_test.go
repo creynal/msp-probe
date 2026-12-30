@@ -181,7 +181,7 @@ func TestMissedProbesAreCounted(t *testing.T) {
 func TestDaylightSavingChanges(t *testing.T) {
 	paris, err := time.LoadLocation("Europe/Paris")
 	if err != nil {
-		t.Skip("fuseaux horaires absents : ", err)
+		t.Skip("time zones missing: ", err)
 	}
 	for _, start := range []string{"2026-03-29T00:29:45Z", "2026-10-25T00:29:45Z"} {
 		m := boot(t, start, every30)

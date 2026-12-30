@@ -38,17 +38,17 @@ func OpenReadOnly(ctx context.Context, dir string) (_ *Reader, err error) {
 
 	var version int
 	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-		return nil, fmt.Errorf("base %s : %w", path, err)
+		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
 	if version > len(migrations) {
-		return nil, fmt.Errorf("base %s : %w", path, ErrNewerSchema)
+		return nil, fmt.Errorf("database %s: %w", path, ErrNewerSchema)
 	}
 	if version < len(migrations) {
-		return nil, fmt.Errorf("base %s : schéma ancien, démarrer le service pour la mettre à jour", path)
+		return nil, fmt.Errorf("database %s: old schema, start the service to upgrade it", path)
 	}
 	probe, err := loadIdentity(ctx, db)
 	if err != nil {
-		return nil, fmt.Errorf("identité de la sonde : %w", err)
+		return nil, fmt.Errorf("probe identity: %w", err)
 	}
 	return &Reader{db: db, probe: probe}, nil
 }

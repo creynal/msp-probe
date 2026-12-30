@@ -26,7 +26,7 @@ const (
 
 var broadcastMAC = []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 
-var errTruncated = errors.New("trame tronquée")
+var errTruncated = errors.New("truncated frame")
 
 // packet carries what every decoder needs to build observations.
 type packet struct {
@@ -86,7 +86,7 @@ func (p packet) ipv4(b []byte) ([]inventory.Observation, error) {
 	}
 	header, total := int(b[0]&0x0f)*4, int(binary.BigEndian.Uint16(b[2:]))
 	if b[0]>>4 != 4 || header < 20 || total < header {
-		return nil, errors.New("en-tête IPv4 invalide")
+		return nil, errors.New("invalid IPv4 header")
 	}
 	// No supported protocol needs fragments.
 	if b[9] != protocolUDP || binary.BigEndian.Uint16(b[6:])&0x3fff != 0 {
@@ -106,7 +106,7 @@ func (p packet) ipv6(b []byte) ([]inventory.Observation, error) {
 		return nil, errTruncated
 	}
 	if b[0]>>4 != 6 {
-		return nil, errors.New("en-tête IPv6 invalide")
+		return nil, errors.New("invalid IPv6 header")
 	}
 	// No supported protocol uses extension headers.
 	next := b[6]
@@ -130,7 +130,7 @@ func (p packet) udp(src, dst netip.Addr, b []byte) ([]inventory.Observation, err
 	}
 	length := int(binary.BigEndian.Uint16(b[4:]))
 	if length < 8 || length > len(b) {
-		return nil, fmt.Errorf("longueur UDP invalide %d", length)
+		return nil, fmt.Errorf("invalid UDP length %d", length)
 	}
 	payload := b[8:length]
 	srcPort, dstPort := binary.BigEndian.Uint16(b), binary.BigEndian.Uint16(b[2:])

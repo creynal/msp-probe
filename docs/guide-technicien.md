@@ -88,12 +88,12 @@ sudo probe status
 sudo probe diagnostics
 ```
 
-- [ ] La première ligne indique `État : sain`.
-- [ ] `écoute enp3s0 : sain`.
+- [ ] La première ligne indique `Status: healthy`.
+- [ ] `capture enp3s0: healthy`.
 - [ ] Le nombre de trames reçues augmente d'une commande à l'autre.
-- [ ] La ligne `Appareils` en compte au moins un récent. Le reste apparaît au fil des heures.
+- [ ] La ligne `Devices` en compte au moins un récent. Le reste apparaît au fil des heures.
 
-`partiellement couvert, appareils muets invisibles` est **normal** en écoute seule.
+`partially covered, silent devices invisible` est **normal** en écoute seule.
 
 ## Activer la transmission
 
@@ -134,7 +134,7 @@ sudo probe diagnostics
    sudo probe status
    ```
 
-   La dernière ligne doit indiquer `Synchronisation : dernier envoi réussi il y a …`. La clé est supprimée du disque après l'enrôlement.
+   La dernière ligne doit indiquer `Sync: last success … ago`. La clé est supprimée du disque après l'enrôlement.
 
 6. Effacer les copies des secrets laissées sur la machine et sur votre poste.
 
@@ -201,27 +201,27 @@ Un retour arrière peut retirer de l'inventaire ce qui a été recueilli depuis 
 
 ## Dépanner
 
-Toujours commencer par `sudo probe status` : les problèmes sont listés sous `État : dégradé`.
+Toujours commencer par `sudo probe status` : les problèmes sont listés sous `Status: degraded`.
 
 ### Service
 
 | Message | Que faire |
 |---|---|
-| `le service n'a encore rien enregistré` | `systemctl start probe.service`, puis lire le journal |
-| `service arrêté depuis …` | Le redémarrer |
-| `service sans signe de vie depuis …` | Lire le journal, puis redémarrer |
-| `horloge incohérente` | Corriger l'heure de la machine |
+| `the service has not recorded anything yet` | `systemctl start probe.service`, puis lire le journal |
+| `service stopped for …` | Le redémarrer |
+| `no heartbeat from the service for …` | Lire le journal, puis redémarrer |
+| `inconsistent clock` | Corriger l'heure de la machine |
 | Le service s'arrête aussitôt, code 3 | Configuration refusée : `sudo probe check-config --config /etc/probe/config.toml` |
-| `espace disque presque épuisé` | Libérer de la place **hors de** `/var/lib/probe` |
+| `disk almost full` | Libérer de la place **hors de** `/var/lib/probe` |
 
 ### Écoute et inventaire
 
 | Constat | Que faire |
 |---|---|
-| `interface … : introuvable` | Corriger le nom avec `ip -br addr` |
-| `interface … : coupée`, ou `écoute … : inaccessible` | Vérifier le câble et le port du switch |
-| `aucune trame reçue depuis …` | Câble, mauvais VLAN, ou mauvaise interface |
-| `invisible, aucun appareil vu récemment` | Le réseau déclaré n'est pas celui de la prise |
+| `interface …: not found` | Corriger le nom avec `ip -br addr` |
+| `interface …: down`, ou `capture …: unreachable` | Vérifier le câble et le port du switch |
+| `no frame received for …` | Câble, mauvais VLAN, ou mauvaise interface |
+| `invisible, no device seen recently` | Le réseau déclaré n'est pas celui de la prise |
 | Il manque des appareils | Autre VLAN, Wi-Fi isolé, ou appareil muet à adresse fixe. Attendre 24 h, puis voir la découverte ARP dans [verifications.toml](../examples/verifications.toml), **avec l'accord de l'équipe sécurité** |
 | Un téléphone apparaît plusieurs fois | Normal : il change d'adresse MAC pour protéger sa vie privée |
 
@@ -229,13 +229,13 @@ Toujours commencer par `sudo probe status` : les problèmes sont listés sous `�
 
 | Message | Que faire |
 |---|---|
-| `sonde non enrôlée` | Déposer une clé Tailscale (étape 4) |
-| `clé d'enrôlement refusée` ou `enrôlement sans réponse` | Clé expirée ou déjà utilisée, ou Internet bloqué. En créer une nouvelle |
-| `sonde en attente d'approbation` | L'approuver dans la console Tailscale |
-| `identité Tailscale révoquée ou expirée` | Demander si c'est voulu. Sinon, nouvelle clé |
-| `API injoignable`, `réseau privé injoignable` | Vérifier la sortie Internet et `sync.host`, puis demander si l'API est en panne |
-| `certificat de l'API refusé` | Heure de la machine, puis escalader. **Ne jamais contourner** |
-| `authentification refusée`, `certificat de la sonde refusé`, `identifiants inutilisables` | Identifiant expiré, révoqué, ou droits de fichier incorrects. Relancer `probe install`, sinon en demander un nouveau |
+| `probe not enrolled` | Déposer une clé Tailscale (étape 4) |
+| `enrollment key refused` ou `no answer to the enrollment` | Clé expirée ou déjà utilisée, ou Internet bloqué. En créer une nouvelle |
+| `probe waiting for approval` | L'approuver dans la console Tailscale |
+| `Tailscale identity revoked or expired` | Demander si c'est voulu. Sinon, nouvelle clé |
+| `API unreachable`, `private network unreachable` | Vérifier la sortie Internet et `sync.host`, puis demander si l'API est en panne |
+| `API certificate refused` | Heure de la machine, puis escalader. **Ne jamais contourner** |
+| `authentication refused`, `probe certificate refused`, `unusable credentials` | Identifiant expiré, révoqué, ou droits de fichier incorrects. Relancer `probe install`, sinon en demander un nouveau |
 
 Rien n'est perdu pendant une panne : les résultats attendent sur la sonde. Elle réessaie seule, au plus tard après une heure environ, ou dans les 5 min après un redémarrage.
 
@@ -243,11 +243,11 @@ Rien n'est perdu pendant une panne : les résultats attendent sur la sonde. Elle
 
 | Affichage | Sens |
 |---|---|
-| `bon` | La cible répond |
-| `réponses partielles` | Des réponses manquent : lien chargé ou instable |
-| `aucune réponse` | Cible éteinte **ou ping filtré** : essayer une autre cible avant de conclure à une coupure |
-| `en échec` | La cible répond par une erreur, dont la cause est affichée |
-| `non mesuré` | Problème sur la sonde, pas sur le lien |
+| `good` | La cible répond |
+| `partial answers` | Des réponses manquent : lien chargé ou instable |
+| `no answer` | Cible éteinte **ou ping filtré** : essayer une autre cible avant de conclure à une coupure |
+| `failing` | La cible répond par une erreur, dont la cause est affichée |
+| `not measured` | Problème sur la sonde, pas sur le lien |
 
 ## Escalader
 

@@ -82,20 +82,20 @@ align
 start_probe
 sleep 36
 state
-check "service sain, malgré des cibles en panne" shows "État : sain"
+check "service sain, malgré des cibles en panne" shows "Status: healthy"
 stop_probe
 state
-check "ICMP" result box bon médiane
-check "ICMPv6" result box6 bon médiane
-check "ICMP filtré : silence, sans conclusion" result filtre "aucune réponse" timeout
-check "adresse absente du LAN : signalée" result absent "en échec" unreachable
-check "refus d'un routeur : signalé" result refuse "en échec" unreachable
-check "DNS" result dns bon médiane
-check "DNS, nom inconnu" result dns-inconnu "en échec" nxdomain
-check "HTTPS" result web bon médiane
-check "HTTPS, certificat invalide" result web-certificat "en échec" certificate
-check "HTTPS, port fermé" result web-ferme "en échec" refused
-check "VPN" result siege bon médiane
+check "ICMP" result box good median
+check "ICMPv6" result box6 good median
+check "ICMP filtré : silence, sans conclusion" result filtre "no answer" timeout
+check "adresse absente du LAN : signalée" result absent failing unreachable
+check "refus d'un routeur : signalé" result refuse failing unreachable
+check "DNS" result dns good median
+check "DNS, nom inconnu" result dns-inconnu failing nxdomain
+check "HTTPS" result web good median
+check "HTTPS, certificat invalide" result web-certificat failing certificate
+check "HTTPS, port fermé" result web-ferme failing refused
+check "VPN" result siege good median
 vpn_on_eth0() { grep -ci "0a090001" "$work/sniff0" || true; }
 if [[ -s $work/sniff1 && $(vpn_on_eth0) -eq 0 ]]; then ok "mesure VPN passée par le tunnel seulement"; else ko "mesure VPN passée par le LAN"; fi
 
@@ -107,12 +107,12 @@ align
 start_probe
 sleep 36
 state
-check "tunnel absent : signalé" shows "mesure siege : inaccessible (interface absente"
+check "tunnel absent : signalé" shows "link siege: unreachable (interface missing"
 stop_probe
 state
-check "VPN non mesuré, aucune perte inventée" result siege "non mesuré" interface
-check "ICMP non affecté" result box bon médiane
-check "HTTPS non affecté" result web bon médiane
+check "VPN non mesuré, aucune perte inventée" result siege "not measured" interface
+check "ICMP non affecté" result box good median
+check "HTTPS non affecté" result web good median
 if [[ $(vpn_on_eth0) -eq 0 ]]; then ok "aucun repli par le LAN"; else ko "mesure VPN partie par le LAN"; fi
 if grep -qE '192\.168\.|10\.9\.|203\.0\.|198\.51\.' "$work/run.log"; then ko "adresse dans le journal"; else ok "aucune adresse dans le journal"; fi
 finish

@@ -112,7 +112,7 @@ func (s *session) listen(ctx context.Context, name string, h capture.Handle, err
 	reported := ""
 	for {
 		if err == nil {
-			s.Log.Info("écoute démarrée", "interface", name)
+			s.Log.Info("capture started", "interface", name)
 			reported = ""
 			s.Report(health.CapturePrefix+name, health.Healthy, nil)
 			err = s.read(ctx, name, h)
@@ -122,7 +122,7 @@ func (s *session) listen(ctx context.Context, name string, h capture.Handle, err
 		}
 		s.Report(health.CapturePrefix+name, health.Unreachable, err)
 		if text := err.Error(); text != reported {
-			s.Log.Warn("écoute indisponible, nouvelles tentatives en cours", "interface", name, "cause", text)
+			s.Log.Warn("capture unavailable, retrying", "interface", name, "cause", text)
 			reported = text
 		}
 		select {
@@ -221,7 +221,7 @@ func (s *session) record(ctx context.Context) error {
 			err := flush(last, true)
 			s.summary()
 			if err != nil {
-				return fmt.Errorf("dernières observations non enregistrées : %w", err)
+				return fmt.Errorf("last observations not saved: %w", err)
 			}
 			return nil
 		case <-ticker.C:
@@ -230,15 +230,15 @@ func (s *session) record(ctx context.Context) error {
 			}
 			if err := flush(ctx, false); err != nil && ctx.Err() == nil {
 				if !failing {
-					s.Log.Error("enregistrement impossible, nouvelles tentatives en cours", "cause", err)
+					s.Log.Error("cannot save, retrying", "cause", err)
 				}
 				failing = true
 			} else if failing && err == nil {
-				s.Log.Info("enregistrement rétabli")
+				s.Log.Info("saving restored")
 				failing = false
 			}
 			if lost := s.lost(); lost > reported && !s.Now().Before(nextReport) {
-				s.Log.Warn("observations perdues", "noyau", s.kernelLost.Load(), "file", s.queueLost.Load(), "table", s.tableLost.Load())
+				s.Log.Warn("observations lost", "kernel", s.kernelLost.Load(), "queue", s.queueLost.Load(), "table", s.tableLost.Load())
 				reported, nextReport = lost, s.Now().Add(reportEvery)
 			}
 		}
@@ -273,5 +273,5 @@ func (s *session) lost() uint64 {
 }
 
 func (s *session) summary() {
-	s.Log.Info("écoute arrêtée", "trames", s.frames.Load(), "refusées", s.rejected.Load(), "perdues", s.lost())
+	s.Log.Info("capture stopped", "frames", s.frames.Load(), "rejected", s.rejected.Load(), "lost", s.lost())
 }

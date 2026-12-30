@@ -38,7 +38,7 @@ const (
 
 var lldpCapabilityNames = []string{"other", "repeater", "bridge", "wlan", "router", "telephone", "docsis", "station"}
 
-var errLLDP = errors.New("LLDP : message invalide")
+var errLLDP = errors.New("LLDP: invalid message")
 
 // lldp describes the neighbor that sent the frame, or a further one behind
 // an unmanaged switch that lets these frames through.

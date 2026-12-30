@@ -1,5 +1,5 @@
-# Site simple avec vérifications actives, toutes facultatives.
-# Sans les sections [verification] et [reverse_dns], la sonde n'émet rien.
+# Simple site with active checks, all of them optional.
+# Without the [verification] and [reverse_dns] sections, the probe sends nothing.
 
 mode = "local"
 
@@ -7,21 +7,21 @@ mode = "local"
 interfaces = ["eth0"]
 segments = ["192.168.1.0/24"]
 
-# Adresses à ne jamais interroger.
+# Addresses that must never be queried.
 exclusions = ["192.168.1.250"]
 
 [verification]
-# Redemander en ARP les appareils connus devenus silencieux.
+# Ask again, through ARP, for the known devices that became silent.
 known_every = "10m"
 
-# Chercher les appareils muets en demandant chaque adresse, une fois par jour.
+# Look for silent devices by asking for each address, once a day.
 discovery_segments = ["192.168.1.0/24"]
 discovery_every = "24h"
 
-# Plafond commun à toutes les requêtes ARP.
+# Shared limit for all ARP requests.
 max_per_second = 5
 
 [reverse_dns]
-# Serveur DNS du site, souvent la box. Adresse privée obligatoire.
+# DNS server of the site, often the box. Must be a private address.
 server = "192.168.1.1"
 every = "24h"

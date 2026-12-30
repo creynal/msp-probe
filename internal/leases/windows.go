@@ -71,11 +71,11 @@ func open(path string) (*os.File, error) {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > maxFileSize {
-		return nil, errors.New("fichier ordinaire de 8 Mio au plus attendu")
+		return nil, errors.New("expected a regular file of at most 8 MiB")
 	}
 	// Any local account could otherwise invent devices.
 	if info.Mode().Perm()&0o002 != 0 {
-		return nil, errors.New("fichier modifiable par tous les comptes")
+		return nil, errors.New("file writable by every account")
 	}
 	return os.Open(path)
 }
@@ -88,7 +88,7 @@ func readFile(path string) ([]byte, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err == nil && len(data) > maxFileSize {
-		err = errors.New("fichier de plus de 8 Mio")
+		err = errors.New("file larger than 8 MiB")
 	}
 	return data, err
 }
@@ -99,16 +99,16 @@ var macClient = regexp.MustCompile(`^[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2}){5}$`)
 // invalid line does not discard the others.
 func parse(data []byte, now time.Time, scopes []netip.Prefix) (*export, error) {
 	invalid := func(format string, args ...any) (*export, error) {
-		return nil, failure{health.Partial, "fichier refusé : " + fmt.Sprintf(format, args...)}
+		return nil, failure{health.Partial, "file refused: " + fmt.Sprintf(format, args...)}
 	}
 	if bytes.HasPrefix(data, []byte{0xff, 0xfe}) || bytes.HasPrefix(data, []byte{0xfe, 0xff}) {
-		return invalid("codage UTF-16, UTF-8 attendu")
+		return invalid("UTF-16 encoding, expected UTF-8")
 	}
 	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte("\ufeff"))))
 	r.FieldsPerRecord = len(columns)
 	r.ReuseRecord = true
 	if header, err := r.Read(); err != nil || !slices.Equal(header, columns) {
-		return invalid("première ligne inattendue, colonnes %s attendues", strings.Join(columns, ","))
+		return invalid("unexpected first line, expected columns %s", strings.Join(columns, ","))
 	}
 	e := &export{}
 	reject := func(line int) {
@@ -138,17 +138,17 @@ func parse(data []byte, now time.Time, scopes []netip.Prefix) (*export, error) {
 		if e.at.IsZero() {
 			e.at = at
 		} else if !at.Equal(e.at) {
-			return invalid("plusieurs dates d'export")
+			return invalid("several export dates")
 		}
 		if !e.add(record, now, scopes) {
 			reject(line)
 		}
 	}
 	if e.at.IsZero() {
-		return invalid("aucun bail lisible")
+		return invalid("no readable lease")
 	}
 	if e.at.After(now.Add(maxAhead)) {
-		return invalid("date d'export dans le futur, horloge à vérifier")
+		return invalid("export date in the future, check the clock")
 	}
 	return e, nil
 }
@@ -201,11 +201,11 @@ func (e *export) add(record []string, now time.Time, scopes []netip.Prefix) bool
 func (e *export) problem() error {
 	switch {
 	case e.invalid > 0:
-		return failure{health.Partial, fmt.Sprintf("%d lignes refusées, dont la ligne %d", e.invalid, e.first)}
+		return failure{health.Partial, fmt.Sprintf("%d lines refused, including line %d", e.invalid, e.first)}
 	case e.cut:
-		return failure{health.Partial, fmt.Sprintf("plus de %d baux, les suivants sont ignorés : restreindre scopes", maxLeases)}
+		return failure{health.Partial, fmt.Sprintf("more than %d leases, the others are ignored: narrow scopes", maxLeases)}
 	case e.outside > 0 && len(e.leases)+e.noMAC == 0:
-		return failure{health.Partial, "aucun bail dans les réseaux du site, scopes à vérifier"}
+		return failure{health.Partial, "no lease in the networks of the site, check scopes"}
 	}
 	return nil
 }

@@ -41,9 +41,9 @@ check "inventaire conforme, sans l'autre interface ni le VLAN étiqueté" \
 
 # 4. Interface coupée puis rétablie.
 ip -n "$probe_ns" link set eth0 down
-check "coupure signalée" wait_for 10 "écoute indisponible" "$work/run.log"
+check "coupure signalée" wait_for 10 "capture unavailable" "$work/run.log"
 ip -n "$probe_ns" link set eth0 up
-check "écoute rétablie" wait_for 15 "écoute démarrée" "$work/run.log" 2
+check "écoute rétablie" wait_for 15 "capture started" "$work/run.log" 2
 in_peer "$work/labtool" arp peer0 00:11:22:00:00:e3 192.168.1.203
 sleep 0.5
 echo "Mémoire de la sonde : $(awk '/VmRSS/ {print $2, $3}' "/proc/$service/status")"

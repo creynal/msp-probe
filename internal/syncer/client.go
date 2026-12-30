@@ -131,14 +131,14 @@ func (c *client) send(ctx context.Context, b outbox.Batch) (outbox.Response, err
 		return none, statusFailure(response)
 	}
 	if t, _, err := mime.ParseMediaType(response.Header.Get("Content-Type")); err != nil || t != "application/json" || response.Header.Get("Content-Encoding") != "" {
-		return none, badResponse(errors.New("type de contenu inattendu"))
+		return none, badResponse(errors.New("unexpected content type"))
 	}
 	text, err = io.ReadAll(io.LimitReader(response.Body, maxResponse+1))
 	if err != nil {
 		return none, c.unreachable(err)
 	}
 	if len(text) > maxResponse {
-		return none, badResponse(errors.New("réponse trop grosse"))
+		return none, badResponse(errors.New("response too large"))
 	}
 	r, err := outbox.ParseResponse(text)
 	if err != nil {
@@ -156,7 +156,7 @@ func badResponse(err error) *failure {
 }
 
 func (c *client) unreachable(err error) *failure {
-	f := &failure{state: health.Unreachable, cause: "API injoignable", detail: err}
+	f := &failure{state: health.Unreachable, cause: "API unreachable", detail: err}
 	var certificate *tls.CertificateVerificationError
 	var op *net.OpError
 	if e, ok := errors.AsType[*TransportError](err); ok {
@@ -165,33 +165,33 @@ func (c *client) unreachable(err error) *failure {
 	}
 	switch {
 	case errors.As(err, &certificate):
-		f.cause = "certificat de l'API refusé"
+		f.cause = "API certificate refused"
 	case c.hasCert && errors.As(err, &op) && op.Op == "remote error": // TLS alert
-		f.kind, f.state, f.cause = refused, health.Denied, "certificat de la sonde refusé par l'API"
+		f.kind, f.state, f.cause = refused, health.Denied, "probe certificate refused by the API"
 	case errors.Is(err, context.DeadlineExceeded):
-		f.cause = "API sans réponse dans le délai"
+		f.cause = "no response from the API in time"
 	}
 	return f
 }
 
 func statusFailure(r *http.Response) *failure {
 	code := strconv.Itoa(r.StatusCode)
-	f := &failure{state: health.Partial, cause: "réponse HTTP " + code + " de l'API", detail: errors.New(r.Proto + " " + code)}
+	f := &failure{state: health.Partial, cause: "HTTP " + code + " response from the API", detail: errors.New(r.Proto + " " + code)}
 	switch {
 	case r.StatusCode == http.StatusBadRequest:
-		f.kind, f.cause = malformed, "lot refusé par l'API (400)"
+		f.kind, f.cause = malformed, "batch refused by the API (400)"
 	case r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden:
-		f.kind, f.state, f.cause = refused, health.Denied, "authentification refusée par l'API ("+code+")"
+		f.kind, f.state, f.cause = refused, health.Denied, "authentication refused by the API ("+code+")"
 	case r.StatusCode == http.StatusConflict:
-		f.kind, f.cause = conflict, "numéros déjà utilisés, nouveau flux (409)"
+		f.kind, f.cause = conflict, "numbers already used, new stream (409)"
 	case r.StatusCode == http.StatusRequestEntityTooLarge:
-		f.kind, f.cause = tooLarge, "événement trop gros pour l'API (413)"
+		f.kind, f.cause = tooLarge, "event too large for the API (413)"
 	case r.StatusCode == http.StatusTooManyRequests || r.StatusCode == http.StatusServiceUnavailable:
 		f.state, f.retryAfter = health.Unreachable, retryAfter(r.Header.Get("Retry-After"))
 	case r.StatusCode >= 500:
 		f.state = health.Unreachable
 	case r.StatusCode >= 300 && r.StatusCode < 400:
-		f.cause = "redirection refusée"
+		f.cause = "redirect refused"
 	}
 	return f
 }

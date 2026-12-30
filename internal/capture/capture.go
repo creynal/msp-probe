@@ -9,7 +9,7 @@ import (
 )
 
 // ErrPermission means that the process lacks CAP_NET_RAW.
-var ErrPermission = errors.New("droit CAP_NET_RAW manquant")
+var ErrPermission = errors.New("missing CAP_NET_RAW capability")
 
 // MaxFrame is the capture limit. A longer frame arrives truncated, and the
 // decoders refuse it.
@@ -37,7 +37,7 @@ type Sender interface {
 func Addresses(name string) ([]netip.Prefix, error) {
 	iface, err := net.InterfaceByName(name)
 	if err != nil {
-		return nil, errors.New("interface introuvable")
+		return nil, errors.New("interface not found")
 	}
 	list, err := iface.Addrs()
 	if err != nil {

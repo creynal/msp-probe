@@ -31,7 +31,7 @@ func inventoryTable(s *inventorySnapshot) string {
 		r := row{rank: slices.Index(tableStates, d.State), ip: currentIP(d.Addresses)}
 		seen, ip, mac := "", "", ""
 		if d.LastSeen != nil {
-			seen = "il y a " + age(s.GeneratedAt, *d.LastSeen)
+			seen = age(s.GeneratedAt, *d.LastSeen) + " ago"
 		}
 		if r.ip.IsValid() {
 			ip = r.ip.String()
@@ -50,7 +50,7 @@ func inventoryTable(s *inventorySnapshot) string {
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	write := func(cells []string) { w.Write([]byte(strings.Join(cells, "\t") + "\n")) }
-	write([]string{"NOM", "TYPE", "CONSTRUCTEUR", "MODÈLE", "IP", "MAC", "VU"})
+	write([]string{"NAME", "TYPE", "VENDOR", "MODEL", "IP", "MAC", "SEEN"})
 	for _, r := range rows {
 		for i := range r.cells {
 			r.cells[i] = cell(r.cells[i])

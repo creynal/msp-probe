@@ -68,7 +68,7 @@ func (s *Syncer) Run(ctx context.Context, sink Sink) {
 				continue // nothing learnt about the API
 			}
 			if reported != "" {
-				s.Log.Info("transmission rétablie")
+				s.Log.Info("sync restored")
 			}
 			reported = ""
 			sink.Report(health.Sync, health.Healthy, nil)
@@ -76,11 +76,11 @@ func (s *Syncer) Run(ctx context.Context, sink Sink) {
 		}
 		f, ok := errors.AsType[*failure](err)
 		if !ok {
-			f = &failure{state: health.Partial, cause: "file d'envoi indisponible", detail: err}
+			f = &failure{state: health.Partial, cause: "sending queue unavailable", detail: err}
 		}
 		wait = s.delay(f)
 		if f.cause != reported {
-			s.Log.Warn("transmission impossible, les données restent en file", "cause", f.cause, "détail", f.detail)
+			s.Log.Warn("sync failed, the data stays in the queue", "cause", f.cause, "detail", f.detail)
 			reported = f.cause
 		}
 		sink.Report(health.Sync, f.state, f)
@@ -123,7 +123,7 @@ func spread(d time.Duration) time.Duration { return d + rand.N(d/4) }
 func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 	c, err := s.Access.load()
 	if err != nil {
-		return false, &failure{kind: refused, state: health.Denied, cause: "identifiants inutilisables", detail: err}
+		return false, &failure{kind: refused, state: health.Denied, cause: "unusable credentials", detail: err}
 	}
 	if s.refused != nil {
 		if c.digest == s.refusedWith && s.Now().Before(s.refusedUntil) {
@@ -154,7 +154,7 @@ func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 			}
 			switch done := len(response.Accepted) + len(response.Rejected); {
 			case done == 0:
-				return sent, &failure{state: health.Partial, cause: "aucun événement acquitté par l'API"}
+				return sent, &failure{state: health.Partial, cause: "no event acknowledged by the API"}
 			case done < len(b.Events):
 				return true, nil // the API asks to wait for the others
 			}

@@ -83,7 +83,7 @@ start_probe() {
 		"$work/probe" run --config "$work/config.toml" >"$work/run.log" 2>&1 &
 	service=$!
 	pids+=("$service")
-	check "écoute démarrée" wait_for 10 "écoute démarrée" "$work/run.log"
+	check "écoute démarrée" wait_for 10 "capture started" "$work/run.log"
 	rights=$(awk '/^(Uid|CapEff|CapPrm|CapBnd):/ {print $1 $2}' "/proc/$service/status" | sort | tr '\n' ' ')
 	if [[ $rights == "CapBnd:0000000000002000 CapEff:0000000000002000 CapPrm:0000000000002000 Uid:$user " ]]; then
 		ok "compte $user, CAP_NET_RAW seulement"

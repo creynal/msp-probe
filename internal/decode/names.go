@@ -50,7 +50,7 @@ func (p packet) llmnr(src netip.Addr, b []byte) ([]inventory.Observation, error)
 	return []inventory.Observation{o}, nil
 }
 
-var errNetBIOS = errors.New("NetBIOS : message invalide")
+var errNetBIOS = errors.New("NetBIOS: invalid message")
 
 // NetBIOS name suffixes held by a machine, not by a group or a person.
 const (

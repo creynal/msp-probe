@@ -127,7 +127,7 @@ func (a applier) resolve() (device int64, created bool, err error) {
 		if ok, err := a.accepts(device); err != nil {
 			return 0, false, err
 		} else if !ok {
-			return 0, false, errors.New("identifiants forts contradictoires")
+			return 0, false, errors.New("contradictory strong identifiers")
 		}
 	}
 

@@ -71,7 +71,7 @@ func (t *Transport) Dial(ctx context.Context, _, address string) (net.Conn, erro
 		return nil, err
 	}
 	if port != apiPort {
-		return nil, fmt.Errorf("port %s interdit", port)
+		return nil, fmt.Errorf("port %s forbidden", port)
 	}
 	ctx, cancel := context.WithTimeout(ctx, upFor)
 	defer cancel()
@@ -83,15 +83,15 @@ func (t *Transport) Dial(ctx context.Context, _, address string) (net.Conn, erro
 	}
 	target, ok := lookup(status, host)
 	if !ok {
-		return nil, failure(health.Unreachable, "API absente du réseau privé, ou non autorisée pour cette sonde", nil)
+		return nil, failure(health.Unreachable, "API absent from the private network, or not allowed for this probe", nil)
 	}
 	source, ok := sameFamily(status.TailscaleIPs, target)
 	if !ok {
-		return nil, errors.New("aucune adresse compatible avec celle de l'API")
+		return nil, errors.New("no address compatible with that of the API")
 	}
 	stack, ok := t.server.Sys().Netstack.Get().(*netstack.Impl)
 	if !ok {
-		return nil, errors.New("pile réseau interne indisponible")
+		return nil, errors.New("internal network stack unavailable")
 	}
 	conn, err := stack.DialContextTCPWithBind(ctx, source, netip.AddrPortFrom(target, 443))
 	if err != nil {
@@ -126,15 +126,15 @@ func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
 	enrolled := err == nil
 	key, err := readKey(keyPath)
 	if err != nil {
-		return nil, failure(health.Denied, "clé d'enrôlement inutilisable", err)
+		return nil, failure(health.Denied, "unusable enrollment key", err)
 	}
 	if t.server == nil {
 		if key == "" && !enrolled {
-			return nil, failure(health.Denied, "sonde non enrôlée, clé d'enrôlement attendue", nil) // nothing was emitted
+			return nil, failure(health.Denied, "probe not enrolled, enrollment key expected", nil) // nothing was emitted
 		}
 		if err := t.start(ctx, dir, key); err != nil {
 			t.stop()
-			return nil, failure(health.Partial, "transport privé impossible à démarrer", err)
+			return nil, failure(health.Partial, "cannot start the private transport", err)
 		}
 	}
 	status, err := t.server.Up(ctx)
@@ -144,17 +144,17 @@ func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
 	// A key without the tag would give the rights of a person.
 	if status.Self == nil || status.Self.Tags == nil || !slices.Equal(status.Self.Tags.AsSlice(), []string{Tag}) {
 		t.stop()
-		return nil, failure(health.Denied, "identité Tailscale sans la seule étiquette "+Tag, nil)
+		return nil, failure(health.Denied, "Tailscale identity without the single tag "+Tag, nil)
 	}
 	if !enrolled {
 		if err := os.WriteFile(marker, nil, 0o600); err != nil {
-			return nil, failure(health.Partial, "enrôlement impossible à enregistrer", err)
+			return nil, failure(health.Partial, "cannot save the enrollment", err)
 		}
-		t.Log.Info("sonde enrôlée dans le réseau privé")
+		t.Log.Info("probe enrolled in the private network")
 	}
 	if key != "" {
 		if err := os.Remove(keyPath); err != nil {
-			t.Log.Warn("clé d'enrôlement utilisée mais impossible à supprimer", "cause", err)
+			t.Log.Warn("enrollment key used but cannot be deleted", "cause", err)
 		}
 	}
 	return status, nil
@@ -206,21 +206,21 @@ func (t *Transport) explain(err error, key, enrolled bool) error {
 			state = s.BackendState
 		}
 	}
-	err = fmt.Errorf("état %q : %w", state, err)
+	err = fmt.Errorf("state %q: %w", state, err)
 	switch state {
 	case ipn.NeedsMachineAuth.String():
-		return failure(health.Denied, "sonde en attente d'approbation dans la console Tailscale", err)
+		return failure(health.Denied, "probe waiting for approval in the Tailscale console", err)
 	case ipn.NeedsLogin.String():
 		t.stop()
 		switch {
 		case enrolled && !key:
-			return failure(health.Denied, "identité Tailscale révoquée ou expirée, nouvelle clé d'enrôlement attendue", err)
+			return failure(health.Denied, "Tailscale identity revoked or expired, new enrollment key expected", err)
 		case errors.Is(err, context.DeadlineExceeded):
-			return failure(health.Unreachable, "enrôlement sans réponse, clé refusée ou Tailscale injoignable", err)
+			return failure(health.Unreachable, "no answer to the enrollment, key refused or Tailscale unreachable", err)
 		}
-		return failure(health.Denied, "clé d'enrôlement refusée", err)
+		return failure(health.Denied, "enrollment key refused", err)
 	}
-	return failure(health.Unreachable, "réseau privé injoignable", err)
+	return failure(health.Unreachable, "private network unreachable", err)
 }
 
 // readKey returns "" if there is no key.
@@ -235,7 +235,7 @@ func readKey(path string) (string, error) {
 	key := strings.TrimSpace(string(text))
 	// An OAuth secret or an API key would open much more than an enrolment.
 	if !strings.HasPrefix(key, "tskey-auth-") || strings.ContainsAny(key, " \t\r\n?") {
-		return "", fmt.Errorf("%s : clé « tskey-auth-… » attendue", path)
+		return "", fmt.Errorf("%s: expected a \"tskey-auth-…\" key", path)
 	}
 	return key, nil
 }

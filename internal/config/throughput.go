@@ -53,39 +53,39 @@ func (c *Config) prepareThroughput() {
 
 func (c Config) validateThroughput() (errs []error) {
 	if len(c.Throughput) > maxThroughput {
-		errs = append(errs, fmt.Errorf("throughput : %d cibles, maximum %d", len(c.Throughput), maxThroughput))
+		errs = append(errs, fmt.Errorf("throughput: %d targets, at most %d", len(c.Throughput), maxThroughput))
 	}
 	names := make(map[string]bool)
 	for i, t := range c.Throughput {
 		where := fmt.Sprintf("throughput[%d]", i+1)
-		fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(where+" : "+format, args...)) }
+		fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(where+": "+format, args...)) }
 		if !linkName.MatchString(t.Name) {
-			fail("name : 1 à 32 minuscules, chiffres, « - » ou « _ » attendus")
+			fail("name: expected 1 to 32 lowercase letters, digits, \"-\" or \"_\"")
 		} else if where = fmt.Sprintf("throughput %q", t.Name); names[t.Name] {
-			fail("name : en double")
+			fail("name: duplicate")
 		}
 		names[t.Name] = true
 		if !slices.Contains(linkPaths, t.Path) {
-			fail("path : attendu : %s", strings.Join(linkPaths, ", "))
+			fail("path: expected: %s", strings.Join(linkPaths, ", "))
 		}
 		if t.Interface != "" {
 			if err := checkInterface(t.Interface); err != nil {
-				fail("interface : %w", err)
+				fail("interface: %w", err)
 			}
 		}
 		if err := c.checkLinkTarget(Link{Path: t.Path, Protocol: "https", Target: t.Target}); err != nil {
-			fail("target : %w", err)
+			fail("target: %w", err)
 		} else if u, err := url.Parse(t.Target); err == nil && c.Sync.Host != "" && strings.EqualFold(strings.TrimSuffix(u.Hostname(), "."), c.Sync.Host) {
-			fail("target : l'API d'ingestion ne sert pas aux tests de débit")
+			fail("target: the ingestion API is not for throughput tests")
 		}
 		if d := t.Every.Duration; d < minThroughputEvery || d > maxThroughputEvery {
-			fail("every : %s hors limites, entre %s et %s attendu", d, minThroughputEvery, maxThroughputEvery)
+			fail("every: %s out of range, expected %s to %s", d, minThroughputEvery, maxThroughputEvery)
 		}
 		if n := t.MaxMegabytes; n < 1 || n > maxDownload {
-			fail("max_megabytes : %d hors limites, de 1 à %d attendu", n, maxDownload)
+			fail("max_megabytes: %d out of range, expected 1 to %d", n, maxDownload)
 		}
 		if d := t.MaxDuration.Duration; d < minDownloadTime || d > maxDownloadTime {
-			fail("max_duration : %s hors limites, entre %s et %s attendu", d, minDownloadTime, maxDownloadTime)
+			fail("max_duration: %s out of range, expected %s to %s", d, minDownloadTime, maxDownloadTime)
 		}
 	}
 	return errs

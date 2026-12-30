@@ -75,9 +75,9 @@ func (r *run) check(ctx context.Context, sink collect.Sink) error {
 	data, err := readFile(r.File)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return failure{health.Unreachable, "fichier absent"}
+		return failure{health.Unreachable, "file missing"}
 	case errors.Is(err, fs.ErrPermission):
-		return failure{health.Denied, "fichier illisible pour ce compte"}
+		return failure{health.Denied, "file not readable by this account"}
 	case err != nil:
 		return failure{health.Unreachable, err.Error()}
 	}
@@ -87,11 +87,11 @@ func (r *run) check(ctx context.Context, sink collect.Sink) error {
 		return err
 	}
 	if now.Sub(e.at) > r.MaxAge {
-		return failure{health.Partial, "export du " + e.at.Format("2006-01-02 15:04") + " UTC trop ancien, ignoré"}
+		return failure{health.Partial, "export of " + e.at.Format("2006-01-02 15:04") + " UTC too old, ignored"}
 	}
 	known, err := r.Known(ctx)
 	if err != nil {
-		return failure{health.Partial, "inventaire local indisponible"}
+		return failure{health.Partial, "local inventory unavailable"}
 	}
 	list, unlocated := r.describe(e, known)
 	before := r.mentions
@@ -112,8 +112,8 @@ func (r *run) check(ctx context.Context, sink collect.Sink) error {
 	}
 	if !e.at.Equal(r.imported) {
 		r.imported = e.at
-		r.Log.Info("baux DHCP Windows importés", "appareils", len(list), "expirés", e.expired, "hors_site", e.outside,
-			"sans_mac", e.noMAC, "mac_privée_inconnue", unlocated)
+		r.Log.Info("Windows DHCP leases imported", "devices", len(list), "expired", e.expired, "off_site", e.outside,
+			"without_mac", e.noMAC, "unknown_private_mac", unlocated)
 	}
 	return e.problem()
 }
@@ -166,9 +166,9 @@ func (r *run) report(sink collect.Sink, err error) {
 		return
 	}
 	if err != nil {
-		r.Log.Warn("import des baux DHCP Windows incomplet", "cause", f.text)
+		r.Log.Warn("Windows DHCP lease import incomplete", "cause", f.text)
 	} else {
-		r.Log.Info("import des baux DHCP Windows rétabli")
+		r.Log.Info("Windows DHCP lease import restored")
 	}
 	r.reported = f.text
 }

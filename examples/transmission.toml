@@ -1,7 +1,7 @@
-# Site « box seule » dont les résultats sont aussi transmis à l'API privée.
+# Site with a simple box, whose results are also sent to the private API.
 #
-# La sonde doit d'abord être enrôlée dans le réseau privé, voir docs/tailnet.md.
-# Aucun secret ne s'écrit dans ce fichier.
+# The probe must first be enrolled in the private network, see docs/tailnet.md.
+# No secret is ever written in this file.
 mode = "sync"
 
 [inventory]
@@ -9,15 +9,15 @@ interfaces = ["eth0"]
 segments = ["192.168.1.0/24"]
 
 [sync]
-# Nom complet de l'API, sans https:// ni port. Le port est toujours 443.
-host = "ingest.exemple.ts.net"
+# Full name of the API, without https:// or port. The port is always 443.
+host = "ingest.example.ts.net"
 
-# Certificat propre à cette sonde, de préférence. La clé doit être en mode 0600.
+# Certificate of this probe only, preferred. The key must be in mode 0600.
 client_cert = "/etc/probe/client.pem"
 client_key = "/etc/probe/client.key"
 
-# Ou un jeton propre à cette sonde, si l'API ne gère pas les certificats.
+# Or a token of this probe only, if the API does not support certificates.
 # token_file = "/etc/probe/token"
 
-# Facultatif : autorité interne de l'API. Elle remplace celles du système.
+# Optional: internal authority of the API. It replaces those of the system.
 # ca_file = "/etc/probe/ca.pem"

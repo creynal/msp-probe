@@ -101,10 +101,10 @@ scopes = ["192.168.1.0/24", "192.168.20.0/24"]
 		}
 
 		s, before, text := serve("")
-		if s.Healthy || !strings.Contains(s.text(), "baux DHCP Windows : partiellement disponible (fichier refusé") || len(before) != 9 {
+		if s.Healthy || !strings.Contains(s.text(), "Windows DHCP leases: partially available (file refused") || len(before) != 9 {
 			t.Errorf("refused file, %d devices:\n%s", len(before), s.text())
 		}
-		if !strings.Contains(text, "baux DHCP Windows, ") || !strings.Contains(text, "Un bail DHCP Windows ne prouve aucune présence") {
+		if !strings.Contains(text, "Windows DHCP leases, ") || !strings.Contains(text, "A Windows DHCP lease proves no presence") {
 			t.Errorf("diagnostics:\n%s", text)
 		}
 
@@ -113,7 +113,7 @@ scopes = ["192.168.1.0/24", "192.168.20.0/24"]
 			export += line("192.168.20.10", mac)
 		}
 		s, after, _ := serve(export)
-		if !s.Healthy || !strings.Contains(s.text(), "baux DHCP Windows : sain") || len(after) != 10 {
+		if !s.Healthy || !strings.Contains(s.text(), "Windows DHCP leases: healthy") || len(after) != 10 {
 			t.Errorf("%d devices:\n%s", len(after), s.text())
 		}
 		if d := after["00:11:22:00:0f:01"]; d.State != inventory.StateExternal || d.Attributes[inventory.AttrName].Value != "exported-name" || len(d.Addresses) != 0 {

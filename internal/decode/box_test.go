@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var update = flag.Bool("update", false, "réécrire les fichiers frames.txt de testdata")
+var update = flag.Bool("update", false, "rewrite the frames.txt files of testdata")
 
 func from(source string, frame []byte) []byte { copy(frame[6:12], mac(source)); return frame }
 
@@ -40,7 +40,7 @@ func framesFile(t *testing.T, site string) (add func(minute int, comment string,
 			t.Fatal(err)
 		}
 		if string(file) != out.String() {
-			t.Errorf("%s ne correspond plus à ce test ; relancer avec -update", path)
+			t.Errorf("%s no longer matches this test; run again with -update", path)
 		}
 	}
 }

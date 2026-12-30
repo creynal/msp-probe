@@ -20,7 +20,7 @@ const (
 	dnsClassIN  = 1
 )
 
-var errDNS = errors.New("DNS : message invalide")
+var errDNS = errors.New("DNS: invalid message")
 
 // dnsName keeps labels apart: a DNS-SD instance name may contain dots.
 type dnsName []string
@@ -48,7 +48,7 @@ func parseDNSRecords(b []byte) ([]dnsRecord, error) {
 		count += int(binary.BigEndian.Uint16(b[offset:]))
 	}
 	if questions+count > maxDNSRecords {
-		return nil, errors.New("DNS : trop d'enregistrements")
+		return nil, errors.New("DNS: too many records")
 	}
 	offset := dnsHeaderSize
 	var err error

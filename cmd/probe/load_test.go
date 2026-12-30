@@ -64,7 +64,7 @@ func (h *crowdHandle) Close() error          { close(h.closed); return nil }
 func TestLoad(t *testing.T) {
 	span, err := time.ParseDuration(os.Getenv("PROBE_LOAD"))
 	if err != nil {
-		t.Skip("PROBE_LOAD non défini : mesure de charge non exécutée")
+		t.Skip("PROBE_LOAD not set: load not measured")
 	}
 	devices, pause := 1000, 10*time.Millisecond
 	if v := os.Getenv("PROBE_LOAD_PAUSE"); v != "" {
@@ -112,12 +112,12 @@ token_file = %q
 		time.Sleep(wait)
 		elapsed := time.Since(start)
 		memory, peak = field(t, "/proc/self/status", "VmRSS:")/1024, field(t, "/proc/self/status", "VmHWM:")/1024
-		t.Logf("%s, %v : CPU %.2f %% d'un cœur, mémoire %d Mo, pic %d Mo, %.1f Mo écrits par heure", what, wait,
+		t.Logf("%s, %v: CPU %.2f%% of a core, memory %d MB, peak %d MB, %.1f MB written per hour", what, wait,
 			100*float64(cpuTime(t)-cpu)/float64(elapsed), memory, peak, float64(field(t, "/proc/self/io", "write_bytes:")-written)/1e6*float64(time.Hour)/float64(elapsed))
 		return memory, peak
 	}
-	measure("découverte", max(30*time.Second, time.Duration(devices)*pause*3/2))
-	_, peak := measure("régime établi", span)
+	measure("discovery", max(30*time.Second, time.Duration(devices)*pause*3/2))
+	_, peak := measure("steady state", span)
 	s, err := readStatus(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ token_file = %q
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d trames, %d appareils, %d événements en file, base %.1f Mo", h.sent, known, s.Sync.Queue.Pending, float64(size)/1e6)
+	t.Logf("%d frames, %d devices, %d events queued, database %.1f MB", h.sent, known, s.Sync.Queue.Pending, float64(size)/1e6)
 	if known != devices || peak > 128 {
 		t.Errorf("%d devices, peak %d MB", known, peak)
 	}
@@ -156,7 +156,7 @@ func field(t *testing.T, path, name string) int64 {
 	t.Helper()
 	text, err := os.ReadFile(path)
 	if err != nil {
-		t.Skip("mesure propre à Linux")
+		t.Skip("Linux-only measurement")
 	}
 	for line := range strings.Lines(string(text)) {
 		if value, ok := strings.CutPrefix(line, name); ok {

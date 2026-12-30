@@ -1,4 +1,4 @@
-# Les contrôles sont indépendants : « make -j4 check » les exécute en parallèle.
+# The checks are independent: "make -j4 check" runs them in parallel.
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
@@ -14,7 +14,7 @@ OMIT := logtail netlog portmapper debugportmapper c2n remoteconfig clientupdate 
 export GOFLAGS := -tags=$(subst $(space),$(comma),$(patsubst %,ts_omit_%,$(strip $(OMIT))))
 
 # Vérifie que le livrable a bien été compilé sans ces fonctions.
-OMITTED := @f() { go version -m "$$1" | grep -q -- "$(GOFLAGS)" || { echo "$$1 : étiquettes de compilation absentes"; exit 1; }; }; f
+OMITTED := @f() { go version -m "$$1" | grep -q -- "$(GOFLAGS)" || { echo "$$1: build tags missing"; exit 1; }; }; f
 
 .PHONY: goflags check fmt-check mod-check vet test test-race lab-build build-linux build-linux-amd64 build-linux-arm64 clean
 
@@ -25,7 +25,7 @@ check: fmt-check mod-check vet test test-race
 
 fmt-check:
 	@files=$$(gofmt -l .) || exit 1; \
-	if [ -n "$$files" ]; then echo "gofmt requis :"; echo "$$files"; exit 1; fi
+	if [ -n "$$files" ]; then echo "gofmt needed:"; echo "$$files"; exit 1; fi
 
 mod-check:
 	go mod verify

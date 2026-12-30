@@ -96,14 +96,14 @@ func TestParseRejects(t *testing.T) {
 	}
 	tests := []struct{ name, doc, want string }{
 		{"empty file", "", "mode"},
-		{"syntax", "mode = ", "ligne 1"},
+		{"syntax", "mode = ", "line 1"},
 		{"duplicate key", "mode = \"local\"\n" + minimal, "mode"},
 		{"missing mode", strings.Replace(minimal, `mode = "local"`, "", 1), "mode"},
 		{"unsupported mode", strings.Replace(minimal, "local", "cloud", 1), "cloud"},
 		{"sync without section", strings.Replace(minimal, "local", "sync", 1), "sync.host"},
-		{"sync in local mode", minimal + "[sync]\nhost = \"ingest.example.test\"\n", "sync : section"},
-		{"sync without credentials", transmission("ingest.example.test", ""), "obligatoires"},
-		{"sync with both credentials", transmission("ingest.example.test", "client_cert = \"/c\"\nclient_key = \"/k\"\ntoken_file = \"/t\""), "s'excluent"},
+		{"sync in local mode", minimal + "[sync]\nhost = \"ingest.example.test\"\n", "sync: section"},
+		{"sync without credentials", transmission("ingest.example.test", ""), "are required"},
+		{"sync with both credentials", transmission("ingest.example.test", "client_cert = \"/c\"\nclient_key = \"/k\"\ntoken_file = \"/t\""), "mutually exclusive"},
 		{"sync without key", transmission("ingest.example.test", "client_cert = \"/c\""), "client_key"},
 		{"sync relative path", transmission("ingest.example.test", "token_file = \"token\""), "sync.token_file"},
 		{"sync url", transmission("https://ingest.example.test", "token_file = \"/t\""), "sync.host"},
@@ -115,7 +115,7 @@ func TestParseRejects(t *testing.T) {
 		{"unknown nested key", minimal + "segmentz = []\n", "inventory.segmentz"},
 		{"link without name", link("", "lan", "icmp", "192.168.1.1", ""), "links[1]"},
 		{"link name", link("Box 1", "lan", "icmp", "192.168.1.1", ""), "Box 1"},
-		{"link duplicate", link("a", "lan", "icmp", "192.168.1.1", "") + strings.TrimPrefix(link("a", "lan", "icmp", "192.168.1.1", ""), minimal), "double"},
+		{"link duplicate", link("a", "lan", "icmp", "192.168.1.1", "") + strings.TrimPrefix(link("a", "lan", "icmp", "192.168.1.1", ""), minimal), "duplicate"},
 		{"link path", link("a", "wan", "icmp", "192.168.1.1", ""), "wan"},
 		{"link protocol", link("a", "lan", "tcp", "192.168.1.1", ""), "tcp"},
 		{"link unknown key", link("a", "lan", "icmp", "192.168.1.1", "bogus = 1"), "links.bogus"},
@@ -129,17 +129,17 @@ func TestParseRejects(t *testing.T) {
 		{"target link-local", link("a", "internet", "icmp", "fe80::1", ""), "fe80::1"},
 		{"target mapped", link("a", "internet", "icmp", "::ffff:127.0.0.1", ""), "127.0.0.1"},
 		{"target tailscale", link("a", "vpn", "icmp", "100.100.1.1", ""), "Tailscale"},
-		{"target excluded", strings.Replace(link("a", "lan", "icmp", "192.168.1.9", ""), "[[links]]", "exclusions = [\"192.168.1.9\"]\n[[links]]", 1), "exclue"},
+		{"target excluded", strings.Replace(link("a", "lan", "icmp", "192.168.1.9", ""), "[[links]]", "exclusions = [\"192.168.1.9\"]\n[[links]]", 1), "is excluded"},
 		{"dns without query", link("a", "lan", "dns", "192.168.1.1", ""), "query"},
 		{"dns bad query", link("a", "lan", "dns", "192.168.1.1", `query = "a b"`), "query"},
 		{"dns empty label", link("a", "lan", "dns", "192.168.1.1", `query = "a..b"`), "query"},
 		{"query without dns", link("a", "lan", "icmp", "192.168.1.1", `query = "a.b"`), "query"},
 		{"https plain", link("a", "internet", "https", "http://example.com/", ""), "https://"},
-		{"https account", link("a", "internet", "https", "https://me:secret@example.com/", ""), "compte"},
-		{"https parameter", link("a", "internet", "https", "https://example.com/?key=secret", ""), "paramètre"},
+		{"https account", link("a", "internet", "https", "https://me:secret@example.com/", ""), "account"},
+		{"https parameter", link("a", "internet", "https", "https://example.com/?key=secret", ""), "parameter"},
 		{"https port", link("a", "internet", "https", "https://example.com:70000/", ""), "port"},
 		{"https loopback", link("a", "internet", "https", "https://[::1]/", ""), "::1"},
-		{"https host", link("a", "internet", "https", "https://exa$mple/", ""), "hôte"},
+		{"https host", link("a", "internet", "https", "https://exa$mple/", ""), "host name"},
 		{"icmp too often", link("a", "lan", "icmp", "192.168.1.1", `every = "4s"`), "every"},
 		{"https too often", link("a", "internet", "https", "https://example.com/", `every = "29s"`), "every"},
 		{"link too rare", link("a", "lan", "icmp", "192.168.1.1", `every = "6m"`), "every"},
@@ -147,12 +147,12 @@ func TestParseRejects(t *testing.T) {
 		{"timeout negative", link("a", "lan", "icmp", "192.168.1.1", `timeout = "-1s"`), "timeout"},
 		{"link interface", link("a", "lan", "icmp", "192.168.1.1", `interface = "lo"`), "lo"},
 		{"unknown table", minimal + "[printers]\nenabled = true\n", "printers"},
-		{"wrong type", minimal + "recent_after = [1]\n", "ligne"},
+		{"wrong type", minimal + "recent_after = [1]\n", "line"},
 
 		{"duration without unit", minimal + `recent_after = "15"`, "15"},
 		{"duration garbage", minimal + `recent_after = "soon"`, "soon"},
-		{"duration integer", minimal + `recent_after = 15`, "durée"},
-		{"duration empty", minimal + `recent_after = ""`, "durée"},
+		{"duration integer", minimal + `recent_after = 15`, "duration"},
+		{"duration empty", minimal + `recent_after = ""`, "duration"},
 		{"duration negative", minimal + `recent_after = "-5m"`, "recent_after"},
 		{"duration zero", minimal + `recent_after = "0s"`, "recent_after"},
 		{"duration too short", minimal + `recent_after = "59s"`, "recent_after"},
@@ -184,7 +184,7 @@ func TestParseRejects(t *testing.T) {
 		{"discovery outside", minimal + "[verification]\ndiscovery_segments = [\"192.168.2.0/24\"]", "192.168.2.0/24"},
 		{"discovery too wide", "mode = \"local\"\n[inventory]\ninterfaces = [\"eth0\"]\nsegments = [\"10.0.0.0/16\"]\n[verification]\ndiscovery_segments = [\"10.0.0.0/21\"]", "10.0.0.0/21"},
 		{"discovery ipv6", "mode = \"local\"\n[inventory]\ninterfaces = [\"eth0\"]\nsegments = [\"fd00:1::/64\"]\n[verification]\ndiscovery_segments = [\"fd00:1::/120\"]", "IPv4"},
-		{"discovery overlap", minimal + "[verification]\ndiscovery_segments = [\"192.168.1.0/24\", \"192.168.1.0/25\"]", "chevauchent"},
+		{"discovery overlap", minimal + "[verification]\ndiscovery_segments = [\"192.168.1.0/24\", \"192.168.1.0/25\"]", "overlap"},
 		{"discovery too often", minimal + "[verification]\ndiscovery_every = \"59m\"", "discovery_every"},
 		{"rate zero", minimal + "[verification]\nmax_per_second = 0", "max_per_second"},
 		{"rate too high", minimal + "[verification]\nmax_per_second = 21", "max_per_second"},
@@ -243,7 +243,7 @@ func TestSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Sync{Host: "ingest.exemple.ts.net", ClientCert: "/etc/probe/client.pem", ClientKey: "/etc/probe/client.key"}
+	want := Sync{Host: "ingest.example.ts.net", ClientCert: "/etc/probe/client.pem", ClientKey: "/etc/probe/client.key"}
 	if cfg.Mode != ModeSync || cfg.Sync != want {
 		t.Errorf("sync = %+v", cfg.Sync)
 	}
@@ -261,9 +261,9 @@ func TestSNMP(t *testing.T) {
 	}
 	at := func(ip string) Address { return Address{netip.MustParseAddr(ip)} }
 	want := []SNMP{
-		{Name: "switch-etage-1", Address: at("192.168.1.2"), Version: "3", User: "probe-lecture", AuthProtocol: "sha256", PrivProtocol: "aes",
+		{Name: "switch-floor-1", Address: at("192.168.1.2"), Version: "3", User: "probe-read", AuthProtocol: "sha256", PrivProtocol: "aes",
 			AuthFile: "/etc/probe/switch-auth", PrivFile: "/etc/probe/switch-priv", Tables: true, Every: Duration{5 * time.Minute}},
-		{Name: "ancien-switch", Address: at("192.168.1.3"), Version: "2c", CommunityFile: "/etc/probe/switch-communaute", Every: Duration{10 * time.Minute}},
+		{Name: "old-switch", Address: at("192.168.1.3"), Version: "2c", CommunityFile: "/etc/probe/switch-community", Every: Duration{10 * time.Minute}},
 	}
 	if !slices.Equal(cfg.SNMP, want) {
 		t.Errorf("snmp = %+v", cfg.SNMP)
@@ -290,8 +290,8 @@ community_file = "/c"
 	}
 	for _, tt := range []struct{ text, old, new, want string }{
 		{v3, `"a"`, `"Hunter2 switch"`, "name"},
-		{v3 + v2, `"b"`, `"a"`, "en double"},
-		{v3 + v2, "10.0.0.2", "10.0.0.1", "en double"},
+		{v3 + v2, `"b"`, `"a"`, "duplicate"},
+		{v3 + v2, "10.0.0.2", "10.0.0.1", "duplicate"},
 		{v3, "10.0.0.1", "8.8.8.8", "address"},
 		{v3, "10.0.0.1", "127.0.0.1", "address"},
 		{v3, "10.0.0.1", "192.168.1.255", "address"},
@@ -308,7 +308,7 @@ community_file = "/c"
 		{v2, `"/c"`, "\"/c\"\ncommunity = \"hunter2\"", "community"},
 		{v2, `"/c"`, "\"/c\"\nevery = \"59s\"", "every"},
 		{v2, `"/c"`, "\"/c\"\nevery = \"61m\"", "every"},
-		{many, "", "", "maximum"},
+		{many, "", "", "at most"},
 	} {
 		_, err := Parse([]byte(minimal + strings.Replace(tt.text, tt.old, tt.new, 1)))
 		if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(strings.ToLower(err.Error()), "hunter2") {
@@ -316,7 +316,7 @@ community_file = "/c"
 		}
 	}
 	excluded := minimal + "exclusions = [\"10.0.0.1\"]\n" + v3
-	if _, err := Parse([]byte(excluded)); err == nil || !strings.Contains(err.Error(), "exclue") {
+	if _, err := Parse([]byte(excluded)); err == nil || !strings.Contains(err.Error(), "is excluded") {
 		t.Errorf("excluded device: %v", err)
 	}
 }
@@ -327,8 +327,8 @@ func TestDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	dc := Address{netip.MustParseAddr("192.168.1.10")}
-	want := Directory{Server: "dc1.exemple.lan", Address: dc, CAFile: "/etc/probe/ad-ca.pem", BaseDN: "OU=Postes,DC=exemple,DC=lan",
-		User: "probe-lecture@exemple.lan", PasswordFile: "/etc/probe/ad-password", DNSServer: dc, Every: Duration{6 * time.Hour}}
+	want := Directory{Server: "dc1.example.lan", Address: dc, CAFile: "/etc/probe/ad-ca.pem", BaseDN: "OU=Computers,DC=example,DC=lan",
+		User: "probe-read@example.lan", PasswordFile: "/etc/probe/ad-password", DNSServer: dc, Every: Duration{6 * time.Hour}}
 	if !cfg.Directory.Enabled() || cfg.Directory != want {
 		t.Errorf("directory = %+v", cfg.Directory)
 	}
@@ -397,7 +397,7 @@ func TestDHCPWindows(t *testing.T) {
 		{minimal + section + "scopes = [\"fd00::/64\"]\n", "dhcp_windows.scopes"},
 		{minimal + section + "scopes = [\"8.8.8.0/24\"]\n", "dhcp_windows.scopes"},
 		{minimal + section + "scopes = [\"10.0.0.0/8\"]\n", "dhcp_windows.scopes"},
-		{minimal + section + "scopes = [\"10.0.0.0/16\", \"10.0.1.0/24\"]\n", "chevauchent"},
+		{minimal + section + "scopes = [\"10.0.0.0/16\", \"10.0.1.0/24\"]\n", "overlap"},
 		{minimal + section + "server = \"dhcp1\"\n", "dhcp_windows.server"},
 		{strings.Replace(minimal, "192.168.1.0/24", "fd00::/64", 1) + section, "dhcp_windows.scopes"},
 	} {
@@ -423,15 +423,15 @@ func TestThroughput(t *testing.T) {
 	synchronized := strings.Replace(minimal, `"local"`, `"sync"`, 1) + "[sync]\nhost = \"files.test\"\ntoken_file = \"/t\"\n"
 	for _, tt := range []struct{ document, want string }{
 		{replaced(`"a"`, `"A b"`), "name"},
-		{minimal + section + section, "en double"},
-		{minimal + strings.Repeat(section, 5), "maximum 4"},
+		{minimal + section + section, "duplicate"},
+		{minimal + strings.Repeat(section, 5), "at most 4"},
 		{replaced(`"internet"`, `"wan"`), "path"},
 		{replaced("https:", "http:"), "target"},
 		{replaced("https://files", "https://u:hunter2@files"), "target"},
 		{replaced("files.test/a", "files.test/a?key=hunter2"), "target"},
 		{replaced("files.test", "127.0.0.1"), "target"},
 		{replaced("files.test", "100.64.0.9"), "Tailscale"},
-		{replaced(`"internet"`, `"lan"`) + "[[throughput]]\nname = \"b\"\npath = \"lan\"\ntarget = \"https://10.0.0.1/\"\n", "aucun segment"},
+		{replaced(`"internet"`, `"lan"`) + "[[throughput]]\nname = \"b\"\npath = \"lan\"\ntarget = \"https://10.0.0.1/\"\n", "any declared segment"},
 		{synchronized + section, "ingestion"},
 		{synchronized + strings.Replace(section, "files.test", "FILES.test.:443", 1), "ingestion"},
 		{minimal + section + "interface = \"lo\"\n", "interface"},
@@ -478,7 +478,7 @@ func TestLoad(t *testing.T) {
 	if err := os.WriteFile(big, []byte(minimal+strings.Repeat("#", maxFileSize)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(big); err == nil || !strings.Contains(err.Error(), "volumineux") {
+	if _, err := Load(big); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("oversized file: err = %v", err)
 	}
 }

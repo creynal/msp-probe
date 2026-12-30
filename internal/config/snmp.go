@@ -56,60 +56,60 @@ func (c *Config) prepareSNMP() {
 // wrong place.
 func (c Config) validateSNMP() (errs []error) {
 	if len(c.SNMP) > maxSNMP {
-		errs = append(errs, fmt.Errorf("snmp : %d équipements, maximum %d", len(c.SNMP), maxSNMP))
+		errs = append(errs, fmt.Errorf("snmp: %d devices, at most %d", len(c.SNMP), maxSNMP))
 	}
 	names, addresses := make(map[string]bool), make(map[netip.Addr]bool)
 	for i, s := range c.SNMP {
 		where := fmt.Sprintf("snmp[%d]", i+1)
 		fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(where+"."+format, args...)) }
 		if !linkName.MatchString(s.Name) {
-			fail("name : 1 à 32 minuscules, chiffres, « - » ou « _ » attendus")
+			fail("name: expected 1 to 32 lowercase letters, digits, \"-\" or \"_\"")
 		} else if where = fmt.Sprintf("snmp %q", s.Name); names[s.Name] {
-			fail("name : en double")
+			fail("name: duplicate")
 		}
 		names[s.Name] = true
 
 		if ip := s.Address.Addr; !ip.IsValid() || !private(netip.PrefixFrom(ip, ip.BitLen())) {
-			fail("address : adresse IP privée attendue")
+			fail("address: expected a private IP address")
 		} else if err := c.CheckDestination("", ip); err != nil {
-			fail("address : %w", err)
+			fail("address: %w", err)
 		} else if addresses[ip] {
-			fail("address : %s en double", ip)
+			fail("address: duplicate %s", ip)
 		}
 		addresses[s.Address.Addr] = true
 
 		switch s.Version {
 		case SNMPVersion3:
 			if s.User == "" || len(s.User) > 32 || strings.TrimSpace(s.User) != s.User {
-				fail("user : compte SNMPv3 de 1 à 32 caractères attendu")
+				fail("user: expected an SNMPv3 account of 1 to 32 characters")
 			}
 			if s.AuthProtocol != "sha" && s.AuthProtocol != "sha256" && s.AuthProtocol != "sha512" {
-				fail("auth_protocol : sha, sha256 ou sha512 attendu")
+				fail("auth_protocol: expected sha, sha256 or sha512")
 			}
 			if s.PrivProtocol != "aes" && s.PrivProtocol != "aes256" && s.PrivProtocol != "aes256c" {
-				fail("priv_protocol : aes, aes256 ou aes256c attendu")
+				fail("priv_protocol: expected aes, aes256 or aes256c")
 			}
 			if !validPath(s.AuthFile) {
-				fail("auth_password_file : chemin de fichier absolu et normalisé attendu")
+				fail("auth_password_file: expected a clean absolute file path")
 			}
 			if !validPath(s.PrivFile) {
-				fail("priv_password_file : chemin de fichier absolu et normalisé attendu")
+				fail("priv_password_file: expected a clean absolute file path")
 			}
 			if s.CommunityFile != "" {
-				fail("community_file : réservé à version = \"2c\", à demander explicitement")
+				fail("community_file: only with version = \"2c\", to be set explicitly")
 			}
 		case SNMPVersion2c:
 			if !validPath(s.CommunityFile) {
-				fail("community_file : chemin de fichier absolu et normalisé attendu")
+				fail("community_file: expected a clean absolute file path")
 			}
 			if s.User+s.AuthProtocol+s.AuthFile+s.PrivProtocol+s.PrivFile != "" {
-				fail("version : \"2c\" n'utilise ni compte ni mot de passe, seulement community_file")
+				fail("version: \"2c\" uses no account or password, only community_file")
 			}
 		default:
-			fail("version : \"3\" ou \"2c\" attendu")
+			fail("version: expected \"3\" or \"2c\"")
 		}
 		if d := s.Every.Duration; d < minSNMPEvery || d > maxSNMPEvery {
-			fail("every : %s hors limites, entre %s et %s attendu", d, minSNMPEvery, maxSNMPEvery)
+			fail("every: %s out of range, expected %s to %s", d, minSNMPEvery, maxSNMPEvery)
 		}
 	}
 	return errs

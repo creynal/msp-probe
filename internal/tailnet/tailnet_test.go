@@ -140,7 +140,7 @@ func TestPrivateTransport(t *testing.T) {
 
 	before := control.NumRegisterRequests()
 	_, err = dial(t, p, target)
-	wantFailure(t, err, health.Denied, "non enrôlée")
+	wantFailure(t, err, health.Denied, "not enrolled")
 	if _, err := os.Stat(filepath.Join(dir, nodeDir)); err == nil || control.NumRegisterRequests() != before {
 		t.Error("the node started without a key")
 	}
@@ -164,7 +164,7 @@ func TestPrivateTransport(t *testing.T) {
 	defer open.Close()
 	for _, address := range []string{"127.0.0.1:443", "localhost:443", "example.invalid:443", "192.0.2.1:443", "other." + domain + ":443", "ingest:443", "100.100.100.100:443"} {
 		_, err := dial(t, p, address)
-		wantFailure(t, err, health.Unreachable, "absente du réseau privé")
+		wantFailure(t, err, health.Unreachable, "absent from the private network")
 	}
 	if _, err := dial(t, p, open.Addr().String()); err == nil {
 		t.Error("another port was dialled")
@@ -222,7 +222,7 @@ func TestPrivateTransport(t *testing.T) {
 	control.RequireAuth = true
 	p.Close()
 	_, err = dial(t, p, target)
-	wantFailure(t, err, health.Denied, "révoquée")
+	wantFailure(t, err, health.Denied, "revoked")
 	if p.server != nil {
 		t.Error("a revoked node keeps running")
 	}
@@ -244,7 +244,7 @@ func TestPrivateTransport(t *testing.T) {
 	control.UpdateNode(node)
 	time.Sleep(time.Second)
 	_, err = dial(t, p, target)
-	wantFailure(t, err, health.Denied, "révoquée")
+	wantFailure(t, err, health.Denied, "revoked")
 }
 
 func TestRefusedEnrolment(t *testing.T) {
@@ -262,18 +262,18 @@ func TestRefusedEnrolment(t *testing.T) {
 	}
 	for _, text := range []string{"tskey-client-secret-value", "tskey-api-secret-value", "secret-value", "tskey-auth-x?ephemeral=false"} {
 		_, err := enrol(text, 0o600)
-		wantFailure(t, err, health.Denied, "inutilisable")
+		wantFailure(t, err, health.Denied, "unusable")
 		if e, ok := errors.AsType[*syncer.TransportError](err); ok && e.Detail != nil && strings.Contains(e.Detail.Error(), "secret-value") {
 			t.Error("the error quotes the key")
 		}
 	}
 	_, err := enrol(testKey, 0o644)
-	wantFailure(t, err, health.Denied, "inutilisable")
+	wantFailure(t, err, health.Denied, "unusable")
 	if n := control.NumRegisterRequests(); n != 0 {
 		t.Errorf("%d registrations with an unusable key", n)
 	}
 	p, err := enrol("tskey-auth-already-used", 0o600)
-	wantFailure(t, err, health.Denied, "refusée")
+	wantFailure(t, err, health.Denied, "refused")
 	if p.server != nil {
 		t.Error("the node keeps running with a refused key")
 	}
@@ -281,5 +281,5 @@ func TestRefusedEnrolment(t *testing.T) {
 	// A key that does not give the tag would act as a person.
 	control.TagOwners = nil
 	_, err = enrol(testKey, 0o600)
-	wantFailure(t, err, health.Denied, "étiquette")
+	wantFailure(t, err, health.Denied, "tag")
 }

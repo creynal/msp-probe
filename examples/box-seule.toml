@@ -1,20 +1,20 @@
-# Site avec une simple box Internet et un switch non administrable.
-# Aucun compte, annuaire, SNMP ni API n'est nécessaire.
+# Site with a simple Internet box and an unmanaged switch.
+# No account, directory, SNMP or API is needed.
 
-# "local" : aucun enrôlement, aucune transmission. Obligatoire et explicite.
+# "local": no enrollment, no transmission. Required and explicit.
 mode = "local"
 
 [inventory]
-# Interfaces Ethernet à écouter, à adapter (voir « ip -br link »).
+# Ethernet interfaces to listen on, to be adapted (see "ip -br link").
 interfaces = ["eth0"]
 
-# Réseaux privés du site, à adapter (voir « ip -br addr »).
+# Private networks of the site, to be adapted (see "ip -br addr").
 segments = ["192.168.1.0/24"]
 
-# Facultatif : adresses ou sous-réseaux des segments à ne jamais interroger.
+# Optional: addresses or subnets of the segments that must never be queried.
 # exclusions = ["192.168.1.250", "192.168.1.128/28"]
 
-# Facultatif : délai pendant lequel un appareil reste « observé récemment ».
+# Optional: how long a device remains "recent" after it was last seen.
 # recent_after = "15m"
 
 # [storage]

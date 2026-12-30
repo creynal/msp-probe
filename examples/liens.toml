@@ -1,5 +1,5 @@
-# Site simple avec mesure de la qualité de quelques liens.
-# Une mesure n'a lieu que vers les cibles désignées ici.
+# Simple site that measures the quality of a few links.
+# Only the targets listed here are measured.
 
 mode = "local"
 
@@ -7,16 +7,16 @@ mode = "local"
 interfaces = ["eth0"]
 segments = ["192.168.1.0/24"]
 
-# La box, sur le LAN.
+# The Internet box, on the LAN.
 [[links]]
 name = "box"
 path = "lan"
 protocol = "icmp"
 target = "192.168.1.1"
-every = "30s"      # par défaut pour icmp
-timeout = "2s"     # par défaut pour icmp
+every = "30s"      # default for icmp
+timeout = "2s"     # default for icmp
 
-# Le service DNS de la box : il peut tomber alors que le ping répond.
+# The DNS service of the box: it may fail while ping still answers.
 [[links]]
 name = "box-dns"
 path = "lan"
@@ -24,18 +24,18 @@ protocol = "dns"
 target = "192.168.1.1"
 query = "example.com"
 
-# Un site Web. À remplacer par une cible que vous maîtrisez.
+# A website. Replace it with a target that you control.
 [[links]]
 name = "web"
 path = "internet"
 protocol = "https"
 target = "https://www.example.com/"
 
-# Un serveur du siège, joignable par un VPN monté sur cette machine.
-# Avec « interface », la mesure ne passe jamais par un autre chemin.
-# À omettre si le VPN est monté par la box ou le firewall.
+# A server at headquarters, reached through a VPN set up on this machine.
+# With "interface", the measurement never takes another path.
+# Omit it if the VPN is set up by the box or the firewall.
 [[links]]
-name = "siege"
+name = "headquarters"
 path = "vpn"
 protocol = "icmp"
 target = "10.20.0.10"

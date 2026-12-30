@@ -41,7 +41,7 @@ func (c Confidence) MarshalText() ([]byte, error) {
 	case High:
 		return []byte("high"), nil
 	}
-	return nil, fmt.Errorf("niveau de confiance inconnu %d", int(c))
+	return nil, fmt.Errorf("unknown confidence level %d", int(c))
 }
 
 // Attribute names. Type, role, vendor, model and OS stay separate.
@@ -128,16 +128,16 @@ const UPnPPrefix = "upnp:"
 // Validate reports why Apply would reject the service, if it would.
 func (s Service) Validate() error {
 	if !serviceType.MatchString(s.Type) {
-		return errors.New("type de service invalide")
+		return errors.New("invalid service type")
 	}
-	if err := checkText("instance de service", s.Instance); err != nil {
+	if err := checkText("service instance", s.Instance); err != nil {
 		return err
 	}
 	for key, value := range s.Properties {
 		if !propertyKey.MatchString(key) {
-			return errors.New("propriété de service invalide")
+			return errors.New("invalid service property")
 		}
-		if err := checkText("propriété "+key, value); err != nil {
+		if err := checkText("property "+key, value); err != nil {
 			return err
 		}
 	}
@@ -166,16 +166,16 @@ func (o Observation) Validate() error {
 // normalize validates untrusted input and returns its canonical form.
 func (o Observation) normalize() (Observation, error) {
 	if o.Kind != Presence && o.Kind != Documentary {
-		return o, errors.New("nature d'observation inconnue")
+		return o, errors.New("unknown kind of observation")
 	}
 	if o.ObservedAt.IsZero() {
-		return o, errors.New("observation sans date")
+		return o, errors.New("observation without a date")
 	}
 	if err := checkText("source", o.Source); err != nil {
 		return o, err
 	}
 	if o.MAC == "" && len(o.ExternalIDs) == 0 {
-		return o, errors.New("observation sans adresse MAC ni identifiant fort")
+		return o, errors.New("observation without a MAC address or a strong identifier")
 	}
 	if o.MAC != "" {
 		mac, err := parseMAC(o.MAC)
@@ -184,7 +184,7 @@ func (o Observation) normalize() (Observation, error) {
 		}
 		o.MAC = mac.String()
 		if isPrivate(mac) && o.Segment == "" {
-			return o, errors.New("adresse MAC privée sans segment")
+			return o, errors.New("private MAC address without a segment")
 		}
 	}
 
@@ -192,37 +192,37 @@ func (o Observation) normalize() (Observation, error) {
 	for _, ip := range o.IPs {
 		ip = ip.Unmap().WithZone("")
 		if !AssignableIP(ip) {
-			return o, fmt.Errorf("adresse IP non attribuable %s", ip)
+			return o, fmt.Errorf("IP address %s cannot belong to a device", ip)
 		}
 		ips = append(ips, ip)
 	}
 	if len(ips) > 0 && (o.Segment == "" || o.Kind != Presence) {
-		return o, errors.New("adresse IP sans segment ou sans preuve de présence")
+		return o, errors.New("IP address without a segment or a proof of presence")
 	}
 	o.IPs = ips
 
 	kinds := make(map[string]bool)
 	for _, id := range o.ExternalIDs {
-		if err := errors.Join(checkText("type d'identifiant", id.Kind), checkText("identifiant", id.Value)); err != nil {
+		if err := errors.Join(checkText("identifier type", id.Kind), checkText("identifiant", id.Value)); err != nil {
 			return o, err
 		}
 		if kinds[id.Kind] {
-			return o, fmt.Errorf("plusieurs identifiants de type %q", id.Kind)
+			return o, fmt.Errorf("several identifiers of type %q", id.Kind)
 		}
 		kinds[id.Kind] = true
 	}
 	for _, a := range o.Attributes {
 		if !knownAttributes[a.Name] {
-			return o, fmt.Errorf("attribut inconnu %q", a.Name)
+			return o, fmt.Errorf("unknown attribute %q", a.Name)
 		}
-		if err := errors.Join(checkText(a.Name, a.Value), checkText("règle", a.Rule)); err != nil {
+		if err := errors.Join(checkText(a.Name, a.Value), checkText("rule", a.Rule)); err != nil {
 			return o, err
 		}
 		if a.Confidence < Low || a.Confidence > High {
-			return o, fmt.Errorf("attribut %s sans niveau de confiance", a.Name)
+			return o, fmt.Errorf("attribute %s without a confidence level", a.Name)
 		}
 		if a.Name == AttrType && !knownTypes[a.Value] {
-			return o, fmt.Errorf("type d'appareil inconnu %q", a.Value)
+			return o, fmt.Errorf("unknown device type %q", a.Value)
 		}
 	}
 	for _, s := range o.Services {
@@ -247,7 +247,7 @@ func ValidText(value string) bool {
 
 func checkText(what, value string) error {
 	if !ValidText(value) {
-		return fmt.Errorf("%s : texte vide, trop long ou invalide", what)
+		return fmt.Errorf("%s: empty, too long or invalid text", what)
 	}
 	return nil
 }
@@ -255,7 +255,7 @@ func checkText(what, value string) error {
 func parseMAC(text string) (net.HardwareAddr, error) {
 	mac, err := net.ParseMAC(text)
 	if err != nil || len(mac) != 6 || mac[0]&1 != 0 || bytes.Equal(mac, make([]byte, 6)) {
-		return nil, fmt.Errorf("adresse MAC invalide %q", text)
+		return nil, fmt.Errorf("invalid MAC address %q", text)
 	}
 	return mac, nil
 }

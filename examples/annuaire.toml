@@ -1,6 +1,6 @@
-# Site avec Active Directory. La lecture de l'annuaire complète l'inventaire :
-# elle ne prouve la présence d'aucun ordinateur.
-# Aucun mot de passe ne s'écrit dans ce fichier.
+# Site with Active Directory. Reading the directory completes the inventory:
+# it does not prove the presence of any computer.
+# No password is ever written in this file.
 mode = "local"
 
 [inventory]
@@ -8,21 +8,21 @@ interfaces = ["eth0"]
 segments = ["192.168.1.0/24"]
 
 [directory]
-# Nom complet du contrôleur de domaine, vérifié dans son certificat, et son
-# adresse. La connexion est toujours chiffrée (LDAPS, port 636).
-server = "dc1.exemple.lan"
+# Full name of the domain controller, checked against its certificate, and its
+# address. The connection is always encrypted (LDAPS, port 636).
+server = "dc1.example.lan"
 address = "192.168.1.10"
 
-# Autorité interne qui a signé ce certificat. Absente : celles du système.
+# Internal authority that signed this certificate. If absent: those of the system.
 ca_file = "/etc/probe/ad-ca.pem"
 
-# Restreindre aux ordinateurs du site évite d'importer ceux des autres sites.
-base_dn = "OU=Postes,DC=exemple,DC=lan"
+# Restricting to the computers of the site avoids importing those of other sites.
+base_dn = "OU=Computers,DC=example,DC=lan"
 
-# Compte dédié, sans autre droit que la lecture. Fichier en mode 0600.
-bind_user = "probe-lecture@exemple.lan"
+# Dedicated read-only account. File in mode 0600.
+bind_user = "probe-read@example.lan"
 password_file = "/etc/probe/ad-password"
 
-# Facultatif : serveur DNS du domaine, par défaut le contrôleur lui-même.
+# Optional: DNS server of the domain, by default the controller itself.
 # dns_server = "192.168.1.11"
 every = "6h"

@@ -125,7 +125,7 @@ type Address struct{ netip.Addr }
 func (a *Address) UnmarshalText(text []byte) error {
 	v, err := netip.ParseAddr(string(text))
 	if err != nil || v.Zone() != "" {
-		return fmt.Errorf("adresse invalide %q, exemple attendu : \"192.168.1.1\"", text)
+		return fmt.Errorf("invalid address %q, example: \"192.168.1.1\"", text)
 	}
 	a.Addr = v
 	return nil
@@ -152,7 +152,7 @@ type Duration struct{ time.Duration }
 func (d *Duration) UnmarshalText(text []byte) error {
 	v, err := time.ParseDuration(string(text))
 	if err != nil {
-		return fmt.Errorf("durée invalide %q, exemple attendu : \"15m\"", text)
+		return fmt.Errorf("invalid duration %q, example: \"15m\"", text)
 	}
 	d.Duration = v
 	return nil
@@ -165,10 +165,10 @@ type Prefix struct{ netip.Prefix }
 func (p *Prefix) UnmarshalText(text []byte) error {
 	v, err := netip.ParsePrefix(string(text))
 	if err != nil {
-		return fmt.Errorf("réseau invalide %q, exemple attendu : \"192.168.1.0/24\"", text)
+		return fmt.Errorf("invalid network %q, example: \"192.168.1.0/24\"", text)
 	}
 	if v != v.Masked() {
-		return fmt.Errorf("réseau invalide %q, vouliez-vous écrire %q ?", text, v.Masked())
+		return fmt.Errorf("invalid network %q, did you mean %q?", text, v.Masked())
 	}
 	p.Prefix = v
 	return nil
@@ -199,7 +199,7 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	if !info.Mode().IsRegular() {
-		return Config{}, errors.New("n'est pas un fichier ordinaire")
+		return Config{}, errors.New("not a regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
@@ -211,7 +211,7 @@ func Load(path string) (Config, error) {
 		return Config{}, err
 	}
 	if len(data) > maxFileSize {
-		return Config{}, fmt.Errorf("fichier trop volumineux, maximum %d octets", maxFileSize)
+		return Config{}, fmt.Errorf("file too large, at most %d bytes", maxFileSize)
 	}
 	return Parse(data)
 }
@@ -258,14 +258,14 @@ func describe(err error) error {
 		var errs []error
 		for i := range strict.Errors {
 			line, _ := strict.Errors[i].Position()
-			errs = append(errs, fmt.Errorf("ligne %d : clé inconnue %q", line, strings.Join(strict.Errors[i].Key(), ".")))
+			errs = append(errs, fmt.Errorf("line %d: unknown key %q", line, strings.Join(strict.Errors[i].Key(), ".")))
 		}
 		return errors.Join(errs...)
 	}
 	var decode *toml.DecodeError
 	if errors.As(err, &decode) {
 		line, _ := decode.Position()
-		return fmt.Errorf("ligne %d : %w", line, err)
+		return fmt.Errorf("line %d: %w", line, err)
 	}
 	return err
 }
@@ -277,92 +277,92 @@ func (c Config) validate() error {
 	switch c.Mode {
 	case ModeLocal:
 		if c.Sync != (Sync{}) {
-			fail("sync : section sans effet en mode %q, à retirer", ModeLocal)
+			fail("sync: section without effect in mode %q, remove it", ModeLocal)
 		}
 	case ModeSync:
 		errs = append(errs, c.Sync.validate()...)
 	case "":
-		fail("mode : valeur obligatoire, %q ou %q attendu", ModeLocal, ModeSync)
+		fail("mode: required, expected %q or %q", ModeLocal, ModeSync)
 	default:
-		fail("mode : valeur %q non prise en charge, %q ou %q attendu", c.Mode, ModeLocal, ModeSync)
+		fail("mode: unsupported value %q, expected %q or %q", c.Mode, ModeLocal, ModeSync)
 	}
 
 	if n := c.Storage.MaxMegabytes; n < minMegabytes || n > maxMegabytes {
-		errs = append(errs, fmt.Errorf("storage.max_megabytes : %d hors limites, de %d à %d attendu", n, minMegabytes, maxMegabytes))
+		errs = append(errs, fmt.Errorf("storage.max_megabytes: %d out of range, expected %d to %d", n, minMegabytes, maxMegabytes))
 	}
 	if dir := c.Storage.StateDir; !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
-		fail("storage.state_dir : chemin absolu et normalisé attendu, reçu %q", dir)
+		fail("storage.state_dir: expected a clean absolute path, got %q", dir)
 	}
 
 	inv := c.Inventory
 	if len(inv.Interfaces) == 0 {
-		fail("inventory.interfaces : au moins une interface est obligatoire")
+		fail("inventory.interfaces: at least one interface is required")
 	}
 	seen := make(map[string]bool)
 	for _, name := range inv.Interfaces {
 		if err := checkInterface(name); err != nil {
-			fail("inventory.interfaces : %w", err)
+			fail("inventory.interfaces: %w", err)
 		} else if seen[name] {
-			fail("inventory.interfaces : %q en double", name)
+			fail("inventory.interfaces: duplicate %q", name)
 		}
 		seen[name] = true
 	}
 
 	if len(inv.Segments) == 0 {
-		fail("inventory.segments : au moins un réseau est obligatoire")
+		fail("inventory.segments: at least one network is required")
 	}
 	for i, segment := range inv.Segments {
 		if err := checkSegment(segment.Prefix); err != nil {
-			fail("inventory.segments : %w", err)
+			fail("inventory.segments: %w", err)
 		}
 		for _, other := range inv.Segments[:i] {
 			if segment.Overlaps(other.Prefix) {
-				fail("inventory.segments : %s et %s se chevauchent", other, segment)
+				fail("inventory.segments: %s and %s overlap", other, segment)
 			}
 		}
 	}
 	for _, exclusion := range inv.Exclusions {
 		if !contained(exclusion.Prefix, inv.Segments) {
-			fail("inventory.exclusions : %s n'appartient à aucun segment déclaré", exclusion)
+			fail("inventory.exclusions: %s is not in any declared segment", exclusion)
 		}
 	}
 
 	if d := inv.RecentAfter.Duration; d < minRecentAfter || d > maxRecentAfter {
-		fail("inventory.recent_after : %s hors limites, entre %s et %s attendu", d, minRecentAfter, maxRecentAfter)
+		fail("inventory.recent_after: %s out of range, expected %s to %s", d, minRecentAfter, maxRecentAfter)
 	}
 
 	v := c.Verification
 	if d := v.KnownEvery.Duration; d != 0 && (d < minKnownEvery || d > maxKnownEvery) {
-		fail("verification.known_every : %s hors limites, entre %s et %s attendu", d, minKnownEvery, maxKnownEvery)
+		fail("verification.known_every: %s out of range, expected %s to %s", d, minKnownEvery, maxKnownEvery)
 	}
 	for i, p := range v.DiscoverySegments {
 		switch {
 		case !p.Addr().Is4():
-			fail("verification.discovery_segments : %s n'est pas un réseau IPv4", p)
+			fail("verification.discovery_segments: %s is not an IPv4 network", p)
 		case !contained(p.Prefix, inv.Segments):
-			fail("verification.discovery_segments : %s n'appartient à aucun segment déclaré", p)
+			fail("verification.discovery_segments: %s is not in any declared segment", p)
 		case p.Bits() < minDiscoveryBits:
-			fail("verification.discovery_segments : %s trop étendu, /%d au minimum", p, minDiscoveryBits)
+			fail("verification.discovery_segments: %s too large, /%d at least", p, minDiscoveryBits)
 		}
 		for _, other := range v.DiscoverySegments[:i] {
 			if p.Overlaps(other.Prefix) {
-				fail("verification.discovery_segments : %s et %s se chevauchent", other, p)
+				fail("verification.discovery_segments: %s and %s overlap", other, p)
 			}
 		}
 	}
 	if d := v.DiscoveryEvery.Duration; d < minDiscoveryEvery || d > maxDiscoveryEvery {
-		fail("verification.discovery_every : %s hors limites, entre %s et %s attendu", d, minDiscoveryEvery, maxDiscoveryEvery)
+		fail("verification.discovery_every: %s out of range, expected %s to %s", d, minDiscoveryEvery, maxDiscoveryEvery)
 	}
 	if v.PerSecond < 1 || v.PerSecond > maxPerSecond {
-		fail("verification.max_per_second : %d hors limites, entre 1 et %d attendu", v.PerSecond, maxPerSecond)
+		fail("verification.max_per_second: %d out of range, expected 1 to %d", v.PerSecond, maxPerSecond)
 	}
 
 	// Asking a public resolver would disclose the internal addresses.
 	if s := c.ReverseDNS.Server.Addr; s.IsValid() && !private(netip.PrefixFrom(s, s.BitLen())) {
-		fail("reverse_dns.server : %s interdit, serveur en adresse privée attendu", s)
+		fail("reverse_dns.server: %s forbidden, expected a server with a private address", s)
 	}
 	if d := c.ReverseDNS.Every.Duration; d < minReverseEvery || d > maxReverseEvery {
-		fail("reverse_dns.every : %s hors limites, entre %s et %s attendu", d, minReverseEvery, maxReverseEvery)
+		fail("reverse_dns.every: %s out of range, expected %s to %s", d, minReverseEvery, maxReverseEvery)
 	}
 	if c.Directory.Enabled() {
 		errs = append(errs, c.Directory.validate()...)
@@ -386,30 +386,30 @@ func validPath(path string) bool { return filepath.IsAbs(path) && filepath.Clean
 func (d Directory) validate() (errs []error) {
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	if !fullName(d.Server) {
-		fail("directory.server : nom complet du contrôleur attendu, sans ldaps:// ni port, exemple \"dc1.exemple.lan\"")
+		fail("directory.server: expected the full name of the controller, without ldaps:// or port, example: \"dc1.example.lan\"")
 	}
 	for _, a := range []struct {
 		key string
 		ip  netip.Addr
 	}{{"address", d.Address.Addr}, {"dns_server", d.DNSServer.Addr}} {
 		if !a.ip.IsValid() || !private(netip.PrefixFrom(a.ip, a.ip.BitLen())) {
-			fail("directory.%s : adresse IP privée attendue", a.key)
+			fail("directory.%s: expected a private IP address", a.key)
 		}
 	}
 	if dn, err := ldap.ParseDN(d.BaseDN); err != nil || len(dn.RDNs) == 0 {
-		fail("directory.base_dn : nom distinctif attendu, exemple \"OU=Postes,DC=exemple,DC=lan\"")
+		fail("directory.base_dn: expected a distinguished name, example: \"OU=Computers,DC=example,DC=lan\"")
 	}
 	if d.User == "" || len(d.User) > 255 || strings.TrimSpace(d.User) != d.User || !strings.ContainsAny(d.User, `@\=`) {
-		fail("directory.bind_user : compte attendu sous la forme \"compte@exemple.lan\"")
+		fail("directory.bind_user: expected an account such as \"account@example.lan\"")
 	}
 	if !validPath(d.PasswordFile) {
-		fail("directory.password_file : chemin de fichier absolu et normalisé attendu")
+		fail("directory.password_file: expected a clean absolute file path")
 	}
 	if d.CAFile != "" && !validPath(d.CAFile) {
-		fail("directory.ca_file : chemin de fichier absolu et normalisé attendu")
+		fail("directory.ca_file: expected a clean absolute file path")
 	}
 	if v := d.Every.Duration; v < minDirectoryEvery || v > maxDirectoryEvery {
-		fail("directory.every : %s hors limites, entre %s et %s attendu", v, minDirectoryEvery, maxDirectoryEvery)
+		fail("directory.every: %s out of range, expected %s to %s", v, minDirectoryEvery, maxDirectoryEvery)
 	}
 	return errs
 }
@@ -418,22 +418,22 @@ func (s Sync) validate() (errs []error) {
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	// The host is not quoted: it could be a URL holding a secret.
 	if !fullName(s.Host) {
-		fail("sync.host : nom complet attendu, sans https:// ni port, exemple \"ingest.exemple.ts.net\"")
+		fail("sync.host: expected a full name, without https:// or port, example: \"ingest.example.ts.net\"")
 	}
 	certificate := s.ClientCert != "" || s.ClientKey != ""
 	switch {
 	case certificate && s.TokenFile != "":
-		fail("sync : client_cert et token_file s'excluent")
+		fail("sync: client_cert and token_file are mutually exclusive")
 	case certificate && (s.ClientCert == "" || s.ClientKey == ""):
-		fail("sync : client_cert et client_key vont ensemble")
+		fail("sync: client_cert and client_key go together")
 	case !certificate && s.TokenFile == "":
-		fail("sync : client_cert et client_key, ou token_file, obligatoires")
+		fail("sync: client_cert and client_key, or token_file, are required")
 	}
 	for _, f := range []struct{ key, path string }{
 		{"client_cert", s.ClientCert}, {"client_key", s.ClientKey}, {"token_file", s.TokenFile}, {"ca_file", s.CAFile},
 	} {
 		if f.path != "" && !validPath(f.path) {
-			fail("sync.%s : chemin de fichier absolu et normalisé attendu", f.key) // not quoted either
+			fail("sync.%s: expected a clean absolute file path", f.key) // not quoted either
 		}
 	}
 	return errs
@@ -444,10 +444,10 @@ var interfaceName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,14}$`)
 
 func checkInterface(name string) error {
 	if !interfaceName.MatchString(name) {
-		return fmt.Errorf("nom d'interface invalide %q", name)
+		return fmt.Errorf("invalid interface name %q", name)
 	}
 	if name == "lo" {
-		return fmt.Errorf("%q est la boucle locale et ne peut pas être observée", name)
+		return fmt.Errorf("%q is the loopback interface and cannot be observed", name)
 	}
 	return nil
 }
@@ -467,14 +467,14 @@ func private(p netip.Prefix) bool {
 
 func checkSegment(p netip.Prefix) error {
 	if !private(p) {
-		return fmt.Errorf("%s interdit, réseau privé RFC 1918 ou fc00::/7 attendu", p)
+		return fmt.Errorf("%s forbidden, expected a private network, RFC 1918 or fc00::/7", p)
 	}
 	minBits := minIPv4Bits
 	if p.Addr().Is6() {
 		minBits = minIPv6Bits
 	}
 	if p.Bits() < minBits {
-		return fmt.Errorf("%s trop étendu, /%d au minimum", p, minBits)
+		return fmt.Errorf("%s too large, /%d at least", p, minBits)
 	}
 	return nil
 }

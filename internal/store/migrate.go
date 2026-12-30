@@ -8,7 +8,7 @@ import (
 )
 
 // ErrNewerSchema means the database was written by a more recent probe.
-var ErrNewerSchema = errors.New("schéma de base plus récent que ce binaire")
+var ErrNewerSchema = errors.New("database schema newer than this program")
 
 // migrations are applied in order; the schema version is the number applied.
 // Never edit or reorder a released entry: append a new one.
@@ -203,7 +203,7 @@ func migrate(ctx context.Context, db *sql.DB, list []string) error {
 			return err
 		})
 		if err != nil {
-			return fmt.Errorf("migration %d : %w", i+1, err)
+			return fmt.Errorf("migration %d: %w", i+1, err)
 		}
 	}
 	return nil

@@ -27,7 +27,7 @@ const (
 )
 
 // ErrLocked means another process already writes to the state directory.
-var ErrLocked = errors.New("répertoire d'état déjà utilisé par une autre instance")
+var ErrLocked = errors.New("state directory already used by another instance")
 
 // Store is the single writer of a state directory.
 type Store struct {
@@ -70,10 +70,10 @@ func Open(ctx context.Context, dir string, now func() time.Time) (_ *Store, err 
 	s.db.SetMaxOpenConns(1)
 
 	if err := migrate(ctx, s.db, migrations); err != nil {
-		return nil, fmt.Errorf("base %s : %w", path, err)
+		return nil, fmt.Errorf("database %s: %w", path, err)
 	}
 	if s.probe, err = ensureIdentity(ctx, s.db, now); err != nil {
-		return nil, fmt.Errorf("identité de la sonde : %w", err)
+		return nil, fmt.Errorf("probe identity: %w", err)
 	}
 	return s, nil
 }
@@ -178,7 +178,7 @@ func prepareDir(dir string) error {
 		return err
 	}
 	if perm := info.Mode().Perm(); perm&0o077 != 0 {
-		return fmt.Errorf("répertoire d'état %s accessible à d'autres comptes (mode %04o), 0700 attendu", dir, perm)
+		return fmt.Errorf("state directory %s accessible to other accounts (mode %04o), expected 0700", dir, perm)
 	}
 	return nil
 }
@@ -202,7 +202,7 @@ func acquireLock(path string) (*os.File, error) {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, ErrLocked
 		}
-		return nil, fmt.Errorf("verrou %s : %w", path, err)
+		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
 	return f, nil
 }

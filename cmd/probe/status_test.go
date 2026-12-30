@@ -100,16 +100,16 @@ func TestStatusLinks(t *testing.T) {
 		record("vpn", "192.168.1.3", 10, 0, &measure.RTT{}, nil),
 		record("renamed", "192.168.1.77", 10, 0, &measure.RTT{}, nil)) // measured before the target changed
 	// A silent target is a result, not a failure of the probe.
-	show(exitOK, "box (lan, icmp) : réponses partielles, 9 réponses sur 10, médiane 1.5 ms, timeout × 1, il y a 1 min",
-		"filtered (lan, icmp) : aucune réponse, 0 réponses sur 10", "vpn (lan, icmp) : bon",
-		"renamed : pas encore de résultat", "young : pas encore de résultat", "mesure young : en attente",
-		"sw : 2 interfaces actives, 1 avec erreurs, en marche depuis 2 h 00 min, il y a 1 min", "off : aucune lecture possible (timeout)",
-		"moved : pas encore de résultat", "new : pas encore de résultat", "SNMP new : en attente",
-		"debit (internet) : 92.8 Mbit/s, 50.0 Mo en 4.3 s, servi par un cache, il y a 1 h 00 min",
-		"cut (internet) : inconnu, 0.0 Mo en 0.0 s, too_short, il y a 0 s", "changed : pas encore de résultat", "débit cut : en attente",
-		"imprimante : no_paper, door_open", "onduleur : source battery, batterie normal, charge 80 %, autonomie 17 min")
+	show(exitOK, "box (lan, icmp): partial answers, 9 answers out of 10, median 1.5 ms, timeout × 1, 1 min ago",
+		"filtered (lan, icmp): no answer, 0 answers out of 10", "vpn (lan, icmp): good",
+		"renamed: no result yet", "young: no result yet", "link young: pending",
+		"sw: 2 interfaces up, 1 with errors, uptime 2 h 00 min, 1 min ago", "off: cannot be read (timeout)",
+		"moved: no result yet", "new: no result yet", "SNMP new: pending",
+		"debit (internet): 92.8 Mbit/s, 50.0 MB in 4.3 s, served from a cache, 1 h 00 min ago",
+		"cut (internet): unknown, 0.0 MB in 0.0 s, too_short, 0 s ago", "changed: no result yet", "throughput cut: pending",
+		"printer: no_paper, door_open", "UPS: source battery, battery normal, charge 80%, runtime 17 min")
 	save(links(health.Unreachable, measure.CauseInterface))
-	show(exitDegraded, "mesure vpn : inaccessible (interface absente ou coupée)")
+	show(exitDegraded, "link vpn: unreachable (interface missing or down)")
 }
 
 func TestStatus(t *testing.T) {
@@ -145,13 +145,13 @@ discovery_segments = ["192.168.1.0/24"]
 		}
 	}
 
-	show(0, exitFailure, "état indisponible")
+	show(0, exitFailure, "status unavailable")
 	s, err := store.Open(t.Context(), state, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	show(0, exitDegraded, "n'a encore rien enregistré")
+	show(0, exitDegraded, "has not recorded anything yet")
 
 	save := func(now int, stopped bool, captureState health.State, cause string, lastFrame int, devices ...string) {
 		t.Helper()
@@ -184,29 +184,29 @@ discovery_segments = ["192.168.1.0/24"]
 	a, b := "00:11:22:00:00:0a", "00:11:22:00:00:0b"
 
 	save(10, false, health.Healthy, "", 10, a, b)
-	show(10, exitOK, "État : sain", "2 récents, 0 anciens", "Nouveaux sur 24 h : 2",
-		"192.168.1.0/24 : couvert", "192.168.2.0/24 : invisible", "découverte : sain", "DNS inverse : désactivé", "désactivée (mode local)")
-	show(12, exitOK, "sain")
+	show(10, exitOK, "Status: healthy", "2 recent, 0 stale", "New in the last 24 h: 2",
+		"192.168.1.0/24: covered", "192.168.2.0/24: invisible", "discovery: healthy", "reverse DNS: disabled", "disabled (local mode)")
+	show(12, exitOK, "healthy")
 
 	// Crash: no sudden disappearance, whatever the time spent.
-	show(14, exitDegraded, "sans signe de vie depuis 4 min", "2 récents")
-	show(600, exitDegraded, "0 récents, 0 anciens, 0 connus par une autre source, 2 indéterminés")
-	show(9, exitDegraded, "horloge incohérente")
+	show(14, exitDegraded, "no heartbeat from the service for 4 min", "2 recent")
+	show(600, exitDegraded, "0 recent, 0 stale, 0 known from another source, 2 undetermined")
+	show(9, exitDegraded, "inconsistent clock")
 
 	// Unplugged cable: the service lives, the interface is open and silent.
 	save(40, false, health.Healthy, "", 10)
-	show(40, exitDegraded, "écoute eth0 : aucune trame reçue depuis 30 min", "2 indéterminés")
+	show(40, exitDegraded, "capture eth0: no frame received for 30 min", "2 undetermined")
 	save(41, false, health.Unreachable, "network is down", 10)
-	show(41, exitDegraded, "écoute eth0 : inaccessible (network is down)")
+	show(41, exitDegraded, "capture eth0: unreachable (network is down)")
 
 	// Back for long enough: only the silent device is reported as gone.
 	save(60, false, health.Healthy, "", 60, a)
-	show(60, exitOK, "1 récents, 1 anciens", "Nouveaux sur 24 h : 2")
+	show(60, exitOK, "1 recent, 1 stale", "New in the last 24 h: 2")
 	save(61, true, health.Healthy, "", 60)
-	show(65, exitDegraded, "service arrêté depuis 4 min")
+	show(65, exitDegraded, "service stopped for 4 min")
 
-	save(66, true, health.Denied, "droit manquant", 60)
-	show(66, exitDegraded, "service arrêté", "écoute eth0 : accès refusé (droit manquant)")
+	save(66, true, health.Denied, "missing capability", 60)
+	show(66, exitDegraded, "service stopped", "capture eth0: access denied (missing capability)")
 	save(61, true, health.Healthy, "", 60)
 
 	clock = func() time.Time { return at(65) }

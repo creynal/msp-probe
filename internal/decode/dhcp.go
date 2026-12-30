@@ -62,7 +62,7 @@ func (p packet) dhcp(src netip.Addr, toServer bool, b []byte) ([]inventory.Obser
 
 func (p packet) dhcpClient(src netip.Addr, m *dhcpMessage) ([]inventory.Observation, error) {
 	if !bytes.Equal(m.client, p.source) {
-		return nil, errors.New("DHCP : client différent de l'émetteur de la trame")
+		return nil, errors.New("DHCP: client differs from the sender of the frame")
 	}
 	o := p.presence("dhcp", m.client)
 	// Only an address already used as a source is in use. The requested one
@@ -105,7 +105,7 @@ func (p packet) dhcpServer(src netip.Addr, m *dhcpMessage) ([]inventory.Observat
 	// says nothing certain about the client. The reply to an INFORM grants none.
 	if m.kind == dhcpAck && !m.yiaddr.IsUnspecified() {
 		if !inventory.AssignableIP(m.yiaddr) {
-			return nil, errors.New("DHCP : adresse attribuée invalide")
+			return nil, errors.New("DHCP: invalid assigned address")
 		}
 		o := p.presence("dhcp", m.client)
 		o.Kind = inventory.Documentary
@@ -127,7 +127,7 @@ func parseDHCP(b []byte, toServer bool) (*dhcpMessage, error) {
 		operation = 1
 	}
 	if b[0] != operation {
-		return nil, errors.New("DHCP : sens du message incohérent")
+		return nil, errors.New("DHCP: inconsistent message direction")
 	}
 	if b[1] != 1 || b[2] != 6 || !bytes.Equal(b[dhcpFixedSize:dhcpFixedSize+4], dhcpMagic) {
 		return nil, nil
@@ -160,7 +160,7 @@ func parseDHCP(b []byte, toServer bool) (*dhcpMessage, error) {
 		return nil, nil
 	}
 	if len(kind) != 1 {
-		return nil, errors.New("DHCP : type de message invalide")
+		return nil, errors.New("DHCP: invalid message type")
 	}
 	m.kind = kind[0]
 	return m, nil
@@ -179,7 +179,7 @@ func (m *dhcpMessage) parseOptions(b []byte) error {
 			continue
 		}
 		if len(b) < 2 || len(b) < 2+int(b[1]) {
-			return errors.New("DHCP : option tronquée")
+			return errors.New("DHCP: truncated option")
 		}
 		end := 2 + int(b[1])
 		m.options[code] = append(m.options[code], b[2:end]...)

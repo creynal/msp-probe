@@ -107,14 +107,14 @@ bad_passwords() { ldbsearch -H $sam '(sAMAccountName=probe-lecture)' badPwdCount
 # 1. Certificat d'une autorité inconnue : le mot de passe ne part pas.
 secret Wrong-Password-1; configure other
 start_probe
-check "certificat refusé" wait_status "annuaire AD : inaccessible (certificat refusé"
+check "certificat refusé" wait_status "AD directory: unreachable (certificate refused"
 [[ $(bad_passwords) =~ ^0?$ ]] && ok "aucune authentification tentée" || ko "authentification tentée : $(bad_passwords)"
 stop_probe
 
 # 2. Compte refusé : une seule tentative.
 configure ca
 start_probe
-check "compte refusé" wait_status "annuaire AD : accès refusé (compte ou mot de passe refusé)"
+check "compte refusé" wait_status "AD directory: access denied (account or password refused)"
 sleep 75
 [[ $(bad_passwords) == 1 ]] && ok "une seule tentative" || ko "tentatives : $(bad_passwords)"
 stop_probe
@@ -123,7 +123,7 @@ stop_probe
 secret Synthetic-Read-1
 start_probe
 check "émission du jeu « voisinage »" in_peer "$work/labtool" replay peer0 "$work/frames.txt"
-check "annuaire lu" wait_status "annuaire AD : sain"
+check "annuaire lu" wait_status "AD directory: healthy"
 expected() { python3 - "$work/live.json" "$guid" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["devices"]
@@ -152,13 +152,13 @@ PY
 }
 wait_expected() { local i; for ((i = 0; i < 30; i++)); do inventory live.json; expected >/dev/null && break; sleep 5; done; expected; }
 check "inventaire enrichi, sans fusion sur un seul nom" wait_expected
-check "nouveaux appareils : ceux vus sur le LAN seulement" bash -c "[[ \$(setpriv --reuid=$user --regid=$group --clear-groups $work/probe status --config $work/config.toml) == *'Nouveaux sur 24 h : 9'* ]]"
+check "nouveaux appareils : ceux vus sur le LAN seulement" bash -c "[[ \$(setpriv --reuid=$user --regid=$group --clear-groups $work/probe status --config $work/config.toml) == *'New in the last 24 h: 9'* ]]"
 echo "Mémoire de la sonde : $(awk '/VmRSS|VmHWM/ {print $1, $2, $3}' "/proc/$service/status" | tr '\n' ' ')"
 
 # 4. Annuaire arrêté : rien ne disparaît.
 kill -TERM "$samba"; sleep 5; pkill -KILL -x samba || true
 sleep 30
-check "écoute sans interruption" wait_status "écoute eth0 : sain"
+check "écoute sans interruption" wait_status "capture eth0: healthy"
 check "inventaire conservé" wait_expected
 stop_probe
 

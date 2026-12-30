@@ -81,15 +81,15 @@ func (k *Keeper) Save(ctx context.Context, fn func(*sql.Tx, health.Storage) erro
 	saved := err
 	if s.Level != k.level {
 		if s.Level == health.LevelNormal && k.level != "" {
-			k.Log.Info("stockage revenu à la normale")
+			k.Log.Info("storage back to normal")
 		} else if s.Level != health.LevelNormal {
-			k.Log.Warn("stockage presque plein", "niveau", s.Level, "disque_plein", s.DiskFull, "octets", s.UsedBytes, "limite", s.LimitBytes)
+			k.Log.Warn("storage almost full", "level", s.Level, "disk_full", s.DiskFull, "bytes", s.UsedBytes, "limit", s.LimitBytes)
 			k.next = time.Time{}
 		}
 		k.level = s.Level
 	}
 	if err := k.purge(ctx, s); err != nil && ctx.Err() == nil {
-		k.Log.Error("purge impossible, nouvelle tentative plus tard", "cause", err)
+		k.Log.Error("cannot purge, retrying later", "cause", err)
 		k.steps, k.next = nil, k.Now().Add(retryEvery)
 	}
 	return saved

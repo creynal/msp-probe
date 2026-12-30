@@ -42,11 +42,11 @@ func TestInventoryTable(t *testing.T) {
 	// The recent ones first, then by address.
 	columns := regexp.MustCompile(` {2,}`)
 	for i, want := range [][]string{
-		{"NOM", "TYPE", "CONSTRUCTEUR", "MODÈLE", "IP", "MAC", "VU"},
-		{"-", "workstation", "-", "-", "192.168.1.9", "-", "il y a 1 min"},
-		{"Étage[2J1" + strings.Repeat("x", 30) + "…", "printer", "Test", "M 1", "192.168.1.100", "00:11:22:00:00:02", "il y a 1 min"},
-		{"-", "phone", "-", "-", "fe80::2", "-", "il y a 1 min"},
-		{"-", "unknown", "-", "-", "192.168.1.2", "-", "il y a 3 h 00 min"},
+		{"NAME", "TYPE", "VENDOR", "MODEL", "IP", "MAC", "SEEN"},
+		{"-", "workstation", "-", "-", "192.168.1.9", "-", "1 min ago"},
+		{"Étage[2J1" + strings.Repeat("x", 30) + "…", "printer", "Test", "M 1", "192.168.1.100", "00:11:22:00:00:02", "1 min ago"},
+		{"-", "phone", "-", "-", "fe80::2", "-", "1 min ago"},
+		{"-", "unknown", "-", "-", "192.168.1.2", "-", "3 h 00 min ago"},
 		{"-", "unknown", "-", "-", "-", "-", "-"},
 	} {
 		if got := columns.Split(lines[i], -1); !slices.Equal(got, want) {

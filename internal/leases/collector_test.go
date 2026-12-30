@@ -201,7 +201,7 @@ func TestImport(t *testing.T) {
 		if strings.Contains(o.log.String(), "pc-") || strings.Contains(o.log.String(), "192.168") {
 			t.Errorf("log names devices: %s", o.log.String())
 		}
-		if !strings.Contains(o.log.String(), "appareils=4 expirés=1 hors_site=1 sans_mac=1 mac_privée_inconnue=1") {
+		if !strings.Contains(o.log.String(), "devices=4 expired=1 off_site=1 without_mac=1 unknown_private_mac=1") {
 			t.Errorf("log = %s", o.log.String())
 		}
 
@@ -213,7 +213,7 @@ func TestImport(t *testing.T) {
 		if _, _, writes := o.after(6 * time.Minute); writes != 1 || value(o.device("02:11:22:00:00:41"), inventory.AttrDHCPLease) != "192.168.1.41" {
 			t.Errorf("%d writes once located", writes)
 		}
-		if n := strings.Count(o.log.String(), "importés"); n != 1 {
+		if n := strings.Count(o.log.String(), "imported"); n != 1 {
 			t.Errorf("import logged %d times", n)
 		}
 	})
@@ -340,36 +340,36 @@ func TestFailures(t *testing.T) {
 		if state, _, _ := o.after(startDelay - time.Second); state != "" {
 			t.Errorf("read after a second: %s", state)
 		}
-		want(health.Unreachable, "absent", 0)
+		want(health.Unreachable, "missing", 0)
 		o.export(strings.TrimPrefix(good, "IPAddress"))
-		want(health.Partial, "colonnes", 0)
+		want(health.Partial, "columns", 0)
 		o.export(dated(good, exported.Add(-24*time.Hour))) // a few minutes too old by now
-		want(health.Partial, "trop ancien", 0)
+		want(health.Partial, "too old", 0)
 		o.export(good)
 		if err := os.Chmod(o.File, 0o602); err != nil {
 			t.Fatal(err)
 		}
-		want(health.Unreachable, "tous les comptes", 0)
+		want(health.Unreachable, "every account", 0)
 		if err := os.Chmod(o.File, 0); err != nil {
 			t.Fatal(err)
 		}
 		if os.Getuid() != 0 {
-			want(health.Denied, "illisible", 0)
+			want(health.Denied, "not readable", 0)
 		}
 		o.export(good + "x\n")
-		want(health.Partial, "ligne 3", 1)
+		want(health.Partial, "line 3", 1)
 		o.export(good)
 		want(health.Healthy, "", 1)
 		if err := os.Remove(o.File); err != nil {
 			t.Fatal(err)
 		}
-		want(health.Unreachable, "absent", 1) // nothing is forgotten
+		want(health.Unreachable, "missing", 1) // nothing is forgotten
 		o.after(3 * time.Hour)
-		if n := strings.Count(o.log.String(), "cause=\"fichier absent\""); n != 2 {
+		if n := strings.Count(o.log.String(), "cause=\"file missing\""); n != 2 {
 			t.Errorf("outage logged %d times, want once each", n)
 		}
 		o.export(good)
-		if s, c, _ := o.after(25 * time.Hour); s != health.Partial || !strings.Contains(c, "trop ancien") {
+		if s, c, _ := o.after(25 * time.Hour); s != health.Partial || !strings.Contains(c, "too old") {
 			t.Errorf("export not renewed: %s, %s", s, c)
 		}
 	})

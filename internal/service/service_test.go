@@ -87,7 +87,7 @@ func TestInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"compte probe", ConfigDir, StateDir, ConfigFile, Binary, unitFile}; !slices.Equal(changes, want) {
+	if want := []string{"account probe", ConfigDir, StateDir, ConfigFile, Binary, unitFile}; !slices.Equal(changes, want) {
 		t.Errorf("changes = %q", changes)
 	}
 	s.want(ConfigDir, 0o750, 0, 991, "")

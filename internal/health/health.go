@@ -109,7 +109,7 @@ func Record(ctx context.Context, tx *sql.Tx, s Snapshot) error {
 }
 
 // ErrNeverRan means that the service has not saved anything yet.
-var ErrNeverRan = errors.New("le service n'a encore rien enregistré")
+var ErrNeverRan = errors.New("the service has not recorded anything yet")
 
 // Read returns the last saved service and collector states.
 func Read(ctx context.Context, tx *sql.Tx) (Service, map[string]Collector, error) {

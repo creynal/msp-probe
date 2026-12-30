@@ -24,17 +24,17 @@ func open(name string) (int, *os.File, *net.Interface, error) {
 		return 0, nil, nil, ErrPermission
 	}
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("socket : %w", err)
+		return 0, nil, nil, fmt.Errorf("socket: %w", err)
 	}
 	file := os.NewFile(uintptr(fd), "packet:"+name)
 	iface, err := net.InterfaceByName(name)
 	switch {
 	case err != nil:
-		err = errors.New("interface introuvable")
+		err = errors.New("interface not found")
 	case iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) != 6:
-		err = errors.New("interface non Ethernet")
+		err = errors.New("not an Ethernet interface")
 	case iface.Flags&net.FlagUp == 0:
-		err = errors.New("interface inactive")
+		err = errors.New("interface down")
 	}
 	if err != nil {
 		file.Close()
@@ -56,7 +56,7 @@ func OpenSender(name string) (Sender, error) {
 	}
 	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Ifindex: iface.Index}); err != nil {
 		file.Close()
-		return nil, fmt.Errorf("liaison à l'interface : %w", err)
+		return nil, fmt.Errorf("binding to the interface: %w", err)
 	}
 	return &sender{file, iface.HardwareAddr}, nil
 }
@@ -87,18 +87,18 @@ func Open(name string) (_ Handle, err error) {
 	}
 	if err := unix.SetsockoptSockFprog(fd, unix.SOL_SOCKET, unix.SO_ATTACH_FILTER,
 		&unix.SockFprog{Len: uint16(len(filter)), Filter: &filter[0]}); err != nil {
-		return nil, fmt.Errorf("filtre de capture : %w", err)
+		return nil, fmt.Errorf("capture filter: %w", err)
 	}
 	// ETH_P_ALL in network byte order.
 	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: unix.ETH_P_ALL<<8 | unix.ETH_P_ALL>>8, Ifindex: iface.Index}); err != nil {
-		return nil, fmt.Errorf("liaison à l'interface : %w", err)
+		return nil, fmt.Errorf("binding to the interface: %w", err)
 	}
 	// Neighbor solicitations use one multicast address per target. This only
 	// configures the local card: nothing is sent, unlike an IGMP join, and
 	// the unicast traffic of others stays out, unlike in promiscuous mode.
 	if err := unix.SetsockoptPacketMreq(fd, unix.SOL_PACKET, unix.PACKET_ADD_MEMBERSHIP,
 		&unix.PacketMreq{Ifindex: int32(iface.Index), Type: unix.PACKET_MR_ALLMULTI}); err != nil {
-		return nil, fmt.Errorf("réception multicast : %w", err)
+		return nil, fmt.Errorf("multicast reception: %w", err)
 	}
 	raw, err := file.SyscallConn()
 	if err != nil {

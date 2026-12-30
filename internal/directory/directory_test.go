@@ -309,7 +309,7 @@ func TestSeveralCardsAndDock(t *testing.T) {
 func TestRefusedAccountIsNotRetried(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSite(t)
-		s.err = failure{health.Denied, "compte ou mot de passe refusé"}
+		s.err = failure{health.Denied, "account or password refused"}
 		s.start()
 		defer s.stop()
 		s.wait(23 * time.Hour)
@@ -323,7 +323,7 @@ func TestRefusedAccountIsNotRetried(t *testing.T) {
 		s.err, s.computers = nil, []Computer{computer("G1", "pc.corp.test")}
 		write(t, s.PasswordFile, "renewed", 0o600)
 		s.wait(7 * time.Minute)
-		if s.reads != 3 || s.state != health.Healthy || !strings.Contains(s.log.String(), "rétablie") {
+		if s.reads != 3 || s.state != health.Healthy || !strings.Contains(s.log.String(), "restored") {
 			t.Errorf("%d attempts, %s after the renewal", s.reads, s.state)
 		}
 	})
@@ -333,7 +333,7 @@ func TestOutages(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSite(t)
 		s.computers = []Computer{computer("G1", "pc-1.corp.test")}
-		s.dnsErr = errors.New("aucune réponse")
+		s.dnsErr = errors.New("no answer")
 		s.see(mac1, "PC-1", "192.168.1.10")
 		s.start()
 		defer s.stop()
@@ -349,7 +349,7 @@ func TestOutages(t *testing.T) {
 
 		// The previous list still helps, but is no longer confirmed.
 		documented := s.devices()[0].Attributes[inventory.AttrOS].ObservedAt
-		s.computers, s.err = nil, failure{health.Unreachable, "connexion impossible"}
+		s.computers, s.err = nil, failure{health.Unreachable, "cannot connect"}
 		s.wait(6 * time.Hour)
 		if s.state != health.Unreachable || !s.devices()[0].Attributes[inventory.AttrOS].ObservedAt.Equal(documented) {
 			t.Errorf("outage: %s, documented %v then %v", s.state, documented, s.devices()[0].Attributes[inventory.AttrOS].ObservedAt)
@@ -371,7 +371,7 @@ func TestOutages(t *testing.T) {
 
 		// An empty answer confirms nobody either.
 		documented = s.devices()[0].Attributes[inventory.AttrOS].ObservedAt
-		s.err = failure{health.Partial, "aucun ordinateur"}
+		s.err = failure{health.Partial, "no readable computer"}
 		s.wait(2 * time.Hour)
 		if s.state != health.Partial || !s.devices()[0].Attributes[inventory.AttrOS].ObservedAt.Equal(documented) {
 			t.Errorf("empty answer: %s", s.state)

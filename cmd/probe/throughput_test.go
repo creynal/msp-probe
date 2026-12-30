@@ -46,12 +46,12 @@ func TestObserveThroughput(t *testing.T) {
 			}
 			return s
 		}
-		if s := serve(""); len(s.Throughput) != 0 || strings.Contains(s.text(), "ébit") {
+		if s := serve(""); len(s.Throughput) != 0 || strings.Contains(s.text(), "hroughput") {
 			t.Errorf("a test by default:\n%s", s.text())
 		}
 		s := serve("[[throughput]]\nname = \"a\"\npath = \"lan\"\ntarget = \"https://192.168.1.8:1/f\"\ninterface = \"absent0\"\n")
 		if s.Healthy || s.Throughput[0].Last == nil || s.Throughput[0].Last.Cause != measure.CauseInterface || s.Throughput[0].Last.At.IsZero() ||
-			!strings.Contains(s.text(), "débit a : inaccessible (interface absente ou coupée)") {
+			!strings.Contains(s.text(), "throughput a: unreachable (interface missing or down)") {
 			t.Errorf("absent interface:\n%s", s.text())
 		}
 	})
@@ -63,12 +63,12 @@ func TestDownloadTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Throughput[0].Interface = "wg0"
-	want := measure.DownloadTarget{Name: "internet", Path: "internet", URL: "https://debit.exemple.fr/100Mo.bin", Interface: "wg0",
+	want := measure.DownloadTarget{Name: "internet", Path: "internet", URL: "https://speed.example.com/100MB.bin", Interface: "wg0",
 		Every: 24 * time.Hour, MaxBytes: 50_000_000, MaxDuration: 10 * time.Second}
 	if got := downloads(cfg); len(got) != 1 || got[0] != want {
 		t.Errorf("targets = %+v", got)
 	}
-	if text := strings.Join(limits(cfg), "\n"); !strings.Contains(text, "Débit (internet) : jusqu'à 50 Mo reçus par jour") {
+	if text := strings.Join(limits(cfg), "\n"); !strings.Contains(text, "Throughput (internet): up to 50 MB received per day") {
 		t.Errorf("limits:\n%s", text)
 	}
 }

@@ -100,7 +100,7 @@ func TestCollectorStates(t *testing.T) {
 		opened := false
 		l := newLab(t, func(string) (capture.Handle, error) {
 			if opened {
-				return nil, errors.New("interface inactive")
+				return nil, errors.New("interface down")
 			}
 			opened = true
 			return h, nil
@@ -123,7 +123,7 @@ func TestCollectorStates(t *testing.T) {
 		if c := collectorOf(t, s, "reverse_dns"); c.State != health.Healthy || c.LastSuccess == nil {
 			t.Errorf("recovered: %+v", c)
 		}
-		if c := collectorOf(t, s, "capture:eth0"); c.State != health.Unreachable || c.Cause != "interface inactive" || c.Since.Sub(failed) > retryAfter {
+		if c := collectorOf(t, s, "capture:eth0"); c.State != health.Unreachable || c.Cause != "interface down" || c.Since.Sub(failed) > retryAfter {
 			t.Errorf("capture: %+v", c)
 		}
 		l.stop()

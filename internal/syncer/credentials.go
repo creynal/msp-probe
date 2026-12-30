@@ -52,7 +52,7 @@ func (a Access) load() (c credentials, err error) {
 		}
 		pair, err := tls.X509KeyPair(cert, key)
 		if err != nil {
-			return c, fmt.Errorf("certificat ou clé de la sonde inutilisable : %w", err)
+			return c, fmt.Errorf("unusable probe certificate or key: %w", err)
 		}
 		c.certificate = &pair
 	} else {
@@ -60,7 +60,7 @@ func (a Access) load() (c credentials, err error) {
 			return c, err
 		}
 		if len(c.token) < 16 || len(c.token) > 4096 || !tokenFormat.MatchString(c.token) {
-			return c, fmt.Errorf("%s : jeton de 16 à 4096 caractères sans espace attendu", a.TokenFile)
+			return c, fmt.Errorf("%s: expected a token of 16 to 4096 characters without spaces", a.TokenFile)
 		}
 	}
 	if a.CAFile != "" {
@@ -68,7 +68,7 @@ func (a Access) load() (c credentials, err error) {
 		if text := read(a.CAFile, false); err != nil {
 			return c, err
 		} else if !c.roots.AppendCertsFromPEM(text) {
-			return c, fmt.Errorf("%s : aucun certificat d'autorité lisible", a.CAFile)
+			return c, fmt.Errorf("%s: no readable CA certificate", a.CAFile)
 		}
 	}
 	hash.Sum(c.digest[:0])

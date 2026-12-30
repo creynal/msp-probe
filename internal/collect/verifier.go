@@ -59,12 +59,12 @@ func (v *Verifier) Run(ctx context.Context, sink Sink) {
 	defer rounds.Wait()
 	if v.KnownEvery > 0 {
 		rounds.Go(func() {
-			repeat(ctx, v.KnownEvery, v.Log, "vérification des appareils connus", reporter(sink, health.KnownDevices, health.Partial), func() error { return v.checkKnown(ctx, budget.C) })
+			repeat(ctx, v.KnownEvery, v.Log, "known device checks", reporter(sink, health.KnownDevices, health.Partial), func() error { return v.checkKnown(ctx, budget.C) })
 		})
 	}
 	if len(v.Discovery) > 0 {
 		rounds.Go(func() {
-			repeat(ctx, v.DiscoveryEvery, v.Log, "découverte", reporter(sink, health.Discovery, health.Partial), func() error { return v.discover(ctx, budget.C) })
+			repeat(ctx, v.DiscoveryEvery, v.Log, "discovery", reporter(sink, health.Discovery, health.Partial), func() error { return v.discover(ctx, budget.C) })
 		})
 	}
 }
@@ -93,10 +93,10 @@ func repeat(ctx context.Context, every time.Duration, log *slog.Logger, what str
 		switch {
 		case err != nil && err.Error() != reported:
 			reported = err.Error()
-			log.Warn(what+" incomplète", "cause", reported)
+			log.Warn(what+" incomplete", "cause", reported)
 		case err == nil && reported != "":
 			reported = ""
-			log.Info(what + " rétablie")
+			log.Info(what + " restored")
 		}
 		timer.Reset(every)
 	}
@@ -150,7 +150,7 @@ func (v *Verifier) discover(ctx context.Context, budget <-chan time.Time) error 
 		}
 	}
 	if slices.Contains(covered, false) {
-		errs = append(errs, errors.New("segment sans interface locale adressée"))
+		errs = append(errs, errors.New("no local interface with an address in the segment"))
 	}
 	return errors.Join(errs...)
 }

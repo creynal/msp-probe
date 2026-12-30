@@ -50,7 +50,7 @@ func (r *Resolver) Run(ctx context.Context, sink Sink) {
 	next := make(map[question]time.Time)
 	var pausedUntil time.Time
 	down := false
-	repeat(ctx, resolveEvery, r.Log, "résolution DNS inverse", reporter(sink, health.ReverseDNS, health.Unreachable), func() error {
+	repeat(ctx, resolveEvery, r.Log, "reverse DNS resolution", reporter(sink, health.ReverseDNS, health.Unreachable), func() error {
 		if r.Now().Before(pausedUntil) {
 			return errDNSDown // same cause: not reported again
 		}
@@ -68,7 +68,7 @@ func (r *Resolver) Run(ctx context.Context, sink Sink) {
 	})
 }
 
-var errDNSDown = errors.New("serveur DNS sans réponse valide")
+var errDNSDown = errors.New("no valid answer from the DNS server")
 
 func (r *Resolver) round(ctx context.Context, next map[question]time.Time, sink Sink) (answers int, err error) {
 	known, err := r.Known(ctx)
@@ -152,7 +152,7 @@ func (s DNSServer) exchange(ctx context.Context, ip netip.Addr) (string, error) 
 	case dnsmessage.RCodeSuccess:
 		return pointer(answer.Answers), nil
 	}
-	return "", errors.New("DNS : refus du serveur")
+	return "", errors.New("DNS: refused by the server")
 }
 
 var hostName = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_.-]*[A-Za-z0-9_])?$`)

@@ -20,7 +20,7 @@ import (
 	"github.com/creynal/msp-probe/internal/store"
 )
 
-var update = flag.Bool("update", false, "réécrire les fichiers inventory.json de testdata")
+var update = flag.Bool("update", false, "rewrite the inventory.json files of testdata")
 
 const boxDir = "../../testdata/box-seule"
 

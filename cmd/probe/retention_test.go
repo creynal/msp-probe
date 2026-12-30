@@ -311,11 +311,11 @@ func TestStatusStorage(t *testing.T) {
 		{Kind: health.LossLinkWindow, Count: 12, Last: now.Add(-time.Hour)}, {Kind: health.LossHealth, Count: 3, Last: now.Add(-48 * time.Hour)},
 		{Kind: health.LossPrecision, Count: 50, Last: now}}}}
 	s.judgeStorage()
-	want := "stockage local plein, collecte réduite|manque de place, mesures de liens perdues : 12 au total, la dernière fois il y a 1 h 00 min"
+	want := "local storage full, collection reduced|out of space, link measurements lost: 12 in total, last 1 h 00 min ago"
 	if got := strings.Join(s.Problems, "|"); got != want {
 		t.Errorf("problems = %q", got)
 	}
-	for _, f := range []string{"Stockage : 400.0 Mo sur 440", "mesures regroupées par heure : 50", "états de santé non transmis : 3"} {
+	for _, f := range []string{"Storage: 400.0 MB of 440", "measurements grouped by hour: 50", "health states not sent: 3"} {
 		if !strings.Contains(s.text(), f) {
 			t.Errorf("missing %q in\n%s", f, s.text())
 		}

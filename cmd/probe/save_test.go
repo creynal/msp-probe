@@ -55,7 +55,7 @@ func TestSaveFeedsTheQueue(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if status, err = readStatus(t.Context(), cfg); err != nil || !strings.Contains(strings.Join(status.Problems, " "), "1 événements refusés") {
+		if status, err = readStatus(t.Context(), cfg); err != nil || !strings.Contains(strings.Join(status.Problems, " "), "1 events rejected") {
 			t.Errorf("problems = %v, %v", status.Problems, err)
 		}
 	}

@@ -17,14 +17,14 @@ func (p packet) arp(b []byte) ([]inventory.Observation, error) {
 		return nil, errTruncated
 	}
 	if binary.BigEndian.Uint16(b) != 1 || binary.BigEndian.Uint16(b[2:]) != etherTypeIPv4 || b[4] != 6 || b[5] != 4 {
-		return nil, errors.New("ARP : formats d'adresses inattendus")
+		return nil, errors.New("ARP: unexpected address formats")
 	}
 	if operation := binary.BigEndian.Uint16(b[6:]); operation != 1 && operation != 2 {
 		return nil, nil
 	}
 	sender := net.HardwareAddr(b[8:14])
 	if !bytes.Equal(sender, p.source) {
-		return nil, errors.New("ARP : émetteur différent de celui de la trame")
+		return nil, errors.New("ARP: sender differs from that of the frame")
 	}
 	o := p.presence("arp", sender)
 	// 0.0.0.0 is a probe: the address is being tested, not used.

@@ -59,55 +59,55 @@ var version = "dev"
 // clock is replaced by tests.
 var clock = time.Now
 
-const usage = `Sonde d'inventaire et de qualité réseau.
+const usage = `Network inventory and quality probe.
 
-Usage : probe <commande> [options]
+Usage: probe <command> [options]
 
-Commandes :
-  version       Afficher la version, la révision, l'OS et l'architecture
-  check-config  Valider un fichier de configuration
-  install       Installer le service systemd (root)
-  run           Observer le réseau au premier plan jusqu'à SIGTERM
-  status        Afficher la santé et la couverture
-  inventory     Afficher l'inventaire local
-  diagnostics   Afficher les droits, les compteurs et les limites
-  help          Afficher cette aide
+Commands:
+  version       Show the version, revision, OS and architecture
+  check-config  Validate a configuration file
+  install       Install the systemd service (root)
+  run           Observe the network in the foreground until SIGTERM
+  status        Show health and coverage
+  inventory     Show the local inventory
+  diagnostics   Show permissions, counters and limits
+  help          Show this help
 `
 
-const versionUsage = `Usage : probe version
+const versionUsage = `Usage: probe version
 
-Affiche la version, la révision, l'OS et l'architecture, sans accès réseau.
+Shows the version, revision, OS and architecture, without network access.
 `
 
-const checkConfigUsage = `Usage : probe check-config --config <fichier>
+const checkConfigUsage = `Usage: probe check-config --config <file>
 
-Valide strictement la configuration, sans accès réseau ni modification.
+Validates the configuration strictly, without network access or changes.
 `
 
-const installUsage = `Usage : probe install --config <fichier>
+const installUsage = `Usage: probe install --config <file>
 
-Prépare le compte, les répertoires, la configuration et l'unité systemd, et
-copie ce programme dans ` + service.Binary + `. Sans effet si tout est
-déjà en place. Ne démarre et ne redémarre pas le service. Exige root.
+Sets up the account, the directories, the configuration and the systemd
+unit, and copies this program to ` + service.Binary + `. Does nothing if
+everything is in place. Does not start or restart the service. Requires root.
 `
 
-const runUsage = `Usage : probe run [--config <fichier>]
+const runUsage = `Usage: probe run [--config <file>]
 
-Observe les interfaces configurées jusqu'à SIGTERM ou SIGINT. N'émet rien
-sans section [verification], [reverse_dns], [directory], [[snmp]], [[links]]
-ou [[throughput]].
-Exige Linux et le droit CAP_NET_RAW, sans être root.
-Configuration par défaut : ` + defaultConfigPath + `
+Observes the configured interfaces until SIGTERM or SIGINT. Sends nothing
+without a [verification], [reverse_dns], [directory], [[snmp]], [[links]] or
+[[throughput]] section.
+Requires Linux and the CAP_NET_RAW capability, without being root.
+Default configuration: ` + defaultConfigPath + `
 `
 
-const inventoryUsage = `Usage : probe inventory (--json | --table) [--config <fichier>]
+const inventoryUsage = `Usage: probe inventory (--json | --table) [--config <file>]
 
-Affiche l'inventaire local, en lecture seule.
+Shows the local inventory, read-only.
 
-  --json   Document complet, avec provenance et confiance
-  --table  Résumé lisible, une ligne par appareil, les récents d'abord
+  --json   Full document, with provenance and confidence
+  --table  Readable summary, one line per device, recent ones first
 
-Configuration par défaut : ` + defaultConfigPath + `
+Default configuration: ` + defaultConfigPath + `
 `
 
 func main() {
@@ -123,7 +123,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case command == "help" || isHelp(command):
 		if len(rest) > 0 {
-			return usageError(stderr, "argument inattendu : %q", rest[0])
+			return usageError(stderr, "unexpected argument: %q", rest[0])
 		}
 		return output(stdout, stderr, usage)
 	case command == "version":
@@ -141,9 +141,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case command == "inventory":
 		return runInventory(rest, stdout, stderr)
 	case strings.HasPrefix(command, "-"):
-		return usageError(stderr, "option inconnue : %q", command)
+		return usageError(stderr, "unknown option: %q", command)
 	default:
-		return usageError(stderr, "commande inconnue : %q", command)
+		return usageError(stderr, "unknown command: %q", command)
 	}
 }
 
@@ -152,7 +152,7 @@ func runVersion(args []string, stdout, stderr io.Writer) int {
 		return output(stdout, stderr, versionUsage)
 	}
 	if len(args) > 0 {
-		return usageError(stderr, "version : option ou argument inattendu : %q", args[0])
+		return usageError(stderr, "version: unexpected option or argument: %q", args[0])
 	}
 	return output(stdout, stderr, fmt.Sprintf("probe %s\nrevision: %s\nos/arch: %s/%s\n",
 		version, revision(), runtime.GOOS, runtime.GOARCH))
@@ -165,12 +165,12 @@ func runCheckConfig(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	if *path == "" {
-		return usageError(stderr, "check-config : --config <fichier> est obligatoire")
+		return usageError(stderr, "check-config: --config <file> is required")
 	}
 	if _, err := config.Load(*path); err != nil {
 		return configError(stderr, *path, err)
 	}
-	return output(stdout, stderr, fmt.Sprintf("Configuration valide : %s\n", *path))
+	return output(stdout, stderr, fmt.Sprintf("Valid configuration: %s\n", *path))
 }
 
 func runInstall(args []string, stdout, stderr io.Writer) int {
@@ -180,13 +180,13 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	if *path == "" {
-		return usageError(stderr, "install : --config <fichier> est obligatoire")
+		return usageError(stderr, "install: --config <file> is required")
 	}
 	if _, err := config.Load(*path); err != nil {
 		return configError(stderr, *path, err)
 	}
 	fail := func(err error) int {
-		fmt.Fprintf(stderr, "probe : installation impossible : %v\n", err)
+		fmt.Fprintf(stderr, "probe: installation failed: %v\n", err)
 		return exitFailure
 	}
 	installer, err := service.System()
@@ -200,16 +200,16 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	changes, err := installer.Install(binary, *path)
 	text := ""
 	for _, c := range changes {
-		text += "Mis en place : " + c + "\n"
+		text += "Installed: " + c + "\n"
 	}
 	if err != nil {
 		output(stdout, stderr, text)
 		return fail(err)
 	}
 	if text == "" {
-		text = "Déjà installé, aucun changement.\n"
+		text = "Already installed, nothing changed.\n"
 	} else {
-		text += "Pour appliquer : systemctl restart " + service.UnitName + "\n"
+		text += "To apply: systemctl restart " + service.UnitName + "\n"
 	}
 	return output(stdout, stderr, text)
 }
@@ -228,7 +228,7 @@ func runService(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second signal ends the process at once
 	if err := observe(ctx, cfg, slog.New(slog.NewTextHandler(stderr, nil)), capture.Open, nil); err != nil {
-		fmt.Fprintf(stderr, "probe : arrêt sur erreur : %v\n", err)
+		fmt.Fprintf(stderr, "probe: stopped by an error: %v\n", err)
 		return exitFailure
 	}
 	return exitOK
@@ -471,7 +471,7 @@ func runInventory(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	if *asJSON == *asTable {
-		return usageError(stderr, "inventory : choisir --json ou --table")
+		return usageError(stderr, "inventory: choose --json or --table")
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {
@@ -489,7 +489,7 @@ func runInventory(args []string, stdout, stderr io.Writer) int {
 	}
 	text, err := format(context.Background(), cfg)
 	if err != nil {
-		fmt.Fprintf(stderr, "probe : inventaire indisponible : %v\n", err)
+		fmt.Fprintf(stderr, "probe: inventory unavailable: %v\n", err)
 		return exitFailure
 	}
 	return output(stdout, stderr, text)
@@ -550,20 +550,20 @@ func parseFlags(flags *flag.FlagSet, args []string, usage string, stdout, stderr
 	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return output(stdout, stderr, usage), true
 	} else if err != nil {
-		return usageError(stderr, "%s : %v", flags.Name(), err), true
+		return usageError(stderr, "%s: %v", flags.Name(), err), true
 	}
 	if flags.NArg() > 0 {
-		return usageError(stderr, "%s : argument inattendu : %q", flags.Name(), flags.Arg(0)), true
+		return usageError(stderr, "%s: unexpected argument: %q", flags.Name(), flags.Arg(0)), true
 	}
 	return exitOK, false
 }
 
 func configError(stderr io.Writer, path string, err error) int {
 	if errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(stderr, "probe : configuration introuvable : %s\nIndiquer son emplacement avec --config <fichier>.\n", path)
+		fmt.Fprintf(stderr, "probe: configuration not found: %s\nGive its location with --config <file>.\n", path)
 		return exitConfig
 	}
-	fmt.Fprintf(stderr, "probe : configuration invalide : %s\n%v\n", path, err)
+	fmt.Fprintf(stderr, "probe: invalid configuration: %s\n%v\n", path, err)
 	return exitConfig
 }
 
@@ -594,13 +594,13 @@ func isHelp(arg string) bool {
 
 func output(stdout, stderr io.Writer, text string) int {
 	if _, err := io.WriteString(stdout, text); err != nil {
-		fmt.Fprintf(stderr, "probe : écriture impossible : %v\n", err)
+		fmt.Fprintf(stderr, "probe: cannot write the output: %v\n", err)
 		return exitFailure
 	}
 	return exitOK
 }
 
 func usageError(stderr io.Writer, format string, args ...any) int {
-	fmt.Fprintf(stderr, "probe : "+format+"\nVoir « probe help ».\n", args...)
+	fmt.Fprintf(stderr, "probe: "+format+"\nSee \"probe help\".\n", args...)
 	return exitUsage
 }

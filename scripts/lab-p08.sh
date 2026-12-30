@@ -62,7 +62,7 @@ inventory before.json
 # Panne DNS : l'écoute et les vérifications continuent.
 kill "$dns"; wait "$dns" 2>/dev/null || true
 for i in 1 2 3; do in_peer "$work/labtool" arp peer0 "00:11:22:00:00:f$i" "192.168.1.20$i"; done
-check "panne DNS signalée" wait_for 60 "DNS inverse incomplète" "$work/run.log"
+check "panne DNS signalée" wait_for 60 "reverse DNS resolution incomplete" "$work/run.log"
 in_peer "$work/labtool" arp peer0 00:11:22:00:00:e5 192.168.1.205
 check "écoute intacte pendant la panne DNS" shown 15 00:11:22:00:00:e5
 

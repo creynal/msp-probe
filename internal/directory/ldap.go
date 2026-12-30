@@ -92,7 +92,7 @@ func (a Access) load() (c credentials, err error) {
 	// A space may belong to the password, unlike the end of the line.
 	c.password = strings.TrimRight(string(text), "\r\n")
 	if c.password == "" || strings.ContainsAny(c.password, "\r\n\x00") {
-		return c, failure{health.Denied, a.PasswordFile + " : mot de passe sur une seule ligne attendu"}
+		return c, failure{health.Denied, a.PasswordFile + ": expected a password on a single line"}
 	}
 	hash := sha256.New()
 	fmt.Fprintf(hash, "%d:%s", len(text), text)
@@ -103,7 +103,7 @@ func (a Access) load() (c credentials, err error) {
 		}
 		c.roots = x509.NewCertPool()
 		if !c.roots.AppendCertsFromPEM(text) {
-			return c, unreachable("%s : aucun certificat d'autorité lisible", a.CAFile)
+			return c, unreachable("%s: no readable CA certificate", a.CAFile)
 		}
 		hash.Write(text)
 	}
@@ -119,7 +119,7 @@ type limited struct {
 
 func (l *limited) Read(b []byte) (int, error) {
 	if l.left <= 0 {
-		return 0, errors.New("réponse trop volumineuse")
+		return 0, errors.New("response too large")
 	}
 	n, err := l.Conn.Read(b[:min(len(b), l.left)])
 	l.left -= n
@@ -133,7 +133,7 @@ func (a Access) read(ctx context.Context, c credentials) ([]Computer, error) {
 	defer cancel()
 	raw, err := (&net.Dialer{Timeout: connectWithin}).DialContext(ctx, "tcp", a.Address.String())
 	if err != nil {
-		return nil, unreachable("connexion impossible : %v", err)
+		return nil, unreachable("cannot connect: %v", err)
 	}
 	defer raw.Close()
 	defer context.AfterFunc(ctx, func() { raw.Close() })()
@@ -143,9 +143,9 @@ func (a Access) read(ctx context.Context, c credentials) ([]Computer, error) {
 	defer done()
 	if err := secure.HandshakeContext(handshake); err != nil {
 		if _, refused := errors.AsType[*tls.CertificateVerificationError](err); refused {
-			return nil, unreachable("certificat refusé : %v", err)
+			return nil, unreachable("certificate refused: %v", err)
 		}
-		return nil, unreachable("TLS impossible : %v", err)
+		return nil, unreachable("TLS failed: %v", err)
 	}
 	conn := ldap.NewConn(secure, true)
 	conn.SetTimeout(answerWithin)
@@ -174,17 +174,17 @@ func (a Access) read(ctx context.Context, c credentials) ([]Computer, error) {
 		next, _ := ldap.FindControl(result.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging)
 		more := next != nil && len(next.Cookie) > 0
 		if len(list) > maxComputers || more && len(list) == maxComputers {
-			return list[:maxComputers], failure{health.Partial, fmt.Sprintf("plus de %d ordinateurs, à restreindre par base_dn", maxComputers)}
+			return list[:maxComputers], failure{health.Partial, fmt.Sprintf("more than %d computers, narrow base_dn", maxComputers)}
 		}
 		if !more {
 			if len(list) == 0 {
-				return nil, failure{health.Partial, "aucun ordinateur lisible sous base_dn"}
+				return nil, failure{health.Partial, "no readable computer under base_dn"}
 			}
 			return list, nil
 		}
 		paging.SetCookie(next.Cookie)
 	}
-	return list, failure{health.Partial, "pagination sans fin"}
+	return list, failure{health.Partial, "endless paging"}
 }
 
 // parse leaves out the accounts prepared for a computer that never joined.
@@ -207,20 +207,20 @@ func parse(e *ldap.Entry) (Computer, bool) {
 func describe(err error) error {
 	e, ok := errors.AsType[*ldap.Error](err)
 	if !ok {
-		return unreachable("échange interrompu : %v", err)
+		return unreachable("exchange interrupted: %v", err)
 	}
 	switch e.ResultCode {
 	case ldap.LDAPResultInvalidCredentials, ldap.LDAPResultInappropriateAuthentication, ldap.LDAPResultStrongAuthRequired:
-		return failure{health.Denied, "compte ou mot de passe refusé"}
+		return failure{health.Denied, "account or password refused"}
 	case ldap.LDAPResultInsufficientAccessRights:
-		return failure{health.Denied, "droit de lecture refusé"}
+		return failure{health.Denied, "read access refused"}
 	case ldap.LDAPResultNoSuchObject, ldap.LDAPResultReferral:
-		return failure{health.Partial, "base_dn introuvable sur ce contrôleur"}
+		return failure{health.Partial, "base_dn not found on this controller"}
 	case ldap.LDAPResultSizeLimitExceeded, ldap.LDAPResultTimeLimitExceeded, ldap.LDAPResultAdminLimitExceeded:
-		return failure{health.Partial, "limite du serveur atteinte"}
+		return failure{health.Partial, "server limit reached"}
 	}
 	if e.ResultCode < ldap.ErrorNetwork {
-		return unreachable("erreur LDAP %d", e.ResultCode)
+		return unreachable("LDAP error %d", e.ResultCode)
 	}
-	return unreachable("échange interrompu : %v", e.Err)
+	return unreachable("exchange interrupted: %v", e.Err)
 }

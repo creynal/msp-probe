@@ -47,7 +47,7 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 	last, err := r.Last(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			r.Log.Warn("derniers tests de débit illisibles", "cause", err)
+			r.Log.Warn("cannot read the last throughput tests", "cause", err)
 		}
 		last = nil
 	}
@@ -92,7 +92,7 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 		if d.sent {
 			due[next] = at.Add(t.Every)
 			if blocked[next] != "" {
-				r.Log.Info("test de débit rétabli", "cible", t.Name)
+				r.Log.Info("throughput test restored", "target", t.Name)
 			}
 			blocked[next] = ""
 			sink.Report(name, health.Healthy, nil)
@@ -100,7 +100,7 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 		}
 		due[next] = at.Add(downloadRetry)
 		if d.Cause != blocked[next] {
-			r.Log.Warn("test de débit impossible, le lien n'est pas en cause", "cible", t.Name, "cause", d.Cause)
+			r.Log.Warn("throughput test not possible, the link is not at fault", "target", t.Name, "cause", d.Cause)
 			blocked[next] = d.Cause
 		}
 		state := health.Unreachable

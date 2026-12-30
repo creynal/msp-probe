@@ -146,7 +146,7 @@ func TestDiscoveryNeedsALocalAddress(t *testing.T) {
 			if len(w.sent) != 0 {
 				t.Errorf("%s: %d requests", name, len(w.sent))
 			}
-			if n := strings.Count(log.String(), "découverte incomplète"); n != 1 {
+			if n := strings.Count(log.String(), "discovery incomplete"); n != 1 {
 				t.Errorf("%s: %d warnings, want 1", name, n)
 			}
 		}
@@ -274,13 +274,13 @@ func TestResolver(t *testing.T) {
 			}
 		})
 		after(20*time.Minute, func() { // the last two, then nothing to ask
-			if n := strings.Count(log.String(), "incomplète"); len(asked) != 5 || n != 1 || strings.Contains(log.String(), "rétablie") {
+			if n := strings.Count(log.String(), "incomplete"); len(asked) != 5 || n != 1 || strings.Contains(log.String(), "restored") {
 				t.Errorf("%d questions, log = %s", len(asked), log.String())
 			}
 			down = false
 		})
 		after(time.Hour, func() {
-			if len(asked) != 10 || !strings.Contains(log.String(), "rétablie") {
+			if len(asked) != 10 || !strings.Contains(log.String(), "restored") {
 				t.Errorf("%d questions, log = %s", len(asked), log.String())
 			}
 		})

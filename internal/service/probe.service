@@ -1,7 +1,7 @@
-# Installé par « probe install », qui remplace ce fichier à chaque mise à
-# niveau. Adapter par « systemctl edit probe.service » plutôt qu'ici.
+# Installed by "probe install", which replaces this file at each upgrade.
+# Customize with "systemctl edit probe.service" rather than here.
 [Unit]
-Description=Sonde d'inventaire et de qualité réseau
+Description=Network inventory and quality probe
 After=network.target
 StartLimitIntervalSec=0
 
@@ -12,7 +12,7 @@ Group=probe
 ExecStart=/usr/local/bin/probe run --config /etc/probe/config.toml
 Restart=always
 RestartSec=10s
-# Erreur d'usage ou de configuration : une nouvelle tentative n'y changerait rien.
+# Usage or configuration error: trying again would not help.
 RestartPreventExitStatus=2 3
 TimeoutStopSec=30s
 StateDirectory=probe
@@ -20,12 +20,12 @@ StateDirectoryMode=0700
 UMask=0077
 MemoryMax=256M
 
-# Seul droit accordé : lire et émettre des trames.
+# Only privilege: read and send frames.
 AmbientCapabilities=CAP_NET_RAW
 CapabilityBoundingSet=CAP_NET_RAW
 NoNewPrivileges=yes
 
-# Seul /var/lib/probe est accessible en écriture.
+# Only /var/lib/probe is writable.
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

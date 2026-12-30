@@ -142,7 +142,7 @@ func TestIncompleteTables(t *testing.T) {
 			return p
 		})
 	}
-	for column, name := range map[string]string{oidForwarding: "adresses MAC par port", oidLLDPRemote + "4": "LLDP"} {
+	for column, name := range map[string]string{oidForwarding: "MAC addresses by port", oidLLDPRemote + "4": "LLDP"} {
 		refuse(column)
 		got, f = fetchTables(t, target, nil)
 		if f.state != health.Partial || f.final || !strings.Contains(f.text, name) || got.forwarding || len(got.neighbors) != 1 {
@@ -150,7 +150,7 @@ func TestIncompleteTables(t *testing.T) {
 		}
 	}
 	refuse(oidNeighbors)
-	if got, f = fetchTables(t, target, nil); !strings.Contains(f.text, "(voisins IP)") || !got.forwarding || len(got.neighbors) != 0 {
+	if got, f = fetchTables(t, target, nil); !strings.Contains(f.text, "(IP neighbors)") || !got.forwarding || len(got.neighbors) != 0 {
 		t.Errorf("neighbors: %+v, %+v", f, got)
 	}
 
@@ -169,7 +169,7 @@ func TestIncompleteTables(t *testing.T) {
 	for _, prefix := range []string{".1.3.6.1.2.1.17.", ".1.0.8802.", oidNeighbors} {
 		a.remove(prefix)
 	}
-	if got, f = fetchTables(t, target, nil); got == nil || f.state != health.Partial || !strings.Contains(f.text, "aucune n'est disponible") {
+	if got, f = fetchTables(t, target, nil); got == nil || f.state != health.Partial || !strings.Contains(f.text, "none is available") {
 		t.Errorf("no table: %+v, %+v", f, got)
 	}
 }
@@ -197,7 +197,7 @@ func TestLongTable(t *testing.T) {
 	for i := range maxEntries + 1 {
 		a.set(fmt.Sprintf("%s.5.10.0.%d.%d", oidNeighbors, i>>8, i&255), gosnmp.OctetString, raw(phone))
 	}
-	if got, f = fetchTables(t, a.target(Version2c), nil); f.code != causeLimit || !strings.Contains(f.text, "(voisins IP)") || len(got.neighbors) != maxEntries {
+	if got, f = fetchTables(t, a.target(Version2c), nil); f.code != causeLimit || !strings.Contains(f.text, "(IP neighbors)") || len(got.neighbors) != maxEntries {
 		t.Errorf("%+v, %d neighbors", f, len(got.neighbors))
 	}
 }
