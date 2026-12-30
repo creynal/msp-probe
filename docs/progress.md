@@ -906,3 +906,11 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 `rules_version` passe à 8. Un nom d'iPhone, d'iPad ou de Watch accepté avec un indice Apple donne aussi le constructeur, qui manquait sans la liste DHCP d'Apple.
 
 `make -j2 -k check` : réussi, tests `-race` compris. Deux cas de `TestClassification` échouaient avant la règle. Scénarios « box seule » et « voisinage » inchangés, hors `rules_version`.
+
+## `probe inventory --table` (2026-12-30)
+
+Résumé lisible de l'inventaire, une ligne par appareil, les récents d'abord. Le format JSON ne change pas. Les noms venant du réseau sont coupés à 40 caractères et privés de leurs caractères de contrôle.
+
+`make -j2 -k check` : réussi, tests `-race` compris. Une première exécution avait échoué sur `TestRefusedCredentials`, sans lien avec ce changement : le créneau d'envoi, tiré au hasard, pouvait tomber dans la dernière seconde de l'attente. Le montage du test est corrigé. Essai en lecture seule sur la base d'un LAN réel : 45 appareils affichés, colonnes alignées.
+
+**Limite** : une seule IP et une seule MAC par appareil, le détail reste dans `--json`.

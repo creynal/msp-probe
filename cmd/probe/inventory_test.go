@@ -60,6 +60,11 @@ func TestInventoryJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var table, stderr bytes.Buffer
+	if code := run([]string{"inventory", "--table", "--config", configPath}, &table, &stderr); code != exitOK || !strings.Contains(table.String(), "pc<1>") {
+		t.Errorf("table: exit code %d, %s%s", code, &table, &stderr)
+	}
+
 	running := inventoryJSON(exitOK) // the writer is still open
 	var got struct {
 		SchemaVersion int    `json:"schema_version"`

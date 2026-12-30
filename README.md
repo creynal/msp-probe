@@ -43,6 +43,7 @@ probe check-config --config examples/box-seule.toml
 probe run --config /etc/probe/config.toml                # chemin par défaut
 probe status --config /etc/probe/config.toml             # --json pour le RMM
 probe inventory --json --config /etc/probe/config.toml   # chemin par défaut
+probe inventory --table  # résumé lisible, une ligne par appareil
 probe diagnostics                                        # droits, compteurs, limites de visibilité
 probe install --config site.toml                         # service systemd, en root
 probe help
@@ -274,6 +275,8 @@ Les événements d'identité (nouvel appareil, fusion) ne sont jamais effacés a
 ## Inventaire
 
 `probe inventory --json` lit la base sans la modifier, même pendant que le service tourne. Il échoue avec le code 1 si la sonde n'a jamais démarré.
+
+`probe inventory --table` en donne un résumé : état, dernière observation, adresse IP, type, nom, constructeur, modèle et MAC. Les appareils récents viennent d'abord, triés par adresse. Une seule IP est affichée, de préférence IPv4 et non reprise par un autre appareil, et une seule MAC, la dernière vue. Les noms trop longs sont coupés et leurs caractères de contrôle retirés. Ce format est destiné à la lecture et peut changer : un script doit utiliser `--json`.
 
 - **Rapprochement** : un appareil est reconnu par un identifiant fort (par exemple un GUID AD), sinon par son adresse MAC. Une IP ou un nom ne suffit jamais. Deux appareils connus ne fusionnent que si une observation portant un identifiant fort les relie.
 - **`private`** : adresse MAC locale, souvent aléatoire. Après rotation, l'appareil apparaît comme nouveau.

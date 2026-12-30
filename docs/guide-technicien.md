@@ -158,6 +158,7 @@ target = "192.168.1.1"
 |---|---|
 | État de la sonde | `sudo probe status` |
 | Droits, interfaces, compteurs | `sudo probe diagnostics` |
+| Liste des appareils | `sudo probe inventory --table` |
 | Inventaire complet | `sudo probe inventory --json` |
 | Journal | `sudo journalctl -u probe.service -n 50` |
 | Arrêter, démarrer | `sudo systemctl stop probe.service`, puis `start` |
@@ -169,11 +170,7 @@ target = "192.168.1.1"
 probe check-config --config site.toml && sudo probe install --config site.toml && sudo systemctl restart probe.service
 ```
 
-**Liste lisible des appareils**, si `jq` est présent :
-
-```sh
-sudo probe inventory --json | jq -r '.devices[] | [.state, .type, .attributes.name.value // "?", .addresses[0].ip // "?"] | @tsv'
-```
+États dans le JSON, et leur nom dans le tableau (`récent`, `ancien`, `source externe`, `indéterminé`) :
 
 | État d'un appareil | Sens |
 |---|---|

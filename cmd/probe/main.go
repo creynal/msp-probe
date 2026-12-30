@@ -99,9 +99,13 @@ Exige Linux et le droit CAP_NET_RAW, sans être root.
 Configuration par défaut : ` + defaultConfigPath + `
 `
 
-const inventoryUsage = `Usage : probe inventory --json [--config <fichier>]
+const inventoryUsage = `Usage : probe inventory (--json | --table) [--config <fichier>]
 
-Affiche l'inventaire local avec provenance et confiance, en lecture seule.
+Affiche l'inventaire local, en lecture seule.
+
+  --json   Document complet, avec provenance et confiance
+  --table  Résumé lisible, une ligne par appareil, les récents d'abord
+
 Configuration par défaut : ` + defaultConfigPath + `
 `
 
@@ -461,17 +465,28 @@ func runInventory(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("inventory", flag.ContinueOnError)
 	path := flags.String("config", defaultConfigPath, "")
 	asJSON := flags.Bool("json", false, "")
+	asTable := flags.Bool("table", false, "")
 	if code, done := parseFlags(flags, args, inventoryUsage, stdout, stderr); done {
 		return code
 	}
-	if !*asJSON {
-		return usageError(stderr, "inventory : --json est obligatoire, seul format disponible")
+	if *asJSON == *asTable {
+		return usageError(stderr, "inventory : choisir --json ou --table")
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {
 		return configError(stderr, *path, err)
 	}
-	text, err := inventoryDocument(context.Background(), cfg)
+	format := inventoryDocument
+	if *asTable {
+		format = func(ctx context.Context, cfg config.Config) (string, error) {
+			s, err := readInventory(ctx, cfg)
+			if err != nil {
+				return "", err
+			}
+			return inventoryTable(s), nil
+		}
+	}
+	text, err := format(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintf(stderr, "probe : inventaire indisponible : %v\n", err)
 		return exitFailure
@@ -479,35 +494,45 @@ func runInventory(args []string, stdout, stderr io.Writer) int {
 	return output(stdout, stderr, text)
 }
 
+type inventorySnapshot struct {
+	SchemaVersion int                `json:"schema_version"`
+	RulesVersion  int                `json:"rules_version"`
+	ProbeUUID     string             `json:"probe_uuid"`
+	GeneratedAt   time.Time          `json:"generated_at"` // reference of the device states
+	Devices       []inventory.Device `json:"devices"`
+}
+
 func inventoryDocument(ctx context.Context, cfg config.Config) (string, error) {
-	reader, err := store.OpenReadOnly(ctx, cfg.Storage.StateDir)
+	snapshot, err := readInventory(ctx, cfg)
 	if err != nil {
-		return "", err
-	}
-	defer reader.Close()
-	document := struct {
-		SchemaVersion int                `json:"schema_version"`
-		RulesVersion  int                `json:"rules_version"`
-		ProbeUUID     string             `json:"probe_uuid"`
-		GeneratedAt   time.Time          `json:"generated_at"` // reference of the device states
-		Devices       []inventory.Device `json:"devices"`
-	}{SchemaVersion: 1, RulesVersion: inventory.RulesVersion, ProbeUUID: reader.Probe().UUID.String()}
-	if err := reader.View(ctx, func(tx *sql.Tx) (err error) {
-		// Read inside the snapshot: a sighting cannot be later than the clock.
-		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM probe_state").Scan(new(int)); err != nil {
-			return err
-		}
-		document.GeneratedAt = clock().UTC().Truncate(time.Millisecond)
-		document.Devices, err = devicesAt(ctx, tx, cfg, document.GeneratedAt)
-		return err
-	}); err != nil {
 		return "", err
 	}
 	var text bytes.Buffer
 	encoder := json.NewEncoder(&text)
 	encoder.SetIndent("", "  ")
-	err = encoder.Encode(document)
+	err = encoder.Encode(snapshot)
 	return text.String(), err
+}
+
+func readInventory(ctx context.Context, cfg config.Config) (*inventorySnapshot, error) {
+	reader, err := store.OpenReadOnly(ctx, cfg.Storage.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	defer reader.Close()
+	s := &inventorySnapshot{SchemaVersion: 1, RulesVersion: inventory.RulesVersion, ProbeUUID: reader.Probe().UUID.String()}
+	if err := reader.View(ctx, func(tx *sql.Tx) (err error) {
+		// Read inside the snapshot: a sighting cannot be later than the clock.
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM probe_state").Scan(new(int)); err != nil {
+			return err
+		}
+		s.GeneratedAt = clock().UTC().Truncate(time.Millisecond)
+		s.Devices, err = devicesAt(ctx, tx, cfg, s.GeneratedAt)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 func devicesAt(ctx context.Context, tx *sql.Tx, cfg config.Config, now time.Time) ([]inventory.Device, error) {
