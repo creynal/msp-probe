@@ -873,3 +873,30 @@ Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validé
 **Blocages** : Raspberry Pi 4 et machine ARM64 non disponibles.
 
 **Prochaine action** : endurance sur Raspberry Pi 4.
+
+## Classification par nom de fabricant (2026-12-30)
+
+**Plateforme** : Ubuntu 24.04 AMD64 natif. `rules_version` passe à 7. Aucune migration.
+
+| Contrôle exécuté | Résultat |
+|---|---|
+| `make -j2 -k check` | Réussi, tests `-race` compris |
+| `make -j2 build-linux` | Réussi : deux ELF statiques, 26,4 Mo (AMD64) et 24,6 Mo (ARM64) |
+| `TestClassification` | 102 cas réussis, dont un PC nommé `iPhone`, un poste `deco-PC1` et un Mac nommé `iPad` |
+| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
+| Lecture de la base d'un essai LAN réel, 42 appareils | Appareils `unknown` : de 30 à 18. Aucun type existant modifié. Conflits de nom : de 36 à 3 |
+
+**Décisions**
+
+- Un nom donné par le fabricant peut désormais suggérer un type, en confiance faible. Il ne le pouvait pas auparavant.
+- Un mot courant exige un second indice : liste DHCP ou service d'Apple, client DHCP `udhcp`, ou HomeKit.
+- Les noms aléatoires d'Apple, de la forme d'un UUID, sont ignorés à la lecture. Ils restent en base.
+- Fabricant par préfixe MAC : il sera déterminé par l'API, pas par la sonde.
+
+**Limites**
+
+- Règles écrites et mesurées sur le même réseau : le gain ailleurs est inconnu.
+- Un Deco utilisé comme routeur est classé point d'accès si rien d'autre ne le signale.
+- 10 des 18 appareils encore inconnus ne donnent que leurs adresses.
+
+**Tests manquants** : ARM64 compilé, non exécuté.

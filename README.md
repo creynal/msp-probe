@@ -347,8 +347,16 @@ Les règles sont appliquées à la lecture : une nouvelle version (`rules_versio
 | LLDP, pont seul | Switch, sauf si la description mentionne Linux | faible |
 | LLDP, routeur seul | Routeur, sauf si la description mentionne Linux | faible |
 | UPnP `InternetGatewayDevice`, `Printer`, `DigitalSecurityCamera`, `ZonePlayer` | Routeur, imprimante, caméra, IoT | faible |
+| Classe DHCP ou description LLDP `Omada Switch …` | Constructeur TP-Link et modèle, sans type | moyenne |
+| UPnP `ZonePlayer` d'un logiciel Sonos | Constructeur Sonos et modèle | faible |
+| Nom contenant le mot `iPhone`, `iPad` ou `Watch`, avec un indice Apple | Smartphone sous iOS, tablette sous iPadOS, IoT | faible |
+| Nom `deco-<modèle>`, avec un client DHCP `udhcp` | Point d'accès TP-Link et modèle | faible |
+| Nom `NOVA-<12 chiffres hexadécimaux>` | Point d'accès Tenda | faible |
+| Nom `dreame_vacuum_<modèle>`, `blink-sync-module`, ou `Legrand Gateway` avec HomeKit | IoT, constructeur, modèle s'il est connu | faible |
 
-Le nom d'un appareil et le préfixe de son adresse MAC ne servent jamais à deviner son type.
+Un nom ne sert à déduire un type que s'il est donné par le fabricant, comme ceux du tableau, et toujours en confiance faible : n'importe qui peut choisir le même. « Indice Apple » désigne la liste d'options DHCP d'Apple, hors variante des Mac, ou un service `_apple-mobdev2` ou `_rdlink`. Un Deco utilisé comme routeur est classé point d'accès si rien d'autre ne le signale. Le préfixe de l'adresse MAC ne sert jamais.
+
+Les noms aléatoires de la forme d'un UUID, qu'Apple utilise pour certains services, sont ignorés.
 
 Un pont HomeKit, ou un service HomeKit ou Matter annoncé par une machine qui propose aussi `_smb`, `_ssh` ou `_workstation`, ne donne aucun type : il s'agit souvent d'un logiciel domotique sur un serveur.
 

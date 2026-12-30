@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 6
+const RulesVersion = 7
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -81,6 +81,13 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 	d.fromRoles(roles)
 	d.fromPrinting(services)
 	d.fromHome(services)
+	d.fromSonos(services)
+	d.fromOmada(attributes[AttrDHCPVendorClass].Evidence)
+	d.fromOmada(attributes[AttrLLDPDescription].Evidence)
+	name := attributes[AttrName]
+	for _, e := range append([]Evidence{name.Evidence}, name.Conflicts...) {
+		d.fromName(e, attributes, services)
+	}
 	for _, s := range services {
 		d.fromService(s)
 	}
@@ -417,6 +424,106 @@ func (d deductions) fromService(s SeenService) {
 	case "_googlecast._tcp":
 		d.add(e, AttrType, TypeIoT, Medium, "mdns-googlecast")
 		d.add(e, AttrModel, s.Properties["md"], Medium, "mdns-googlecast")
+	}
+}
+
+// randomName matches the names under which Apple systems answer for some
+// services. They change and identify nothing.
+var randomName = regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+
+// productNames are set by the manufacturer. Anyone can choose the same name,
+// hence the low confidence, and a word that people also use needs a second
+// clue: the DHCP client class or a service.
+var productNames = []struct {
+	name                *regexp.Regexp // its group, if any, is the model
+	class, service      string
+	kind, vendor, model string
+	rule                string
+}{
+	// A Deco may also be the router of the site: its name does not tell.
+	{regexp.MustCompile(`^deco-([A-Z]+\d+\w*)$`), "udhcp ", "", TypeAccessPoint, "TP-Link", "Deco ", "name-tplink-deco"},
+	{regexp.MustCompile(`^NOVA-[0-9a-f]{12}$`), "", "", TypeAccessPoint, "Tenda", "", "name-tenda-nova"},
+	{regexp.MustCompile(`^dreame_vacuum_(\w+)$`), "", "", TypeIoT, "Dreame", "", "name-dreame-vacuum"},
+	{regexp.MustCompile(`^blink-sync-module$`), "", "", TypeIoT, "Blink", "Sync Module", "name-blink-sync-module"},
+	{regexp.MustCompile(`^Legrand Gateway$`), "", "_hap._tcp", TypeIoT, "Legrand", "", "name-legrand-gateway"},
+}
+
+// appleNames are the default names, with or without the one of the owner:
+// "Test-iPhone" or "iPhone-de-Test".
+var appleNames = []struct {
+	name           *regexp.Regexp
+	kind, os, rule string
+}{
+	{regexp.MustCompile(`(?i)(^|[- ])iphone([- ]|$)`), TypeSmartphone, "iOS", "name-iphone"},
+	{regexp.MustCompile(`(?i)(^|[- ])ipad([- ]|$)`), TypeTablet, "iPadOS", "name-ipad"},
+	{regexp.MustCompile(`(?i)(^|[- ])watch([- ]|$)`), TypeIoT, "", "name-apple-watch"},
+}
+
+func (d deductions) fromName(e Evidence, attributes map[string]Value, services []SeenService) {
+	name, _, _ := strings.Cut(e.Value, ".") // DNS suffix
+	offers := func(types ...string) bool {
+		return slices.ContainsFunc(services, func(s SeenService) bool { return slices.Contains(types, s.Type) })
+	}
+	for _, p := range productNames {
+		m := p.name.FindStringSubmatch(name)
+		if m == nil || !strings.HasPrefix(attributes[AttrDHCPVendorClass].Value, p.class) || p.service != "" && !offers(p.service) {
+			continue
+		}
+		model := p.model
+		if len(m) > 1 {
+			model += m[1]
+		}
+		d.add(e, AttrType, p.kind, Low, p.rule)
+		d.add(e, AttrVendor, p.vendor, Low, p.rule)
+		d.add(e, AttrModel, model, Low, p.rule)
+	}
+
+	// The options of a Mac exclude the other Apple devices.
+	options := appleOptions.FindStringSubmatch(attributes[AttrDHCPParameters].Value)
+	if options != nil && options[1] != "" || options == nil && !offers("_apple-mobdev2._tcp", "_rdlink._tcp") {
+		return
+	}
+	for _, a := range appleNames {
+		if a.name.MatchString(name) {
+			d.add(e, AttrType, a.kind, Low, a.rule)
+			d.add(e, AttrOS, a.os, Low, a.rule)
+			return
+		}
+	}
+}
+
+var omadaSwitch = regexp.MustCompile(`^Omada Switch (\S+)_\d+(?:\.\d+)*$`)
+
+// fromOmada reads the product name, sent through DHCP and LLDP.
+func (d deductions) fromOmada(e Evidence) {
+	if m := omadaSwitch.FindStringSubmatch(e.Value); m != nil {
+		d.add(e, AttrVendor, "TP-Link", Medium, "omada-switch")
+		d.add(e, AttrModel, m[1], Medium, "omada-switch")
+	}
+}
+
+var sonosServer = regexp.MustCompile(` Sonos/\S+ \((ZP\w+)\)$`)
+
+// fromSonos prefers the commercial name, only announced through AirPlay, to
+// the internal code of the product.
+func (d deductions) fromSonos(services []SeenService) {
+	for _, s := range services {
+		if s.Type != UPnPPrefix+"ZonePlayer" {
+			continue
+		}
+		m := sonosServer.FindStringSubmatch(s.Properties["server"])
+		if m == nil {
+			continue
+		}
+		e, model := s.evidence(), m[1]
+		for _, a := range services {
+			if a.Type == "_airplay._tcp" && a.Properties["model"] != "" {
+				e, model = a.evidence(), a.Properties["model"]
+			}
+		}
+		d.add(s.evidence(), AttrVendor, "Sonos", Low, "ssdp-sonos")
+		d.add(e, AttrModel, model, Low, "ssdp-sonos")
+		return
 	}
 }
 

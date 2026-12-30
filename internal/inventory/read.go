@@ -241,6 +241,11 @@ func (d *Device) describe(facts map[string][]Evidence) {
 		}
 		d.Attributes[attribute] = choose(attribute, list)
 	}
+	if names := slices.DeleteFunc(facts[AttrName], func(e Evidence) bool { return randomName.MatchString(e.Value) }); len(names) > 0 {
+		facts[AttrName] = names
+	} else {
+		delete(facts, AttrName)
+	}
 	for attribute, list := range facts {
 		consolidate(attribute, list)
 	}

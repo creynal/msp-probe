@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,6 +38,7 @@ func TestClassification(t *testing.T) {
 	class := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPVendorClass, value, Medium) }
 	service := func(kind string, properties props) Observation { return offering(seen(1, macA), kind, properties) }
 	options := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPParameters, value, Medium) }
+	named := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrName, value, Medium) }
 	role := func(source, value string) Observation { return seen(1, macA).attr(source, AttrRole, value, Medium) }
 
 	domain := func(value string) Observation { return seen(1, macA).attr("ldap", AttrOS, value, High) }
@@ -111,6 +113,50 @@ func TestClassification(t *testing.T) {
 		{name: "apple options of a known device", kind: TypeIoT, vendor: "Apple", model: "AppleTV6,2", os: "tvOS", by: "mdns-apple-model", confidence: Medium,
 			facts: []Observation{options("1,121,3,6,15,119,252"), service("_airplay._tcp", props{"model": "AppleTV6,2"})}},
 
+		{name: "iphone", kind: TypeSmartphone, vendor: "Apple", os: "iOS", by: "name-iphone", confidence: Low,
+			facts: []Observation{named("Test-iPhone"), options("1,121,3,6,15,108,114,119,162,252")}},
+		{name: "french iphone", kind: TypeSmartphone, os: "iOS", by: "name-iphone", confidence: Low,
+			facts: []Observation{named("iPhone-de-Test"), service("_apple-mobdev2._tcp", nil)}},
+		{name: "ipad by name", kind: TypeTablet, os: "iPadOS", by: "name-ipad", confidence: Low,
+			facts: []Observation{named("iPad"), service("_rdlink._tcp", nil)}},
+		{name: "watch", kind: TypeIoT, vendor: "Apple", by: "name-apple-watch", confidence: Low,
+			facts: []Observation{named("Watch"), options("1,121,3,6,15,108,114,119,162,252")}},
+		{name: "iphone name alone", kind: TypeUnknown, facts: []Observation{named("Test-iPhone")}},
+		{name: "windows named iphone", kind: TypeUnknown, os: "Windows", facts: []Observation{named("iPhone"), class("MSFT 5.0")}},
+		{name: "iphone inside a word", kind: TypeUnknown, vendor: "Apple",
+			facts: []Observation{named("myiphones"), options("1,121,3,6,15,119,252")}},
+		{name: "mac named iphone", kind: TypeWorkstation, vendor: "Apple", os: "macOS", by: "dhcp-options-mac", confidence: Low,
+			facts: []Observation{named("iPhone-tests"), options("1,121,3,6,15,119,252,95,44,46")}},
+		{name: "announced model beats the name", kind: TypeWorkstation, vendor: "Apple", model: "Mac14,2", os: "macOS", by: "mdns-apple-model", confidence: Medium,
+			facts: []Observation{named("iPad"), options("1,121,3,6,15,119,252"), service("_airplay._tcp", props{"model": "Mac14,2"})}},
+
+		{name: "deco", kind: TypeAccessPoint, vendor: "TP-Link", model: "Deco PX50", by: "name-tplink-deco", confidence: Low,
+			facts: []Observation{named("deco-PX50"), class("udhcp 1.22.1")}},
+		{name: "deco with a domain", kind: TypeAccessPoint, vendor: "TP-Link", model: "Deco X20", by: "name-tplink-deco", confidence: Low,
+			facts: []Observation{named("deco-X20.lan"), class("udhcp 1.22.1")}},
+		{name: "computer of a decorator", kind: TypeUnknown, os: "Windows", facts: []Observation{named("deco-PC1"), class("MSFT 5.0")}},
+		{name: "deco without dhcp class", kind: TypeUnknown, facts: []Observation{named("deco-PC1")}},
+		{name: "decorator", kind: TypeUnknown, facts: []Observation{named("decorateur-1"), class("udhcp 1.22.1")}},
+		{name: "tenda nova", kind: TypeAccessPoint, vendor: "Tenda", by: "name-tenda-nova", confidence: Low,
+			facts: []Observation{named("NOVA-001122aabbcc")}},
+		{name: "computer named nova", kind: TypeUnknown, facts: []Observation{named("NOVA-01")}},
+		{name: "dreame vacuum", kind: TypeIoT, vendor: "Dreame", model: "r2209", by: "name-dreame-vacuum", confidence: Low,
+			facts: []Observation{named("dreame_vacuum_r2209")}},
+		{name: "blink sync module", kind: TypeIoT, vendor: "Blink", model: "Sync Module", by: "name-blink-sync-module", confidence: Low,
+			facts: []Observation{named("blink-sync-module")}},
+		{name: "legrand gateway", kind: TypeIoT, vendor: "Legrand", by: "name-legrand-gateway", confidence: Low,
+			facts: []Observation{named("Legrand Gateway"), service("_hap._tcp", props{"ci": "2"})}},
+		{name: "legrand gateway without homekit", kind: TypeUnknown, facts: []Observation{named("Legrand Gateway")}},
+
+		{name: "omada switch", kind: TypeSwitch, vendor: "TP-Link", model: "ES205GP", by: "lldp-bridge", confidence: Low,
+			facts: []Observation{class("Omada Switch ES205GP_1.0"), lldp("bridge", "Omada Switch ES205GP_1.0")}},
+		{name: "sonos", kind: TypeIoT, vendor: "Sonos", model: "One", by: "ssdp-device", confidence: Low,
+			facts: []Observation{service("upnp:ZonePlayer", props{"server": "Linux UPnP/1.0 Sonos/92.0-71170 (ZPS13)"}), service("_airplay._tcp", props{"model": "One"})}},
+		{name: "sonos without airplay", kind: TypeIoT, vendor: "Sonos", model: "ZPS13", by: "ssdp-device", confidence: Low,
+			facts: []Observation{service("upnp:ZonePlayer", props{"server": "Linux UPnP/1.0 Sonos/92.0-71170 (ZPS13)"})}},
+		{name: "box sharing files", kind: TypeRouter, by: "ssdp-device", confidence: Low,
+			facts: []Observation{service("upnp:InternetGatewayDevice", nil), service("_smb._tcp", nil), service("_workstation._tcp", nil)}},
+
 		{name: "homekit lamp", kind: TypeIoT, model: "Lamp", by: "mdns-homekit", confidence: Medium,
 			facts: []Observation{service("_hap._tcp", props{"ci": "5", "md": "Lamp"})}},
 		{name: "homekit camera", kind: TypeCamera, model: "Cam", by: "mdns-homekit", confidence: Medium,
@@ -182,6 +228,24 @@ func TestClassification(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Apple systems answer under a random name for some services.
+func TestRandomNamesAreIgnored(t *testing.T) {
+	const random = "0f0e0d0c-1111-4222-8333-444455556666"
+	name := func(minute int, value string) Observation {
+		return seen(minute, macA).attr("mdns", AttrName, value, Medium)
+	}
+	d := described(t, name(1, "Test-iPhone"), name(2, random), name(3, "Test-iPhone"), name(4, strings.ToUpper(random)))
+	if v := d.Attributes[AttrName]; v.Value != "Test-iPhone" || len(v.Conflicts) != 0 {
+		t.Errorf("name = %+v", v)
+	}
+	if v, ok := described(t, name(1, random)).Attributes[AttrName]; ok {
+		t.Errorf("random name kept: %+v", v)
+	}
+	if v := described(t, name(1, random+"-pc")).Attributes[AttrName]; v.Value != random+"-pc" {
+		t.Errorf("longer name = %+v", v)
 	}
 }
 
