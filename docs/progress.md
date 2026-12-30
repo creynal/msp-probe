@@ -914,3 +914,11 @@ Résumé lisible de l'inventaire, une ligne par appareil, les récents d'abord. 
 `make -j2 -k check` : réussi, tests `-race` compris. Une première exécution avait échoué sur `TestRefusedCredentials`, sans lien avec ce changement : le créneau d'envoi, tiré au hasard, pouvait tomber dans la dernière seconde de l'attente. Le montage du test est corrigé. Essai en lecture seule sur la base d'un LAN réel : 45 appareils affichés, colonnes alignées.
 
 **Limite** : une seule IP et une seule MAC par appareil, le détail reste dans `--json`.
+
+## Message de configuration, ordre du tableau et délai de l'API (2026-12-30)
+
+- Un fichier de configuration absent donne « introuvable » et rappelle `--config`. Le code reste 3.
+- `probe inventory --table` : nom, type, constructeur, modèle, IP, MAC, vu. La colonne d'état est retirée.
+- Une réponse que l'API termine juste après l'échéance est un délai dépassé, plus une réponse incohérente. Révélé par un échec intermittent de `TestFailures` avec `-race`, reproduit à coup sûr par `TestLateEndOfResponse`.
+
+Contrôles de `make check` : réussis, tests `-race` compris, exécutés en deux parties.

@@ -276,7 +276,7 @@ Les événements d'identité (nouvel appareil, fusion) ne sont jamais effacés a
 
 `probe inventory --json` lit la base sans la modifier, même pendant que le service tourne. Il échoue avec le code 1 si la sonde n'a jamais démarré.
 
-`probe inventory --table` en donne un résumé : état, dernière observation, adresse IP, type, nom, constructeur, modèle et MAC. Les appareils récents viennent d'abord, triés par adresse. Une seule IP est affichée, de préférence IPv4 et non reprise par un autre appareil, et une seule MAC, la dernière vue. Les noms trop longs sont coupés et leurs caractères de contrôle retirés. Ce format est destiné à la lecture et peut changer : un script doit utiliser `--json`.
+`probe inventory --table` en donne un résumé : nom, type, constructeur, modèle, IP, MAC et dernière observation. Les appareils récents viennent d'abord, puis les anciens, triés par adresse. L'état exact n'est que dans le JSON. Une seule IP est affichée, de préférence IPv4 et non reprise par un autre appareil, et une seule MAC, la dernière vue. Les noms trop longs sont coupés et leurs caractères de contrôle retirés. Ce format est destiné à la lecture et peut changer : un script doit utiliser `--json`.
 
 - **Rapprochement** : un appareil est reconnu par un identifiant fort (par exemple un GUID AD), sinon par son adresse MAC. Une IP ou un nom ne suffit jamais. Deux appareils connus ne fusionnent que si une observation portant un identifiant fort les relie.
 - **`private`** : adresse MAC locale, souvent aléatoire. Après rotation, l'appareil apparaît comme nouveau.
@@ -374,5 +374,5 @@ Sans annuaire, un PC Windows qui ne s'annonce pas par NetBIOS reste `unknown` av
 | 0 | Succès |
 | 1 | Échec d'exécution ou d'installation, par exemple une sortie impossible à écrire |
 | 2 | Erreur d'usage : commande, option ou argument inconnu, ou commande absente |
-| 3 | Configuration illisible ou invalide |
+| 3 | Configuration introuvable, illisible ou invalide |
 | 4 | `status` ou `diagnostics` a réussi et signale un problème |

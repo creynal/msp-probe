@@ -18,13 +18,6 @@ const maxCell = 40
 // tableStates is the order of the table.
 var tableStates = []inventory.State{inventory.StateRecent, inventory.StateStale, inventory.StateExternal, inventory.StateUndetermined}
 
-var deviceStateLabels = map[inventory.State]string{
-	inventory.StateRecent:       "récent",
-	inventory.StateStale:        "ancien",
-	inventory.StateExternal:     "source externe",
-	inventory.StateUndetermined: "indéterminé",
-}
-
 // inventoryTable is a summary for a person: one line per device, with its
 // current address and card. The JSON document has everything.
 func inventoryTable(s *inventorySnapshot) string {
@@ -38,7 +31,7 @@ func inventoryTable(s *inventorySnapshot) string {
 		r := row{rank: slices.Index(tableStates, d.State), ip: currentIP(d.Addresses)}
 		seen, ip, mac := "", "", ""
 		if d.LastSeen != nil {
-			seen = age(s.GeneratedAt, *d.LastSeen)
+			seen = "il y a " + age(s.GeneratedAt, *d.LastSeen)
 		}
 		if r.ip.IsValid() {
 			ip = r.ip.String()
@@ -46,8 +39,8 @@ func inventoryTable(s *inventorySnapshot) string {
 		if len(d.Interfaces) > 0 {
 			mac = slices.MaxFunc(d.Interfaces, func(a, b inventory.Interface) int { return a.LastSeen.Compare(b.LastSeen) }).MAC
 		}
-		r.cells = []string{deviceStateLabels[d.State], seen, ip, d.Type, d.Attributes[inventory.AttrName].Value,
-			d.Attributes[inventory.AttrVendor].Value, d.Attributes[inventory.AttrModel].Value, mac}
+		r.cells = []string{d.Attributes[inventory.AttrName].Value, d.Type, d.Attributes[inventory.AttrVendor].Value,
+			d.Attributes[inventory.AttrModel].Value, ip, mac, seen}
 		rows = append(rows, r)
 	}
 	slices.SortStableFunc(rows, func(a, b row) int {
@@ -57,7 +50,7 @@ func inventoryTable(s *inventorySnapshot) string {
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	write := func(cells []string) { w.Write([]byte(strings.Join(cells, "\t") + "\n")) }
-	write([]string{"ÉTAT", "VU IL Y A", "IP", "TYPE", "NOM", "CONSTRUCTEUR", "MODÈLE", "MAC"})
+	write([]string{"NOM", "TYPE", "CONSTRUCTEUR", "MODÈLE", "IP", "MAC", "VU"})
 	for _, r := range rows {
 		for i := range r.cells {
 			r.cells[i] = cell(r.cells[i])

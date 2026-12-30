@@ -170,7 +170,7 @@ target = "192.168.1.1"
 probe check-config --config site.toml && sudo probe install --config site.toml && sudo systemctl restart probe.service
 ```
 
-États dans le JSON, et leur nom dans le tableau (`récent`, `ancien`, `source externe`, `indéterminé`) :
+Le tableau montre les appareils récents d'abord. L'état de chacun est dans le JSON :
 
 | État d'un appareil | Sens |
 |---|---|

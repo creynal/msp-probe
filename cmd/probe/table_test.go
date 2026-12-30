@@ -1,6 +1,8 @@
 package main
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -37,18 +39,18 @@ func TestInventoryTable(t *testing.T) {
 	if len(lines) != 6 {
 		t.Fatalf("%d lines, want a header and 5 devices:\n%s", len(lines), table)
 	}
+	// The recent ones first, then by address.
+	columns := regexp.MustCompile(` {2,}`)
 	for i, want := range [][]string{
-		{"ÉTAT", "VU IL Y A", "IP", "TYPE", "NOM", "CONSTRUCTEUR", "MODÈLE", "MAC"},
-		{"récent", "192.168.1.9 ", "workstation", " - "},
-		{"récent", "192.168.1.100 ", "printer", "Étage[2J1xxx", "…", "Test", "M 1", "00:11:22:00:00:02"},
-		{"récent", "fe80::2", "phone"},
-		{"ancien", "3 h", "192.168.1.2 "},
-		{"source externe", " - "},
+		{"NOM", "TYPE", "CONSTRUCTEUR", "MODÈLE", "IP", "MAC", "VU"},
+		{"-", "workstation", "-", "-", "192.168.1.9", "-", "il y a 1 min"},
+		{"Étage[2J1" + strings.Repeat("x", 30) + "…", "printer", "Test", "M 1", "192.168.1.100", "00:11:22:00:00:02", "il y a 1 min"},
+		{"-", "phone", "-", "-", "fe80::2", "-", "il y a 1 min"},
+		{"-", "unknown", "-", "-", "192.168.1.2", "-", "il y a 3 h 00 min"},
+		{"-", "unknown", "-", "-", "-", "-", "-"},
 	} {
-		for _, w := range want {
-			if !strings.Contains(lines[i], w) {
-				t.Errorf("line %d = %q, want %q", i, lines[i], w)
-			}
+		if got := columns.Split(lines[i], -1); !slices.Equal(got, want) {
+			t.Errorf("line %d = %q, want %q", i, got, want)
 		}
 	}
 	// Names come from the network: they must not drive the terminal.

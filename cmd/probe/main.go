@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -558,6 +559,10 @@ func parseFlags(flags *flag.FlagSet, args []string, usage string, stdout, stderr
 }
 
 func configError(stderr io.Writer, path string, err error) int {
+	if errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(stderr, "probe : configuration introuvable : %s\nIndiquer son emplacement avec --config <fichier>.\n", path)
+		return exitConfig
+	}
 	fmt.Fprintf(stderr, "probe : configuration invalide : %s\n%v\n", path, err)
 	return exitConfig
 }
