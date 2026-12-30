@@ -105,7 +105,7 @@ var migrations = []string{
 		UNIQUE (segment, started_at)
 	) STRICT;`,
 
-	// Durations are nanoseconds; see docs/mesures.md. A clock set back may
+	// Durations are nanoseconds; see docs/measurements.md. A clock set back may
 	// repeat a period, hence no uniqueness.
 	`CREATE TABLE link_metrics (
 		id         INTEGER PRIMARY KEY,
@@ -169,7 +169,7 @@ var migrations = []string{
 		id     INTEGER PRIMARY KEY,
 		target TEXT    NOT NULL,
 		at     INTEGER NOT NULL,
-		data   TEXT    NOT NULL -- JSON object, see docs/mesures.md
+		data   TEXT    NOT NULL -- JSON object, see docs/measurements.md
 	) STRICT;
 	CREATE INDEX snmp_metrics_target ON snmp_metrics (target, id);
 	CREATE INDEX snmp_metrics_at ON snmp_metrics (at);`,
@@ -178,7 +178,7 @@ var migrations = []string{
 		id     INTEGER PRIMARY KEY,
 		target TEXT    NOT NULL,
 		at     INTEGER NOT NULL,
-		data   TEXT    NOT NULL -- JSON object, see docs/mesures.md
+		data   TEXT    NOT NULL -- JSON object, see docs/measurements.md
 	) STRICT;
 	CREATE INDEX throughput_metrics_target ON throughput_metrics (target, id);
 	CREATE INDEX throughput_metrics_at ON throughput_metrics (at);`,

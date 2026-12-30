@@ -11,7 +11,7 @@ import (
 )
 
 func TestRun(t *testing.T) {
-	const example = "../../examples/box-seule.toml"
+	const example = "../../examples/box-only.toml"
 	invalid := filepath.Join(t.TempDir(), "invalid.toml")
 	if err := os.WriteFile(invalid, []byte("bogus = 1\n"), 0o600); err != nil {
 		t.Fatal(err)

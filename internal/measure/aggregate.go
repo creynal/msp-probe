@@ -1,5 +1,5 @@
 // Package measure computes link quality from individual probes. The
-// conventions are described in docs/mesures.md.
+// conventions are described in docs/measurements.md.
 package measure
 
 import (

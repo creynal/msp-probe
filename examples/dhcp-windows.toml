@@ -1,6 +1,6 @@
 # Site whose leases come from a Windows DHCP server. The probe reads a file
 # exported by this server and never connects to it. A lease does not prove the
-# presence of any device. See docs/import-dhcp-windows.md.
+# presence of any device. See docs/windows-dhcp-import.md.
 mode = "local"
 
 [inventory]

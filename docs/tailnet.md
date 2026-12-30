@@ -1,55 +1,55 @@
-# Transport privé
+# Private transport
 
-La sonde joint l'API d'ingestion par un nœud Tailscale intégré (`tsnet`). Aucun client Tailscale n'est à installer. Les mesures et l'inventaire continuent d'utiliser le réseau de la machine.
+The probe reaches the ingestion API through an embedded Tailscale node (`tsnet`). No Tailscale client has to be installed. Measurements and inventory keep using the network of the machine.
 
-## Ce que la sonde garantit
+## What the probe guarantees
 
-- **Connexions sortantes seulement**, vers le port 443 d'une machine du tailnet dont le nom complet est `sync.host`. Le nom est cherché dans la liste des machines du tailnet, jamais dans un DNS.
-- **Aucun repli** : une machine absente du tailnet donne une erreur. La connexion est ouverte dans la pile réseau interne du tunnel, qui n'a aucun accès direct à Internet.
-- **Rien n'entre**, même si la politique du tailnet l'autorise. Ni SSH, ni Serve, ni Funnel, ni route, ni nœud de sortie.
-- **Étiquette obligatoire** : la sonde refuse d'envoyer si son identité n'a pas `tag:probe` pour seule étiquette.
-- **Aucun journal envoyé à Tailscale** et aucune demande d'ouverture de port à la box. Ces fonctions, comme les commandes que le serveur de coordination peut adresser à un nœud, sont retirées à la compilation par le `Makefile`. **Un binaire compilé sans `make` ne les retire pas toutes** : seuls les journaux et les demandes à la box restent alors bloqués.
+- **Outgoing connections only**, to port 443 of a tailnet machine whose full name is `sync.host`. The name is looked up in the list of tailnet machines, never in a DNS.
+- **No fallback**: a machine absent from the tailnet gives an error. The connection is opened in the internal network stack of the tunnel, which has no direct access to the Internet.
+- **Nothing comes in**, even if the tailnet policy allows it. No SSH, Serve, Funnel, route or exit node.
+- **Mandatory tag**: the probe refuses to send if `tag:probe` is not the only tag of its identity.
+- **No log sent to Tailscale** and no port opening request to the box. These features, like the commands that the coordination server can address to a node, are removed at build time by the `Makefile`. **A binary built without `make` does not remove them all**: only the logs and the requests to the box then remain blocked.
 
-## Flux réseau à prévoir
+## Network flows to allow
 
-Avec `mode = "sync"` et une clé, la machine contacte les serveurs de Tailscale en HTTPS (coordination et relais) et émet de l'UDP (STUN, tunnel WireGuard). Si l'UDP est bloqué, le relais HTTPS suffit. En mode `local`, ou sans enrôlement, rien n'est émis.
+With `mode = "sync"` and a key, the machine contacts the Tailscale servers over HTTPS (coordination and relays) and sends UDP (STUN, WireGuard tunnel). If UDP is blocked, the HTTPS relay is enough. In `local` mode, or without enrollment, nothing is sent.
 
-## Préparer un tailnet
+## Preparing a tailnet
 
-Utiliser un tailnet réservé au MSP, et un autre pour les tests.
+Use a tailnet reserved for the MSP, and another one for tests.
 
-1. Appliquer à la main la politique proposée dans [tailscale-policy.hujson](tailscale-policy.hujson), après relecture. **Retirer la règle générale permissive** créée par défaut : elle annulerait l'isolement.
-2. Vérifier que MagicDNS est actif. Le nom complet de l'API (`machine.nom-du-tailnet.ts.net`) est la valeur de `sync.host`.
-3. Donner à l'API un certificat valable pour ce nom.
+1. Apply by hand the policy proposed in [tailscale-policy.hujson](tailscale-policy.hujson), after review. **Remove the permissive general rule** created by default: it would cancel the isolation.
+2. Check that MagicDNS is active. The full name of the API (`machine.tailnet-name.ts.net`) is the value of `sync.host`.
+3. Give the API a certificate valid for this name.
 
-## Enrôler une sonde
+## Enrolling a probe
 
-1. Dans la console, créer une clé d'authentification **à usage unique**, non éphémère, avec l'étiquette `tag:probe` et une expiration courte. Une clé OAuth ou d'API est refusée.
-2. La déposer dans `<state_dir>/enroll.key`, en mode 0600, lisible et supprimable par le compte du service.
-3. Démarrer la sonde. Le premier envoi a lieu dans les 5 min. La clé est supprimée après succès.
+1. In the console, create a **single-use**, non-ephemeral authentication key, with the `tag:probe` tag and a short expiration. An OAuth or API key is refused.
+2. Put it in `<state_dir>/enroll.key`, in mode 0600, readable and deletable by the service account.
+3. Start the probe. The first send takes place within 5 min. The key is deleted after success.
 
-L'identité est ensuite dans `<state_dir>/tsnet`. Ne jamais la copier vers une autre sonde ni dans une image.
+The identity is then in `<state_dir>/tsnet`. Never copy it to another probe or into an image.
 
-| `probe status` | Conduite à tenir |
+| `probe status` | What to do |
 |---|---|
-| Sonde non enrôlée | Déposer une clé |
-| Clé d'enrôlement inutilisable ou refusée | Vérifier le mode 0600, puis créer une nouvelle clé |
-| Identité révoquée ou expirée | Volontaire : rien à faire. Sinon, déposer une nouvelle clé |
-| En attente d'approbation | Approuver la machine, ou créer une clé préapprouvée |
-| Identité sans la seule étiquette `tag:probe` | Supprimer la machine, corriger la clé |
-| API absente du réseau privé, ou non autorisée | Vérifier `sync.host`, la machine de l'API et la politique |
+| Probe not enrolled | Deliver a key |
+| Enrollment key unusable or refused | Check mode 0600, then create a new key |
+| Identity revoked or expired | Intended: nothing to do. Otherwise, deliver a new key |
+| Waiting for approval | Approve the machine, or create a pre-approved key |
+| Identity without `tag:probe` as its only tag | Delete the machine, correct the key |
+| API absent from the private network, or not allowed | Check `sync.host`, the API machine and the policy |
 
-Après correction, la sonde réessaie seule, au plus tard après une heure environ, ou dans les 5 min après un redémarrage.
+Once corrected, the probe retries by itself, after about one hour at the latest, or within 5 min after a restart.
 
-## Révoquer une sonde
+## Revoking a probe
 
-Supprimer la machine dans la console Tailscale, puis révoquer son certificat ou son jeton côté API. Les données non transmises restent sur la sonde.
+Delete the machine in the Tailscale console, then revoke its certificate or token on the API side. The data not yet sent remains on the probe.
 
-## Valider dans un tailnet de test
+## Validating in a test tailnet
 
-Avec la politique ci-dessus et trois clés à usage unique (une `tag:ingest`, deux `tag:probe`) :
+With the policy above and three single-use keys (one `tag:ingest`, two `tag:probe`):
 
 ```sh
 make lab-build
-scripts/lab-p14.sh    # sans sudo, 2 min, puis une machine à supprimer dans la console
+scripts/lab-p14.sh    # without sudo, 2 min, then one machine to delete in the console
 ```

@@ -1,19 +1,19 @@
-// Politique minimale proposée pour un tailnet réservé aux sondes du MSP.
-// À relire puis à appliquer à la main : ni la sonde ni ses outils ne la
-// modifient. Une politique existante plus permissive annulerait cet
-// isolement, car les règles s'additionnent.
+// Proposed minimal policy for a tailnet reserved for the probes of the MSP.
+// To be reviewed, then applied by hand: neither the probe nor its tools change
+// it. A more permissive existing policy would cancel this isolation, because
+// rules add up.
 {
 	"tagOwners": {
 		"tag:probe": ["autogroup:admin"],
 		"tag:ingest": ["autogroup:admin"],
 	},
 
-	// Seule connexion autorisée. Rien vers une sonde, rien entre sondes.
+	// The only allowed connection. Nothing to a probe, nothing between probes.
 	"grants": [
 		{"src": ["tag:probe"], "dst": ["tag:ingest"], "ip": ["tcp:443"]},
 	],
 
-	// Tailscale refuse d'enregistrer la politique si un de ces tests échoue.
+	// Tailscale refuses to save the policy if one of these tests fails.
 	"tests": [
 		{
 			"src": "tag:probe",

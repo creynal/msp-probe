@@ -14,7 +14,7 @@ type Sample struct {
 	MAC       string    `json:"mac,omitempty"` // leads to the device in the inventory
 	At        time.Time `json:"at"`
 	Answered  bool      `json:"answered"`
-	Cause     string    `json:"cause,omitempty"` // why not, see docs/mesures.md
+	Cause     string    `json:"cause,omitempty"` // why not, see docs/measurements.md
 	Uptime    int64     `json:"uptime_s,omitempty"`
 	Restarted bool      `json:"restarted"`
 	// ElapsedMS is the time covered by the counters, by the clock of the

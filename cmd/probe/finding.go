@@ -9,7 +9,7 @@ type finding struct {
 	Message string `json:"message"`
 }
 
-// Codes of the problems, documented in docs/exploitation.md. A published
+// Codes of the problems, documented in docs/operations.md. A published
 // code never changes meaning.
 const (
 	problemNeverRan        = "service_never_ran"

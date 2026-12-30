@@ -239,7 +239,7 @@ func TestLinkSecretsAreNotQuoted(t *testing.T) {
 }
 
 func TestSync(t *testing.T) {
-	cfg, err := Load("../../examples/transmission.toml")
+	cfg, err := Load("../../examples/sync.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +322,7 @@ community_file = "/c"
 }
 
 func TestDirectory(t *testing.T) {
-	cfg, err := Load("../../examples/annuaire.toml")
+	cfg, err := Load("../../examples/directory.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +450,7 @@ func TestThroughput(t *testing.T) {
 }
 
 func TestLinkDefaults(t *testing.T) {
-	cfg, err := Load("../../examples/liens.toml")
+	cfg, err := Load("../../examples/links.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,7 +462,7 @@ func TestLinkDefaults(t *testing.T) {
 }
 
 func TestLoad(t *testing.T) {
-	for _, name := range []string{"box-seule", "verifications", "liens", "debit"} {
+	for _, name := range []string{"box-only", "verification", "links", "throughput"} {
 		if _, err := Load("../../examples/" + name + ".toml"); err != nil {
 			t.Errorf("example %s rejected: %v", name, err)
 		}

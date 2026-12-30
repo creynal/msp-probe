@@ -10,7 +10,7 @@ import (
 
 // Causes of a failure. They are part of the API contract, see
 // docs/ingestion.md: a published code never changes meaning. The
-// measurements add their own, see docs/mesures.md.
+// measurements add their own, see docs/measurements.md.
 const (
 	CausePermission  = "permission" // missing capability, or reading right of an account
 	CauseCredentials = "credentials"

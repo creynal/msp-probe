@@ -1,50 +1,50 @@
-# Contrat d'ingestion, version 1
+# Ingestion contract, version 1
 
-Proposition à relire avec l'équipe qui développe l'API. La sonde initie toutes les requêtes. L'API acquitte ou signale une erreur prévue, et ne commande jamais rien.
+A proposal to be reviewed with the team that develops the API. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
 
-Un récepteur de référence et un faux serveur HTTPS, utilisés par les tests, appliquent ces règles : `internal/ingesttest`. Le client est `internal/syncer`.
+A reference receiver and a fake HTTPS server, used by the tests, apply these rules: `internal/ingesttest`. The client is `internal/syncer`.
 
-## Requête
+## Request
 
-`POST /v1/probe/batches` en HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, un lot par requête, port 443. TLS 1.2 au minimum. Uniquement par le réseau privé, voir [tailnet.md](tailnet.md).
+`POST /v1/probe/batches` over HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, one batch per request, port 443. TLS 1.2 at minimum. Only through the private network, see [tailnet.md](tailnet.md).
 
-- **Fréquence** : toutes les 5 min, avec un décalage propre à chaque sonde. S'il reste des événements, les lots suivants partent à une seconde d'intervalle.
-- **Taille** : 500 événements et 1 Mio de données au plus avant compression. Un événement seul plus gros forme son propre lot. L'API devrait accepter 2 Mio décompressés.
-- **Authentification** : certificat client propre à la sonde, de préférence, ou `Authorization: Bearer <jeton>` avec un jeton propre à la sonde. Les deux doivent être révocables individuellement. À choisir par l'équipe de l'API.
-- **Identité** : l'API déduit la sonde, le client et le site de l'**authentification**. `probe_uuid` sert seulement de contrôle : s'il ne correspond pas, refuser la requête. Aucun champ ne désigne un client ou un site.
+- **Frequency**: every 5 min, with an offset specific to each probe. If events remain, the next batches follow at one-second intervals.
+- **Size**: at most 500 events and 1 MiB of data before compression. A single larger event forms its own batch. The API should accept 2 MiB uncompressed.
+- **Authentication**: client certificate specific to the probe, preferably, or `Authorization: Bearer <token>` with a token specific to the probe. Both must be individually revocable. To be chosen by the API team.
+- **Identity**: the API deduces the probe, the customer and the site from the **authentication**. `probe_uuid` is only a check: if it does not match, reject the request. No field designates a customer or a site.
 
-| Champ du lot | Sens |
+| Batch field | Meaning |
 |---|---|
 | `schema_version` | `1` |
-| `probe_uuid` | UUID permanent de la sonde |
-| `stream` | Portée des numéros `seq`, voir « Flux » |
-| `sent_at` | Heure d'envoi, UTC |
-| `events` | Événements, du plus ancien au plus récent |
+| `probe_uuid` | Permanent UUID of the probe |
+| `stream` | Scope of the `seq` numbers, see "Stream" |
+| `sent_at` | Time of sending, UTC |
+| `events` | Events, from the oldest to the most recent |
 
-| Champ d'un événement | Sens |
+| Event field | Meaning |
 |---|---|
-| `id` | UUID, identique à chaque retransmission. **Seule clé de déduplication** |
-| `seq` | Numéro croissant dans le flux. **Seul critère d'ordre**. Un trou n'est pas une erreur |
-| `type` | Voir ci-dessous |
-| `at` | Heure de la sonde, UTC. Peut être fausse ou reculer : ne pas s'en servir pour ordonner |
-| `data` | Contenu, selon le type |
+| `id` | UUID, identical on each retransmission. **The only deduplication key** |
+| `seq` | Increasing number within the stream. **The only ordering criterion**. A gap is not an error |
+| `type` | See below |
+| `at` | Time of the probe, UTC. May be wrong or go back: do not use it for ordering |
+| `data` | Content, depending on the type |
 
-## Événements
+## Events
 
-| Type | Contenu | Émis |
+| Type | Content | Sent |
 |---|---|---|
-| `device_changed` | État complet d'un appareil, qui remplace le précédent | À chaque changement |
-| `device_new` | Première présence d'un appareil sur le LAN | Une fois par appareil |
-| `device_merged` | `device` et `into` étaient le même appareil | À la fusion |
-| `link_window` | Mesures d'un lien sur une période, voir [mesures.md](mesures.md) | Toutes les 5 min par lien |
-| `snmp_sample` | Lecture d'un équipement SNMP configuré, voir [mesures.md](mesures.md#relevés-snmp) | Toutes les 5 min par équipement, par défaut |
-| `throughput` | Test de débit facultatif, voir [mesures.md](mesures.md#débit-applicatif-observé) | Une fois par jour et par cible, par défaut |
-| `health` | État de la sonde et de ses collecteurs | Toutes les 5 min et à l'arrêt |
-| `snapshot_page` | Page de l'inventaire complet | Une fois par jour |
+| `device_changed` | Full state of a device, which replaces the previous one | On each change |
+| `device_new` | First presence of a device on the LAN | Once per device |
+| `device_merged` | `device` and `into` were the same device | On the merge |
+| `link_window` | Measurements of a link over a period, see [measurements.md](measurements.md) | Every 5 min per link |
+| `snmp_sample` | Read of a configured SNMP device, see [measurements.md](measurements.md#snmp-samples) | Every 5 min per device, by default |
+| `throughput` | Optional throughput test, see [measurements.md](measurements.md#observed-application-throughput) | Once a day per target, by default |
+| `health` | State of the probe and its collectors | Every 5 min and on shutdown |
+| `snapshot_page` | Page of the full inventory | Once a day |
 
-Une simple confirmation de présence n'est pas un changement. Tant qu'un appareil est `recent`, sa date `last_seen` n'est mise à jour côté API que par un autre changement ou par l'inventaire quotidien. Quand il cesse de l'être, l'événement porte sa dernière date exacte.
+A mere confirmation of presence is not a change. As long as a device is `recent`, its `last_seen` date is updated on the API side only by another change or by the daily inventory. When it stops being recent, the event carries its exact last date.
 
-Un appareil déjà connu localement à l'activation de la transmission arrive par l'inventaire complet, sans `device_new`.
+A device already known locally when sync is enabled arrives through the full inventory, without `device_new`.
 
 ```json
 {
@@ -70,12 +70,12 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
         "external_ids": [],
         "attributes": {
           "name": {
-            "value": "imprimante",
+            "value": "printer",
             "source": "mdns",
             "confidence": "medium",
             "rule": "mdns-host",
             "observed_at": "2026-01-02T08:04:09Z",
-            "conflicts": [{"value": "accueil", "source": "dns", "confidence": "low"}]
+            "conflicts": [{"value": "reception", "source": "dns", "confidence": "low"}]
           },
           "type": {
             "value": "printer",
@@ -135,7 +135,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
       "type": "snmp_sample",
       "at": "2026-01-02T08:05:02Z",
       "data": {
-        "target": "switch-etage-1",
+        "target": "switch-floor-1",
         "address": "192.168.1.2",
         "mac": "00:11:22:00:00:0c",
         "at": "2026-01-02T08:04:58Z",
@@ -168,7 +168,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
       "data": {
         "target": "internet",
         "path": "internet",
-        "url": "https://debit.exemple.fr/100Mo.bin",
+        "url": "https://speed.example.com/100MB.bin",
         "at": "2026-01-02T08:04:41Z",
         "bytes": 50000000,
         "duration_ms": 4310,
@@ -194,7 +194,7 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
         },
         "collectors": [
           {"name": "capture:eth0", "state": "healthy", "since": "2026-01-02T07:00:00Z", "last_success": "2026-01-02T08:05:01Z"},
-          {"name": "link:siege", "state": "unreachable", "cause": "interface", "since": "2026-01-02T08:01:00Z", "last_success": null}
+          {"name": "link:headquarters", "state": "unreachable", "cause": "interface", "since": "2026-01-02T08:01:00Z", "last_success": null}
         ],
         "queue": {"pending": 4, "rejected": 0},
         "storage": {
@@ -210,60 +210,60 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 }
 ```
 
-### État des collecteurs
+### State of the collectors
 
-- `state` : `healthy`, `partial`, `unreachable`, `denied`, `disabled`, `pending`. `since` date le dernier changement de `state` ou de `cause`.
-- `cause` : code stable, absent si le collecteur est sain ou si la cause n'est pas connue. Pour `link:` et `throughput:`, ce sont les causes de [mesures.md](mesures.md#causes).
+- `state`: `healthy`, `partial`, `unreachable`, `denied`, `disabled`, `pending`. `since` dates the last change of `state` or `cause`.
+- `cause`: stable code, absent if the collector is healthy or if the cause is not known. For `link:` and `throughput:`, these are the causes in [measurements.md](measurements.md#causes).
 
-| `cause` | Sens |
+| `cause` | Meaning |
 |---|---|
-| `permission` | Capacité `CAP_NET_RAW` manquante, ou droit de lecture insuffisant pour le compte |
-| `credentials` | Compte, mot de passe, jeton, certificat de la sonde ou clé d'enrôlement refusés |
-| `file` | Fichier absent, illisible, trop ouvert ou invalide |
-| `interface` | Interface absente, coupée, non Ethernet ou sans adresse dans le segment |
-| `timeout`, `refused`, `reset`, `no_route`, `unreachable` | Échec réseau |
-| `resolution` | Le serveur DNS ne donne pas de réponse valide |
-| `certificate`, `tls` | Certificat du serveur refusé, échec TLS |
-| `protocol`, `http_<statut>`, `redirect` | Réponse illisible ou inattendue, statut HTTP, redirection refusée |
-| `limit` | Limite de la sonde ou du serveur atteinte : résultat tronqué |
-| `not_found` | Élément inconnu du serveur : `base_dn`, API absente du réseau privé |
-| `empty`, `incomplete`, `outdated` | Rien d'exploitable, une partie manque, données trop anciennes |
-| `not_enrolled`, `approval`, `revoked` | Sonde non enrôlée, en attente d'approbation, identité Tailscale révoquée ou expirée |
-| `local` | Autre problème de la sonde ou de sa machine |
+| `permission` | Missing `CAP_NET_RAW` capability, or insufficient read access for the account |
+| `credentials` | Account, password, token, probe certificate or enrollment key refused |
+| `file` | File missing, unreadable, too open or invalid |
+| `interface` | Interface missing, down, not Ethernet or without an address in the segment |
+| `timeout`, `refused`, `reset`, `no_route`, `unreachable` | Network failure |
+| `resolution` | The DNS server gives no valid answer |
+| `certificate`, `tls` | Server certificate refused, TLS failure |
+| `protocol`, `http_<status>`, `redirect` | Unreadable or unexpected answer, HTTP status, redirect refused |
+| `limit` | Limit of the probe or the server reached: truncated result |
+| `not_found` | Item unknown to the server: `base_dn`, API absent from the private network |
+| `empty`, `incomplete`, `outdated` | Nothing usable, a part is missing, data too old |
+| `not_enrolled`, `approval`, `revoked` | Probe not enrolled, waiting for approval, Tailscale identity revoked or expired |
+| `local` | Other problem of the probe or its machine |
 
-**Un code publié ne change jamais de sens, mais de nouveaux codes peuvent apparaître.** Face à un code inconnu, le récepteur se fie à `state`. Le détail lisible n'est pas transmis, car il peut contenir des chemins ou des adresses du site : `probe status` l'affiche sur place.
+**A published code never changes meaning, but new codes may appear.** When faced with an unknown code, the receiver relies on `state`. The readable detail is not sent, because it may contain paths or addresses of the site: `probe status` shows it locally.
 
-### Mesures regroupées et stockage
+### Grouped measurements and storage
 
-- Un `link_window` qui porte `merged` regroupe ce nombre de périodes successives, faute de place sur la sonde. Compteurs, minimum et maximum sont exacts. `median_ns` est la médiane des médianes, `p95_ns` le plus élevé des p95, et `variation_ns` est absent.
-- **Il remplace les périodes du même lien, du même chemin, du même protocole et de la même cible comprises entre `start` et `end`** : certaines ont pu être reçues sans que l'acquittement parvienne à la sonde.
-- `storage.losses` compte ce que la sonde a sacrifié depuis son installation : `link_window`, `snmp_sample`, `throughput`, `health`, `device_state` (suivi d'un inventaire complet), `local_measure`, `observation`, `precision`. `level` vaut `normal`, `high` ou `critical`.
+- A `link_window` that has `merged` groups this number of successive periods, for lack of space on the probe. Counters, minimum and maximum are exact. `median_ns` is the median of the medians, `p95_ns` the highest of the p95 values, and `variation_ns` is absent.
+- **It replaces the periods of the same link, path, protocol and target between `start` and `end`**: some may have been received without the acknowledgment reaching the probe.
+- `storage.losses` counts what the probe has sacrificed since its installation: `link_window`, `snmp_sample`, `throughput`, `health`, `device_state` (followed by a full inventory), `local_measure`, `observation`, `precision`. `level` is `normal`, `high` or `critical`.
 
-### Relevé SNMP
+### SNMP sample
 
-- `snmp_sample` : une lecture d'un équipement configuré. Champs et causes : voir [mesures.md](mesures.md#relevés-snmp). `mac` permet de retrouver l'appareil dans l'inventaire ; elle est absente tant que rien de sûr ne l'identifie.
-- Les compteurs sont des **différences** sur `elapsed_ms`, pas des valeurs cumulées. Un compteur absent est inconnu, jamais nul.
-- Une interface absente de la liste ne fonctionnait pas au moment du relevé, sauf si `truncated` vaut `true`.
-- 256 interfaces au plus par relevé.
-- `printer` et `ups` ne sont présents que pour une imprimante ou un onduleur. 32 consommables au plus.
+- `snmp_sample`: one read of a configured device. Fields and causes: see [measurements.md](measurements.md#snmp-samples). `mac` makes it possible to find the device in the inventory; it is absent as long as nothing reliable identifies it.
+- Counters are **differences** over `elapsed_ms`, not cumulative values. An absent counter is unknown, never zero.
+- An interface absent from the list was not up at the time of the sample, unless `truncated` is `true`.
+- At most 256 interfaces per sample.
+- `printer` and `ups` are present only for a printer or a UPS. At most 32 supplies.
 
-### Test de débit
+### Throughput test
 
-- `mbit_s` décrit un téléchargement, pas la capacité du lien. **Absent si inconnu, jamais nul** : `cause` dit pourquoi.
-- Champs, fins et causes : voir [mesures.md](mesures.md#débit-applicatif-observé).
+- `mbit_s` describes a download, not the capacity of the link. **Absent if unknown, never zero**: `cause` says why.
+- Fields, ends and causes: see [measurements.md](measurements.md#observed-application-throughput).
 
-### État d'un appareil
+### State of a device
 
-- `type`, `state`, attributs, confiance et conflits : mêmes sens que dans `probe inventory --json`, voir le [README](../README.md). `unknown` et `undetermined` sont des résultats normaux, à conserver tels quels.
-- `addresses` : adresses utilisées dans les 24 h précédant `last_seen` et non reprises par un autre appareil.
-- `segment` d'une interface : présent seulement pour une MAC privée.
-- `serial_number`, `switch_port`, `vlan` et `neighbor_addresses` (adresses séparées par des virgules) viennent d'équipements lus par SNMP. `neighbor_addresses` est ce qu'un routeur a retenu : ne pas la confondre avec `addresses`, observées sur le LAN.
-- `truncated` : une liste dépassait sa limite (16 interfaces ou adresses, 32 services). Le reste est omis.
-- Les noms d'instance des services ne sont pas transmis, car ils contiennent souvent un nom de personne. Le nom annoncé par un appareil l'est, et peut aussi en contenir un.
-- `services` contient des types DNS-SD (`_ipp._tcp`) et des types d'appareils UPnP (`upnp:InternetGatewayDevice`). Accepter les types et les attributs inconnus : une version suivante de la sonde peut en ajouter.
-- Une MAC, une IP ou un nom peut se retrouver chez plusieurs clients : ne jamais rapprocher deux appareils de sondes différentes sur ce seul critère.
+- `type`, `state`, attributes, confidence and conflicts: same meanings as in `probe inventory --json`, see the [README](../README.md). `unknown` and `undetermined` are normal results, to be kept as they are.
+- `addresses`: addresses used in the 24 h before `last_seen` and not taken over by another device.
+- `segment` of an interface: present only for a private MAC.
+- `serial_number`, `switch_port`, `vlan` and `neighbor_addresses` (comma-separated addresses) come from devices read through SNMP. `neighbor_addresses` is what a router remembered: do not confuse it with `addresses`, observed on the LAN.
+- `truncated`: a list exceeded its limit (16 interfaces or addresses, 32 services). The rest is omitted.
+- Service instance names are not sent, because they often contain a person's name. The name announced by a device is sent, and may also contain one.
+- `services` contains DNS-SD types (`_ipp._tcp`) and UPnP device types (`upnp:InternetGatewayDevice`). Accept unknown types and attributes: a later version of the probe may add some.
+- A MAC, an IP or a name may be found at several customers: never match two devices from different probes on this criterion alone.
 
-### Inventaire complet
+### Full inventory
 
 ```json
 {
@@ -304,22 +304,22 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 }
 ```
 
-- 100 appareils et environ 128 Kio par page. Les pages d'un même `snapshot` ont des `seq` consécutifs et peuvent arriver dans plusieurs lots.
-- **Un inventaire incomplet n'autorise aucune suppression.** Les appareils des pages reçues peuvent être utilisés tout de suite.
-- Une fois les pages 1 à `pages` reçues, un appareil absent de toutes et dont le dernier état connu a un `seq` inférieur à celui de la page 1 n'existe plus pour la sonde. Il est conseillé de l'archiver plutôt que de l'effacer.
-- La sonde ne prépare pas de nouvel inventaire tant que le précédent n'est pas entièrement acquitté.
+- 100 devices and about 128 KiB per page. The pages of one `snapshot` have consecutive `seq` numbers and may arrive in several batches.
+- **An incomplete inventory authorizes no deletion.** The devices of the received pages can be used immediately.
+- Once pages 1 to `pages` have been received, a device absent from all of them and whose last known state has a `seq` lower than that of page 1 no longer exists for the probe. Archiving it rather than erasing it is recommended.
+- The probe does not prepare a new inventory until the previous one is fully acknowledged.
 
-## Règles de réception
+## Reception rules
 
-1. **Déduplication** : un `id` déjà traité est acquitté de nouveau, sans autre effet. Conserver les `id` au moins 30 jours.
-2. **Désordre** : pour un appareil, ignorer (mais acquitter) un état dont le `seq` est inférieur ou égal au dernier appliqué, à celui de sa fusion, ou inférieur à la page 1 du dernier inventaire complet. Même principe pour `health`.
-3. **Fusion** : `device` disparaît au profit de `into`. Rattacher son historique, car son UUID a pu être déjà enregistré.
-4. **Flux** : les `seq` ne se comparent qu'au sein d'un même `stream`. À l'arrivée d'un nouveau flux, considérer tous les états connus comme plus anciens. La sonde change de flux quand sa base a été restaurée d'une sauvegarde, puis envoie un inventaire complet.
-5. **Acquittement** : n'acquitter un événement qu'après l'avoir enregistré durablement. La sonde l'efface aussitôt.
+1. **Deduplication**: an `id` already processed is acknowledged again, without any other effect. Keep the `id` values for at least 30 days.
+2. **Disorder**: for a device, ignore (but acknowledge) a state whose `seq` is lower than or equal to the last one applied or to that of its merge, or lower than page 1 of the last complete inventory. The same principle applies to `health`.
+3. **Merge**: `device` disappears in favor of `into`. Attach its history, because its UUID may already have been recorded.
+4. **Stream**: `seq` numbers are only comparable within one `stream`. When a new stream arrives, consider all known states as older. The probe changes stream when its database has been restored from a backup, then sends a full inventory.
+5. **Acknowledgment**: acknowledge an event only after recording it durably. The probe erases it immediately.
 
-## Réponse
+## Response
 
-`200`, `Content-Type: application/json`, sans compression, avec le résultat par événement :
+`200`, `Content-Type: application/json`, without compression, with the result per event:
 
 ```json
 {
@@ -329,33 +329,33 @@ Un appareil déjà connu localement à l'activation de la transmission arrive pa
 }
 ```
 
-- Un événement non cité reste dans la file et sera renvoyé : l'acquittement partiel est donc permis. La sonde attend alors l'envoi périodique suivant. Une réponse qui ne cite aucun événement est traitée comme une panne.
-- `rejected` est définitif : l'événement est isolé sur la sonde, signalé par `probe status` et jamais renvoyé. Codes admis : `invalid`, `unsupported_type`, `too_large`. Pour un problème passager, ne pas citer l'événement.
-- La sonde refuse en bloc, sans rien effacer, une réponse qui cite un événement non envoyé ou deux fois le même, ou qui contient un code inconnu, un champ inconnu ou répété. Une réponse ne peut donc transporter ni commande, ni URL, ni configuration.
-- Taille maximale : 128 Kio.
+- An event that is not listed stays in the queue and will be sent again: partial acknowledgment is therefore allowed. The probe then waits for the next periodic send. A response that lists no event is treated as a failure.
+- `rejected` is final: the event is isolated on the probe, reported by `probe status` and never sent again. Accepted codes: `invalid`, `unsupported_type`, `too_large`. For a temporary problem, do not list the event.
+- The probe refuses as a whole, without erasing anything, a response that lists an event that was not sent or the same one twice, or that contains an unknown code, or an unknown or repeated field. A response can therefore carry neither command, nor URL, nor configuration.
+- Maximum size: 128 KiB.
 
-Erreurs portant sur toute la requête, sans effacement côté sonde :
+Errors concerning the whole request, without anything erased on the probe side:
 
-| Statut | Sens | Conduite de la sonde |
+| Status | Meaning | Behavior of the probe |
 |---|---|---|
-| `400` | Lot illisible, version non prise en charge ou `probe_uuid` différent | Défaut signalé, nouvel essai après une heure |
-| `401`, `403` | Authentification refusée ou révoquée | Défaut signalé. Nouvel essai après 6 h, au redémarrage, ou dans les 5 min si les fichiers d'identification changent |
-| `409` | Le flux contient des `seq` déjà utilisés par d'autres événements | Nouveau flux, nouvel essai après 30 s, puis inventaire complet |
-| `413` | Lot trop gros | Lots deux fois plus petits. Un événement refusé seul est isolé, comme un rejet `too_large`, à raison d'un par essai |
-| `429`, `503` | Limitation ou indisponibilité | `Retry-After` respecté, entre 30 s et une heure. Absent : comme ci-dessous |
-| Autre, dont toute redirection | Imprévu | Nouvel essai après 30 s, délai doublé à chaque échec jusqu'à une heure |
+| `400` | Unreadable batch, unsupported version or different `probe_uuid` | Fault reported, new attempt after one hour |
+| `401`, `403` | Authentication refused or revoked | Fault reported. New attempt after 6 h, on restart, or within 5 min if the credential files change |
+| `409` | The stream contains `seq` numbers already used by other events | New stream, new attempt after 30 s, then full inventory |
+| `413` | Batch too large | Batches half the size. An event refused alone is isolated, like a `too_large` rejection, one per attempt |
+| `429`, `503` | Rate limiting or unavailability | `Retry-After` respected, between 30 s and one hour. If absent, as below |
+| Other, including any redirect | Unexpected | New attempt after 30 s, delay doubled on each failure up to one hour |
 
-Chaque délai est allongé au hasard d'un quart au plus, pour que les sondes ne reviennent pas toutes ensemble. Une requête sans réponse complète est abandonnée après une minute. Un certificat client refusé pendant la négociation TLS est traité comme un `401`, ou comme une simple coupure si la connexion se ferme avant que la sonde lise le refus. Un `401` ou un `403` donne donc un diagnostic plus sûr.
+Each delay is randomly extended by up to a quarter, so that the probes do not all come back together. A request without a complete response is abandoned after one minute. A client certificate refused during the TLS negotiation is treated as a `401`, or as a simple disconnection if the connection closes before the probe reads the refusal. A `401` or `403` therefore gives a more reliable diagnosis.
 
-L'API devrait répondre `409` si un `seq` déjà traité dans ce flux arrive avec un autre `id`.
+The API should answer `409` if a `seq` already processed in this stream arrives with another `id`.
 
 ## Volumes
 
-Mesurés avec des données synthétiques, plus régulières et donc mieux compressées que des données réelles :
+Measured with synthetic data, more regular and therefore better compressed than real data:
 
-| Contenu | Brut | Compressé |
+| Content | Raw | Compressed |
 |---|---|---|
-| Lot courant : santé et 10 liens | 5,6 Ko | 0,9 Ko |
-| Inventaire complet de 1 000 appareils, 10 pages | 512 Ko | 35 Ko |
+| Ordinary batch: health and 10 links | 5.6 KB | 0.9 KB |
+| Full inventory of 1,000 devices, 10 pages | 512 KB | 35 KB |
 
-Pour 1 000 sondes bien étalées : 3 à 4 requêtes par seconde en moyenne. Après une panne de l'API, chaque sonde vide sa file par lots successifs. Une journée de panne représente environ 3 200 événements par sonde avec 10 liens, soit 7 lots, donc 7 000 requêtes pour 1 000 sondes. L'API peut étaler cette reprise avec `429` et `Retry-After`.
+For 1,000 well-spread probes: 3 to 4 requests per second on average. After an API failure, each probe drains its queue in successive batches. One day of failure represents about 3,200 events per probe with 10 links, or 7 batches, therefore 7,000 requests for 1,000 probes. The API can spread this recovery with `429` and `Retry-After`.

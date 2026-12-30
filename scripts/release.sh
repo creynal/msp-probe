@@ -37,7 +37,7 @@ install -m 0755 dist/probe-linux-amd64 dist/probe-linux-arm64 "$out"
 mkdir "$out/deploy"
 install -m 0755 deploy/probe-rmm.sh "$out/deploy"
 install -m 0644 deploy/export-dhcp-windows.ps1 "$out/deploy"
-cp -r examples docs README.md "$out"
+cp -r examples docs README.md LICENSE "$out"
 {
 	echo "version: $version"
 	echo "revision: $revision"
@@ -61,7 +61,7 @@ cp -r examples docs README.md "$out"
 			cat "$f"
 		done <<<"$files"
 	done
-} >"$out/LICENCES-TIERCES.txt"
+} >"$out/THIRD-PARTY-LICENSES.txt"
 
 chmod -R u=rwX,go=rX "$out"
 (cd "$out" && find . -type f -not -name SHA256SUMS -printf '%P\n' | sort | xargs -d '\n' sha256sum >SHA256SUMS)

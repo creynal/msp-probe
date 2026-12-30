@@ -58,7 +58,7 @@ func TestObserveThroughput(t *testing.T) {
 }
 
 func TestDownloadTargets(t *testing.T) {
-	cfg, err := config.Load("../../examples/debit.toml")
+	cfg, err := config.Load("../../examples/throughput.toml")
 	if err != nil {
 		t.Fatal(err)
 	}

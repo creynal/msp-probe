@@ -1,0 +1,137 @@
+# Installation and upgrade through the RMM
+
+64-bit Debian or Ubuntu with systemd. All commands run as root. The probe never downloads updates.
+
+## Archive
+
+`scripts/release.sh <version>` produces `dist/release/probe-<version>.tar.gz` and its SHA-256 checksum, from the last commit. It refuses to run if uncommitted changes remain. Two runs on the same commit, with the same Go version, give a bit-for-bit identical archive.
+
+| Content | Use |
+|---|---|
+| `probe-linux-amd64`, `probe-linux-arm64` | Programs, without dependencies |
+| `deploy/probe-rmm.sh` | Upgrade and rollback |
+| `deploy/export-dhcp-windows.ps1` | Optional, see [windows-dhcp-import.md](windows-dhcp-import.md) |
+| `examples/`, `docs/`, `README.md` | Configurations and procedures |
+| `LICENSE` | License of the probe (AGPL) |
+| `THIRD-PARTY-LICENSES.txt` | Licenses of the components compiled into the programs, to be kept with them |
+| `VERSION`, `SHA256SUMS` | Commit, compiler, checksum of each file |
+
+On receipt, then for each delivered file:
+
+```sh
+sha256sum -c probe-1.0.0.tar.gz.sha256
+tar -xzf probe-1.0.0.tar.gz && cd probe-1.0.0 && sha256sum -c SHA256SUMS
+```
+
+**Signature**: a checksum delivered next to the archive detects a copy error, not a substitution. The MSP's release tooling therefore signs `probe-<version>.tar.gz.sha256`, with a key kept outside this repository and outside the RMM. The RMM verifies this signature before any deployment, then gives `probe-rmm.sh` the checksum read from `SHA256SUMS`.
+
+## Files
+
+| Path | Content | Permissions |
+|---|---|---|
+| `/usr/local/bin/probe` | Program | root, 0755 |
+| `/etc/probe/config.toml` | Configuration, without secrets | root:probe, 0640 |
+| `/etc/probe/` | Certificate, key or token of the probe | key and token: probe, 0600 |
+| `/etc/probe/dhcp-windows.csv` | Optional: [exported leases](windows-dhcp-import.md) | root:probe, 0640 |
+| `/var/lib/probe/` | Database, identity of the probe and of the private network | probe, 0700 |
+| `/etc/systemd/system/probe.service` | Unit, replaced on each installation | root, 0644 |
+| `/var/backups/probe/` | Last two backups, **with the identity of the probe** | root, 0700 |
+
+The log is in journald: `journalctl -u probe.service`.
+
+## First installation
+
+1. Deliver the binary for the right architecture and check its SHA-256 checksum.
+2. Prepare the configuration. `storage.state_dir` must remain `/var/lib/probe`.
+3. For sync, the AD directory or SNMP, first put the secrets in `/etc/probe/`. The installation corrects their permissions.
+4. Install, then start:
+
+```sh
+./probe install --config site.toml
+systemctl start probe.service
+probe status
+```
+
+`probe install` creates the `probe` account, puts the files in place and enables the service at boot. Running it again changes nothing if everything is already correct. It neither starts nor restarts the service.
+
+The enrollment key is then delivered as described in [tailnet.md](tailnet.md). **Never clone a machine on which the probe has already started**: two probes would have the same identity.
+
+## Changing the configuration
+
+```sh
+probe check-config --config new.toml && probe install --config new.toml && systemctl restart probe.service
+```
+
+## Upgrade
+
+[deploy/probe-rmm.sh](../deploy/probe-rmm.sh) is to be delivered by the RMM with the new binary, both taken from the archive:
+
+```sh
+probe-rmm.sh upgrade ./probe-linux-arm64 <expected sha256>
+```
+
+It checks the checksum, architecture, configuration and disk space before stopping the service. It then backs up the state, replaces the binary and waits for a heartbeat. If the new version does not work, it puts the previous one back in service. The configuration, UUID, certificates and Tailscale identity are kept.
+
+| Code | Meaning |
+|---|---|
+| 0 | Succeeded |
+| 1 | Failed, previous version in service |
+| 2 | Refused, service unchanged |
+| 3 | Intervention required. The message gives the backup |
+
+A degraded state, for example an unreachable API, does not cancel the upgrade: check `probe status` afterwards.
+
+The checksum must come from a source separate from the binary. Signing is the job of the MSP's release tooling, and no signing key goes into this repository.
+
+## Rollback
+
+```sh
+probe-rmm.sh rollback
+```
+
+It restores the binary, unit and configuration from before the last upgrade. If the old version can read the current database, nothing is lost. Otherwise the backed-up database is restored: the data collected since then remains in `replaced/`, inside the backup, but is no longer in the inventory.
+
+After such a restoration in `sync` mode, events already sent may be sent again with the same identifier, which the [contract](ingestion.md) allows for. Sequence numbers may also be reused: the API then answers `409`, and the probe changes stream and sends a full inventory again.
+
+## Monitoring
+
+- `probe status --json`: code 0 healthy, 4 problem reported, 1 database unreadable or service never started.
+- `probe diagnostics`: interfaces, rights, counters and visibility limits, without any secret or device name. Same codes. Also useful when the database is unreadable.
+
+Both run as root or under the `probe` account.
+
+### Codes for the RMM
+
+With `--json`, each element of `problems` and `limits` has `code`, `subject`, `cause` and `message`. **A program reads the first three. `message` is meant for people and may change.** A published code never changes meaning, and new ones may appear. `schema_version` is `2`.
+
+| `code` of a problem | `subject` | `cause` |
+|---|---|---|
+| `service_never_ran`, `service_stopped`, `service_silent`, `clock_inconsistent` | | |
+| `collector_failed` | Collector, for example `capture:eth0` or `directory` | See the [contract](ingestion.md#state-of-the-collectors) |
+| `capture_silent`: no frame received | Collector | |
+| `events_rejected` | | |
+| `disk_full`, `storage_high`, `storage_critical` | | |
+| `data_lost` | Kind of loss, see `storage.losses` | |
+| `database_unreadable` | | |
+| `interface_unusable` | Interface | `missing`, `down`, `unsupported` |
+| `file_unusable` | Role of the file | `missing`, `unreadable`, `exposed` (accessible to other accounts), `invalid` |
+
+The role of a file is its configuration key: `sync.client_key`, `directory.password_file`, `snmp:<name>.community_file`, `dhcp_windows.file`. There are also `state_dir` and `enrollment_key`.
+
+| `code` of a limit | `subject` |
+|---|---|
+| `captured_vlans_only`, `unseen_exchanges`, `no_discovery`, `arp_ipv4_only`, `no_reverse_dns`, `directory_not_presence`, `lease_not_presence` | |
+| `segment_unchecked` | Segment |
+| `snmp_clear_text`, `throughput_not_capacity` | Target |
+
+## Disk space
+
+At most 500 MB by default for `/var/lib/probe`, adjustable with `storage.max_megabytes`. Allow extra room for the two upgrade backups. Retention is detailed in the [README](../README.md). The probe reduces its collection when less than 64 MiB remain on the disk and resumes by itself afterwards.
+
+## Service isolation
+
+Account without privileges, `CAP_NET_RAW` as the only capability, read-only file system except `/var/lib/probe`, filtered system calls, at most 256 MB of memory. After a configuration error (code 3), systemd does not restart the service. To adapt the unit: `systemctl edit probe.service`.
+
+## Uninstallation
+
+`systemctl disable --now probe.service`, then delete the files listed in "Files" and the `probe` account. Also revoke the probe on the API side and in Tailscale.

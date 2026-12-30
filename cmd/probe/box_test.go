@@ -92,7 +92,7 @@ func replaySite(t *testing.T, site string) {
 	dir := t.TempDir()
 	state := filepath.Join(dir, "state")
 	configPath := filepath.Join(dir, "config.toml")
-	example, err := os.ReadFile("../../examples/box-seule.toml")
+	example, err := os.ReadFile("../../examples/box-only.toml")
 	if err != nil {
 		t.Fatal(err)
 	}

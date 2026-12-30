@@ -1,948 +1,911 @@
-# Progression
+# Progress
 
-Statuts : `à faire`, `en cours`, `à vérifier sur Linux`, `bloquée`, `validée`.
+Phases P00 to P22 are validated. P23 remains to be verified on real hardware, see [qualification.md](qualification.md#open-checks).
 
-| Phase | Statut |
+The documentation and examples were renamed and translated on 2026-12-30. Older entries use the current names.
+
+## P00 — Initialization (2026-12-27)
+
+**Platform**: Ubuntu 24.04.5 LTS, native AMD64. Go 1.27.5 (official archive), gcc 13.3.0, GNU Make 4.3.
+
+| Command run | Result |
 |---|---|
-| P00 | validée |
-| P01 | validée |
-| P02 | validée |
-| P03 | validée |
-| P04 | validée |
-| P05 | validée |
-| P06 | validée |
-| P07 | validée |
-| P08 | validée |
-| P09 | validée |
-| P10 | validée |
-| P11 | validée |
-| P12 | validée |
-| P13 | validée |
-| P14 | validée |
-| P15 | validée |
-| P16 | validée |
-| P17 | validée |
-| P18 | validée |
-| P19 | validée |
-| P20 | validée |
-| P21 | validée |
-| P22 | validée |
-| P23 | à vérifier sur Linux |
+| `make -j4 check` | Passed: gofmt, `go mod verify`, `go mod tidy -diff`, vet (native, Linux AMD64 and ARM64), tests with `CGO_ENABLED=0`, `-race` tests |
+| `make -j2 build-linux` | Passed: two static ELF files, x86-64 and ARM aarch64, about 2.4 MB each |
+| `probe version` and `probe help` (AMD64) | Code 0 |
+| `probe --bogus` and `probe version --bogus` (AMD64) | Rejected, code 2 |
+| `strace -f -e trace=network` on `version` and `help` | No network system call |
 
-## P00 — Initialisation (2026-12-27)
+**Decisions**
 
-**Plateforme** : Ubuntu 24.04.5 LTS, AMD64 natif. Go 1.27.5 (archive officielle), gcc 13.3.0, GNU Make 4.3.
+- Module `github.com/creynal/msp-probe`, minimum version Go 1.27.0.
+- Exit codes 0, 1 and 2, described in the README.
+- No external dependency, so no `go.sum` yet.
 
-| Commande exécutée | Résultat |
+**Missing tests**
+
+- ARM64 deliverable built but never run. An ARM64 machine is needed.
+- Development and tests not run on a Mac.
+
+**Blockers**: none.
+
+## P01 — Strict TOML configuration (2026-12-27)
+
+**Platform**: same as P00.
+
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi : gofmt, `go mod verify`, `go mod tidy -diff`, vet (natif, Linux AMD64 et ARM64), tests avec `CGO_ENABLED=0`, tests `-race` |
-| `make -j2 build-linux` | Réussi : deux ELF statiques, x86-64 et ARM aarch64, environ 2,4 Mo chacun |
-| `probe version` et `probe help` (AMD64) | Code 0 |
-| `probe --bogus` et `probe version --bogus` (AMD64) | Refusés, code 2 |
-| `strace -f -e trace=network` sur `version` et `help` | Aucun appel système réseau |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: two static ELF files, about 4.0 MB (AMD64) and 3.8 MB (ARM64) |
+| `probe check-config --config examples/box-only.toml` (AMD64) | Accepted without AD, SNMP or API, code 0 |
+| `check-config` with unknown key, forbidden range, invalid duration (AMD64) | Rejected, code 3 |
+| `strace -f -e trace=network` on `check-config` | No network system call |
 
-**Décisions**
+**Decisions**
 
-- Module `github.com/creynal/msp-probe`, version minimale Go 1.27.0.
-- Codes de sortie 0, 1 et 2, décrits dans le README.
-- Aucune dépendance externe, donc pas encore de `go.sum`.
+- `github.com/pelletier/go-toml/v2` v2.4.3: MIT license, no transitive dependency.
+- Exit code 3 for an unreadable or invalid configuration.
+- `mode = "local"` mandatory and the only accepted value until sync exists.
+- Segments limited to RFC 1918 and `fc00::/7`. 100.64.0.0/10 is rejected because Tailscale uses it.
+- The keys of future modules are rejected as long as the module does not exist.
 
-**Tests manquants**
+**Limits**
 
-- Livrable ARM64 compilé mais jamais exécuté. Une machine ARM64 est nécessaire.
-- Développement et tests non exécutés sur Mac.
+- A LAN with public addresses (IPv4 or global IPv6) cannot be declared as a segment.
+- go-toml ignores the case of key names: `Mode` is accepted as `mode`.
 
-**Blocages** : aucun.
+**Missing tests**: ARM64 deliverable not run, no test on a Mac.
 
-## P01 — Configuration TOML stricte (2026-12-27)
+**Blockers**: none.
 
-**Plateforme** : identique à P00.
+## P02 — SQLite, migrations and probe state (2026-12-27)
 
-| Commande exécutée | Résultat |
+**Platform**: same as P00.
+
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : deux ELF statiques, environ 4,0 Mo (AMD64) et 3,8 Mo (ARM64) |
-| `probe check-config --config examples/box-seule.toml` (AMD64) | Accepté sans AD, SNMP ni API, code 0 |
-| `check-config` avec clé inconnue, plage interdite, durée invalide (AMD64) | Refusés, code 3 |
-| `strace -f -e trace=network` sur `check-config` | Aucun appel système réseau |
+| `make -j2 check build-linux` | Passed, `-race` tests included |
+| `go test -count=1 -v ./internal/store` | 9 tests passed: creation, reopening, stable UUID, migration replayed, migration failing then resumed, transaction cancelled (error, cancelled context, panic), second writer refused, damaged or newer database refused |
+| `go test -c ./internal/store` with `CGO_ENABLED=0` | Linked successfully for Linux AMD64, Linux ARM64 and macOS ARM64 |
 
-**Décisions**
+**Decisions**
 
-- `github.com/pelletier/go-toml/v2` v2.4.3 : licence MIT, aucune dépendance transitive.
-- Code de sortie 3 pour une configuration illisible ou invalide.
-- `mode = "local"` obligatoire et seule valeur admise jusqu'à la synchronisation.
-- Segments limités à RFC 1918 et `fc00::/7`. 100.64.0.0/10 est refusé car utilisé par Tailscale.
-- Les clés des modules futurs sont refusées tant que le module n'existe pas.
+- `modernc.org/sqlite` v1.64.0 (BSD-3-Clause), dependencies under permissive licenses. UUID v4 from the standard library.
+- Schema version in `PRAGMA user_version`, committed in the same transaction as the migration.
+- Only the `probe_state` table exists. The others will be created by the phase that uses them.
+- `synchronous=NORMAL`. The identity is forced to disk as soon as it is created, before any use.
 
-**Limites**
+**Limits**
 
-- LAN en adresses publiques (IPv4 ou IPv6 globales) non déclarable comme segment.
-- go-toml ignore la casse des noms de clés : `Mode` est accepté comme `mode`.
+- No command opens the database yet. The delivered binaries therefore do not include SQLite: their size will increase in P03.
+- The backup before an incompatible migration will be added with the first migration of this kind.
+- Abrupt stop and power cut not tested: planned in P16 and on Raspberry Pi 4.
 
-**Tests manquants** : livrable ARM64 non exécuté, aucun test sur Mac.
+**Missing tests**: ARM64 and macOS built but not run.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-## P02 — SQLite, migrations et état de sonde (2026-12-27)
+## P03 — Observations, matching and JSON inventory (2026-12-27)
 
-**Plateforme** : identique à P00.
+**Platform**: same as P00.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j2 check build-linux` | Réussi, tests `-race` compris |
-| `go test -count=1 -v ./internal/store` | 9 tests réussis : création, réouverture, UUID stable, migration rejouée, migration en échec puis reprise, transaction annulée (erreur, contexte annulé, panique), second écrivain refusé, base endommagée ou plus récente refusée |
-| `go test -c ./internal/store` avec `CGO_ENABLED=0` | Édition de liens réussie pour Linux AMD64, Linux ARM64 et macOS ARM64 |
+| `make -j2 check build-linux` | Passed, `-race` tests included |
+| `internal/inventory` tests | Reassigned or duplicate IP, same IP on two segments, private MAC, dual interface, docking station, duplicate name, attribute conflicts, invalid inputs, identical restart |
+| `probe inventory --json` (AMD64, synthetic set) | Expected JSON, service open or stopped, no network call according to `strace` |
+| Same command, 1,000 synthetic devices (AMD64) | 0.06 s, 20 MB of RSS. 2,000 observations written in 0.87 s in one transaction |
+| Size of the deliverables with SQLite | 12.1 MB (AMD64), 11.6 MB (ARM64) |
 
-**Décisions**
+**Decisions**
 
-- `modernc.org/sqlite` v1.64.0 (BSD-3-Clause), dépendances sous licences permissives. UUID v4 par la bibliothèque standard.
-- Version de schéma dans `PRAGMA user_version`, validée dans la même transaction que la migration.
-- Seule la table `probe_state` existe. Les autres seront créées par la phase qui les utilise.
-- `synchronous=NORMAL`. L'identité est forcée sur disque dès sa création, avant tout usage.
+- An observation without a MAC or a strong identifier is rejected.
+- A merge keeps the oldest device. The other UUID stays in the database with `merged_into`, useful for sync.
+- One row per value and per source, with first and last dates. No row per packet.
+- Scope of a universal MAC: the site. Scope of a private MAC and of an IP: the segment.
 
-**Limites**
+**Limits**
 
-- Aucune commande n'ouvre encore la base. Les binaires livrés n'embarquent donc pas SQLite : leur taille augmentera en P03.
-- La sauvegarde avant migration incompatible sera ajoutée avec la première migration de ce type.
-- Arrêt brutal et coupure de courant non testés : prévus en P16 et sur Raspberry Pi 4.
+- Docking station: an observation based on the MAC alone is attributed to the last identified device. `shared` indicates it.
+- A name that returns to its old value (A, B, then A) is still reported as a conflict.
+- A merge cannot be undone.
+- Explicit `unknown`, device type and freshness states: P06 and P09.
 
-**Tests manquants** : ARM64 et macOS compilés mais non exécutés.
+**Missing tests**: ARM64 and macOS not run. Measurements to be repeated on Raspberry Pi 4.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-## P03 — Observations, rapprochement et inventaire JSON (2026-12-27)
+## P04 — In-memory ARP and DHCP decoders (2026-12-27)
 
-**Plateforme** : identique à P00.
+**Platform**: same as P00. Synthetic frames only.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j2 check build-linux` | Réussi, tests `-race` compris |
-| Tests `internal/inventory` | IP réattribuée ou dupliquée, même IP sur deux segments, MAC privée, double interface, station d'accueil, nom dupliqué, conflits d'attributs, entrées invalides, redémarrage à l'identique |
-| `probe inventory --json` (AMD64, jeu synthétique) | JSON attendu, service ouvert ou arrêté, aucun appel réseau selon `strace` |
-| Même commande, 1 000 appareils synthétiques (AMD64) | 0,06 s, 20 Mo de RSS. 2 000 observations écrites en 0,87 s dans une transaction |
-| Taille des livrables avec SQLite | 12,1 Mo (AMD64), 11,6 Mo (ARM64) |
+| `make -j2 check build-linux` | Passed, `-race` tests included |
+| `internal/decode` tests | Valid frames, truncated at every possible length, absent or malformed options, device with a fixed IP, offer, refusal and assignment. Coverage 93.8% |
+| `go test -run '^$' -fuzz '^FuzzFrame$' -fuzztime 25s ./internal/decode` | 208,988 runs, no failure |
 
-**Décisions**
+**Decisions**
 
-- Une observation sans MAC ni identifiant fort est refusée.
-- La fusion conserve l'appareil le plus ancien. L'autre UUID reste en base avec `merged_into`, utile à la synchronisation.
-- Une ligne par valeur et par source, avec première et dernière dates. Aucune ligne par paquet.
-- Portée d'une MAC universelle : le site. Portée d'une MAC privée et d'une IP : le segment.
+- Decoders written with the standard library, without any added dependency.
+- A DHCP assignment is documentary information (`dhcp_lease`), never a presence. An offer is not recorded.
+- Vendor class and requested options are kept as they are. The P06 rules will deduce the OS from them.
+- An inconsistent frame is rejected as a whole, for example an ARP sender different from the Ethernet sender.
 
-**Limites**
+**Limits**
 
-- Station d'accueil : une observation par la seule MAC est attribuée au dernier appareil identifié. `shared` le signale.
-- Un nom qui revient à son ancienne valeur (A, B, puis A) reste signalé comme conflit.
-- Une fusion ne peut pas être annulée.
-- `unknown` explicite, type d'appareil et états de fraîcheur : P06 et P09.
+- Relayed messages, 802.1Q frames and fragmented DHCP ignored.
+- IP and UDP checksums not verified.
+- Proxy ARP: the relayed addresses are attributed to the router.
+- The duration of the lease is not kept.
+- A device behind a Wi-Fi repeater that rewrites the Ethernet sender without rewriting ARP is rejected, therefore invisible through ARP. To be observed in the lab in P07.
 
-**Tests manquants** : ARM64 et macOS non exécutés. Mesures à refaire sur Raspberry Pi 4.
+**Missing tests**: real frames (P07), ARM64 and macOS not run.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-## P04 — Décodeurs ARP et DHCP en mémoire (2026-12-27)
+## P05 — Passive mDNS/DNS-SD and NDP (2026-12-27)
 
-**Plateforme** : identique à P00. Trames synthétiques uniquement.
+**Platform**: same as P00. Synthetic frames only.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j2 check build-linux` | Réussi, tests `-race` compris |
-| Tests `internal/decode` | Trames valides, tronquées à chaque longueur possible, options absentes ou malformées, appareil à IP fixe, offre, refus et attribution. Couverture 93,8 % |
-| `go test -run '^$' -fuzz '^FuzzFrame$' -fuzztime 25s ./internal/decode` | 208 988 exécutions, aucun échec |
+| `make -j2 check build-linux` | Passed, `-race` tests included |
+| `internal/decode` tests | Printer, printers shared by a server, IPv6 mobile with a private MAC, malformed names, malicious DNS compression, size limits, truncation at every length. Coverage 93.8% |
+| `FuzzFrame` fuzzing, 20 s | 185,512 runs, no failure |
+| `FuzzPayloads` fuzzing, 20 s | 218,593 runs, no failure |
 
-**Décisions**
+**Decisions**
 
-- Décodeurs écrits avec la bibliothèque standard, sans dépendance ajoutée.
-- Une attribution DHCP est une information documentaire (`dhcp_lease`), jamais une présence. Une offre n'est pas enregistrée.
-- Classe fournisseur et options demandées sont conservées telles quelles. L'OS en sera déduit par les règles de P06.
-- Une trame incohérente est refusée en entier, par exemple un émetteur ARP différent de l'émetteur Ethernet.
+- Internal DNS parser: DNS-SD names contain dots, which common libraries do not distinguish from separators. Limits: 256 records per message, 255 bytes per name.
+- Name and services attributed only if an address record matches the source IP.
+- `device_services` table added (migration 3). Roles become a list, because a box has several.
+- Properties kept: `ty`, `usb_mfg`, `usb_mdl`, `rp`, `model`, `md`.
 
-**Limites**
+**Limits**
 
-- Messages relayés, trames 802.1Q et DHCP fragmenté ignorés.
-- Sommes de contrôle IP et UDP non vérifiées.
-- Proxy ARP : les adresses relayées sont attribuées au routeur.
-- La durée du bail n'est pas conservée.
-- Un appareil derrière un répéteur Wi-Fi qui réécrit l'émetteur Ethernet sans réécrire l'ARP est refusé, donc invisible par ARP. À observer en laboratoire en P07.
+- An mDNS response without an address record gives only presence.
+- Unicast mDNS, IPv6 extension headers and fragments ignored.
+- Temporary IPv6 addresses accumulate until the purge planned in P16.
+- ICMPv6 checksum not verified.
 
-**Tests manquants** : trames réelles (P07), ARM64 et macOS non exécutés.
+**Missing tests**: real frames (P07), ARM64 and macOS not run.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-## P05 — mDNS/DNS-SD et NDP passif (2026-12-27)
+## P06 — Classification, freshness and "box only" replay (2026-12-27)
 
-**Plateforme** : identique à P00. Trames synthétiques uniquement.
+**Platform**: same as P00. Synthetic frames only.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j2 check build-linux` | Réussi, tests `-race` compris |
-| Tests `internal/decode` | Imprimante, imprimantes partagées par un serveur, mobile IPv6 à MAC privée, noms malformés, compression DNS piégée, limites de taille, troncature à chaque longueur. Couverture 93,8 % |
-| Fuzzing `FuzzFrame`, 20 s | 185 512 exécutions, aucun échec |
-| Fuzzing `FuzzPayloads`, 20 s | 218 593 exécutions, aucun échec |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: 12.2 MB (AMD64), 11.7 MB (ARM64) |
+| `TestBoxReplay` (`cmd/probe`) | 19 frames replayed up to the CLI with a restart in the middle: 9 devices, JSON identical to the reference. Second replay without effect |
+| `internal/inventory` tests | 27 rule cases, contradictory clues, freshness thresholds. Coverage 91.7% |
+| `FuzzFrame` then `FuzzPayloads` fuzzing, 20 s each, in parallel | 52,323 and 32,553 runs, no failure |
 
-**Décisions**
+**Result on the reference set**: 4 types found (box, printer, IP phone, Mac), 5 expected `unknown` (Windows PC, Android mobile, print server, unknown equipment, silent device). No wrong type.
 
-- Analyseur DNS interne : les noms DNS-SD contiennent des points, que les bibliothèques courantes ne distinguent pas des séparateurs. Limites : 256 enregistrements par message, 255 octets par nom.
-- Nom et services attribués seulement si un enregistrement d'adresse correspond à l'IP source.
-- Table `device_services` ajoutée (migration 3). Les rôles deviennent une liste, car une box en cumule plusieurs.
-- Propriétés conservées : `ty`, `usb_mfg`, `usb_mdl`, `rp`, `model`, `md`.
+**Decisions**
 
-**Limites**
+- Rules applied on reading, nothing deduced is stored. `rules_version` identifies the version of the rules.
+- A Windows PC remains `unknown` with the Windows OS: its DHCP class is also that of servers.
+- Two equally reliable types give `unknown`, with both clues kept.
+- Correction of P05: a router advertisement with zero lifetime no longer gives the `ipv6_router` role.
 
-- Une réponse mDNS sans enregistrement d'adresse ne donne que la présence.
-- mDNS unicast, en-têtes d'extension IPv6 et fragments ignorés.
-- Les adresses IPv6 temporaires s'accumulent jusqu'à la purge prévue en P16.
-- Somme de contrôle ICMPv6 non vérifiée.
+**Limits**
 
-**Tests manquants** : trames réelles (P07), ARM64 et macOS non exécutés.
+- `dhcp_parameters` is not used yet: known lists must be verified on real frames (P07).
+- Vendor not deduced from the MAC prefix: no embedded table.
+- Rules exist only for a few families. The other types will come only from new rules or managed sources.
+- `state` does not take a stopped probe into account: after an interruption, devices become `stale`. To be handled in P09.
 
-**Blocages** : aucun.
+**Missing tests**: real frames (P07), ARM64 and macOS not run. The demonstration on a Mac planned by the P06 milestone therefore remains to be done.
 
-## P06 — Classification, fraîcheur et rejeu « box seule » (2026-12-27)
+**Blockers**: none.
 
-**Plateforme** : identique à P00. Trames synthétiques uniquement.
+## P07 — Linux capture and `probe run` (2026-12-27)
 
-| Commande exécutée | Résultat |
+**Platform**: same as P00, kernel 6.8.
+
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : 12,2 Mo (AMD64), 11,7 Mo (ARM64) |
-| `TestBoxReplay` (`cmd/probe`) | 19 trames rejouées jusqu'à la CLI avec un redémarrage au milieu : 9 appareils, JSON identique à la référence. Second rejeu sans effet |
-| Tests `internal/inventory` | 27 cas de règles, indices contradictoires, seuils de fraîcheur. Couverture 91,7 % |
-| Fuzzing `FuzzFrame` puis `FuzzPayloads`, 20 s chacun, en parallèle | 52 323 et 32 553 exécutions, aucun échec |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: 12.8 MB (AMD64), 12.2 MB (ARM64) |
+| `go build ./internal/capture` for macOS AMD64 and ARM64 | Passed, "capture unavailable" adapter |
+| `internal/collect` tests, 30 repetitions with `-race` | Passed: grouping, interface recovery, failed write, losses, shutdown. Coverage 97.8% |
+| `internal/capture` tests | Filter run in memory: 19 reference frames accepted, foreign traffic discarded |
+| `probe run` without `CAP_NET_RAW` (AMD64) | Explicit refusal, code 1 |
+| `sudo scripts/lab-p07.sh` (AMD64, isolated network namespaces) | Passed, 13 checks of 13: non-root account with `CAP_NET_RAW` only, 9 devices matching the reference, other interface and tagged VLAN invisible, recovery within 5 s after a cut, clean shutdown, no frame sent |
+| Memory during this lab | 9.0 MB of RSS, 20 frames received, no loss. Not representative of a real site |
 
-**Résultat sur le jeu de référence** : 4 types trouvés (box, imprimante, téléphone IP, Mac), 5 `unknown` attendus (PC Windows, mobile Android, serveur d'impression, équipement inconnu, appareil silencieux). Aucun type erroné.
+**Decisions**
 
-**Décisions**
+- `golang.org/x/net/bpf` v0.65.0 and `golang.org/x/sys` v0.51.0 (BSD-3-Clause): assembly of the filter, testable in memory, and AF_PACKET calls.
+- Reception of all multicast rather than promiscuous mode: NDP solicitations use one address per target.
+- VLAN tags are tested in the kernel, which removes them from the frame before delivering it.
+- A new fact is written within 10 s, a known fact is confirmed at most every 5 min, to spare SD cards.
 
-- Règles appliquées à la lecture, rien de déduit n'est stocké. `rules_version` identifie la version des règles.
-- Un PC Windows reste `unknown` avec l'OS Windows : sa classe DHCP est aussi celle des serveurs.
-- Deux types aussi fiables l'un que l'autre donnent `unknown`, avec les deux indices conservés.
-- Correction de P05 : une annonce de routeur de durée nulle ne donne plus le rôle `ipv6_router`.
+**Limits**
 
-**Limites**
+- Behind a switch that filters IPv6 multicast (MLD snooping), part of NDP and mDNS may be missing.
+- Counters are visible only in the log. Health state and `status`: P09.
+- Receiving all multicast may be expensive with an IPTV stream on the LAN: to be measured on Raspberry Pi 4.
 
-- `dhcp_parameters` n'est pas encore exploité : les listes connues doivent être vérifiées sur des trames réelles (P07).
-- Constructeur non déduit du préfixe MAC : aucune table embarquée.
-- Règles présentes pour quelques familles seulement. Les autres types ne viendront que de nouvelles règles ou de sources administrées.
-- `state` ne tient pas compte d'une sonde arrêtée : après une interruption, les appareils passent à `stale`. À traiter en P09.
+**Missing tests**: ARM64. Physical LAN: see the trial of 2026-12-28 below.
 
-**Tests manquants** : trames réelles (P07), ARM64 et macOS non exécutés. La démonstration sur Mac prévue par le jalon P06 reste donc à faire.
+**Blockers**: none. Root labs are run by the user.
 
-**Blocages** : aucun.
+## P08 — ARP checks and reverse DNS (2026-12-27)
 
-## P07 — Capture Linux et `probe run` (2026-12-27)
+**Platform**: same as P07.
 
-**Plateforme** : identique à P00, noyau 6.8.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : 12,8 Mo (AMD64), 12,2 Mo (ARM64) |
-| `go build ./internal/capture` pour macOS AMD64 et ARM64 | Réussi, adaptateur « capture indisponible » |
-| Tests `internal/collect`, 30 répétitions avec `-race` | Réussis : regroupement, reprise d'interface, écriture en échec, pertes, arrêt. Couverture 97,8 % |
-| Tests `internal/capture` | Filtre exécuté en mémoire : 19 trames de référence acceptées, trafic étranger écarté |
-| `probe run` sans `CAP_NET_RAW` (AMD64) | Refus explicite, code 1 |
-| `sudo scripts/lab-p07.sh` (AMD64, espaces réseau isolés) | Réussi, 13 contrôles sur 13 : compte non root avec `CAP_NET_RAW` seul, 9 appareils conformes à la référence, autre interface et VLAN étiqueté invisibles, reprise après coupure en 5 s, arrêt propre, aucune trame émise |
-| Mémoire pendant ce laboratoire | 9,0 Mo de RSS, 20 trames reçues, aucune perte. Non représentatif d'un site réel |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: 13.5 MB (AMD64), 12.8 MB (ARM64) |
+| `internal/collect` tests with a simulator, `-race` | Passed: 236 addresses per discovery on a `/24` with 17 exclusions, budget per second, hostile targets refused, DNS failure limited to 3 questions per period, forged DNS answers ignored. Coverage 94% |
+| `labtool audit` on 8 synthetic recordings | The correct recording is accepted, the 7 faulty ones are rejected |
+| `sudo scripts/lab-p07.sh` (reorganized scripts, AMD64) | Passed, 13 checks of 13 |
+| `sudo scripts/lab-p08.sh` (AMD64, isolated network namespaces) | Passed, 14 checks of 14: silent devices discovered, named and checked again, exclusion and out-of-scope address never queried, DNS failure without effect on listening |
+| Traffic sent during this lab, kernel included | 236 addresses, 239 ARP requests, at most 21 per second for a cap of 20, 9 DNS queries |
 
-**Décisions**
+**Decisions**
 
-- `golang.org/x/net/bpf` v0.65.0 et `golang.org/x/sys` v0.51.0 (BSD-3-Clause) : assemblage du filtre, testable en mémoire, et appels AF_PACKET.
-- Réception de tout le multicast plutôt que mode promiscuous : les sollicitations NDP utilisent une adresse par cible.
-- Les étiquettes VLAN sont testées dans le noyau, qui les retire de la trame avant de la remettre.
-- Un fait nouveau est écrit en 10 s au plus, un fait connu est confirmé toutes les 5 min au plus, pour ménager les cartes SD.
+- ARP rather than ICMP: stays on the segment, works despite a Windows firewall, requires only `CAP_NET_RAW`.
+- The scope check is in the only place that sends. The addresses of known devices come from the network and are therefore not trusted.
+- Explicit DNS server with a private address: querying a public resolver would disclose internal addresses.
+- No dependency added: `dnsmessage` is part of `golang.org/x/net`.
 
-**Limites**
+**Limits**
 
-- Derrière un switch qui filtre le multicast IPv6 (MLD snooping), une partie de NDP et de mDNS peut manquer.
-- Les compteurs ne sont visibles que dans le journal. État de santé et `status` : P09.
-- La réception de tout le multicast peut coûter cher avec un flux IPTV sur le LAN : à mesurer sur Raspberry Pi 4.
+- IPv6 not actively checked.
+- The ARP cap may be exceeded by one request over a sliding second, not counting kernel resolutions.
+- A restart triggers a discovery after 30 s.
+- Proxy ARP: the relayed addresses are attributed to the router or repeater.
 
-**Tests manquants** : ARM64. LAN physique : voir l'essai du 2026-12-28 ci-dessous.
+**Missing tests**: active checks on a physical LAN (only passive listening was tried there), opinion of the security team on the EDR effect, ARM64.
 
-**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+**Blockers**: none. Root labs are run by the user.
 
-## P08 — Vérifications ARP et DNS inverse (2026-12-27)
+## Passive trial on a physical LAN (2026-12-28)
 
-**Plateforme** : identique à P07.
+**Platform**: Ubuntu 24.04.5 AMD64, physical machine, kernel 6.8, 1 Gbit/s Ethernet. LAN with an Internet box, authorized by its owner. Command: `sudo scripts/lan-passive.sh <interface> <segment> 60`. No ARP check, no DNS.
 
-| Commande exécutée | Résultat |
+| Measurement | Result over 1 h |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : 13,5 Mo (AMD64), 12,8 Mo (ARM64) |
-| Tests `internal/collect` avec simulateur, `-race` | Réussis : 236 adresses par découverte sur un `/24` avec 17 exclusions, budget par seconde, cibles hostiles refusées, panne DNS limitée à 3 questions par période, réponses DNS falsifiées ignorées. Couverture 94 % |
-| `labtool audit` sur 8 enregistrements synthétiques | L'enregistrement correct est accepté, les 7 fautifs sont refusés |
-| `sudo scripts/lab-p07.sh` (scripts réorganisés, AMD64) | Réussi, 13 contrôles sur 13 |
-| `sudo scripts/lab-p08.sh` (AMD64, espaces réseau isolés) | Réussi, 14 contrôles sur 14 : appareils muets découverts, nommés et revérifiés, exclusion et adresse hors périmètre jamais interrogées, panne DNS sans effet sur l'écoute |
-| Émissions relevées pendant ce laboratoire, noyau compris | 236 adresses, 239 requêtes ARP, 21 au plus par seconde pour un plafond de 20, 9 requêtes DNS |
+| Frames kept by the filter | 12,891, none rejected by the decoders, none lost |
+| Devices | 37, of which 13 named and 5 private MACs. No IP conflict |
+| Cross-check | 37 of the 39 MACs in the neighbor table of the server |
+| Types | 4 found (router, workstation, 2 IoT), 33 `unknown`. Accuracy to be confirmed by the owner |
+| Processor | 0.3% of an AMD64 core |
+| Memory | 14.4 MB at the end of listening, 15.1 MB at most |
+| Disk writes | 5.3 MB, or about 130 MB per day at this pace |
 
-**Décisions**
+**Lessons**
 
-- ARP plutôt que l'ICMP : reste sur le segment, fonctionne malgré un pare-feu Windows, n'exige que `CAP_NET_RAW`.
-- Le contrôle du périmètre est au seul endroit qui émet. Les adresses des appareils connus viennent du réseau et ne sont donc pas fiables.
-- Serveur DNS explicite et en adresse privée : interroger un résolveur public divulguerait les adresses internes.
-- Aucune dépendance ajoutée : `dnsmessage` fait partie de `golang.org/x/net`.
+- Satisfactory passive detection. The neighbor table may contain old entries: it does not give the actual number of devices.
+- Classification to be extended: most devices show themselves only through ARP. `_hap` and `_matter` are announced but not used.
+- Real DHCP option lists collected, useful for an Apple rule: `1,121,3,6,15,108,114,119,162,252`, and the same followed by `95,44,46`.
 
-**Limites**
+**Limits**: a single hour, a single site, AMD64. Replaces neither the 24 h measurement on Raspberry Pi 4 nor acceptance testing.
 
-- IPv6 non vérifié activement.
-- Le plafond ARP peut être dépassé d'une requête sur une seconde glissante, sans compter les résolutions du noyau.
-- Un redémarrage relance une découverte après 30 s.
-- Proxy ARP : les adresses relayées sont attribuées au routeur ou au répéteur.
+## P09 — Presence, health and `status` (2026-12-28)
 
-**Tests manquants** : vérifications actives sur LAN physique (seule l'écoute passive y a été essayée), avis de l'équipe sécurité sur l'effet EDR, ARM64.
+**Platform**: Ubuntu 24.04.5 AMD64, kernel 6.8.
 
-**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
-
-## Essai passif sur un LAN physique (2026-12-28)
-
-**Plateforme** : Ubuntu 24.04.5 AMD64, machine physique, noyau 6.8, Ethernet 1 Gbit/s. LAN avec box Internet, autorisé par son propriétaire. Commande : `sudo scripts/lan-passive.sh <interface> <segment> 60`. Ni vérification ARP ni DNS.
-
-| Mesure | Résultat sur 1 h |
+| Command run | Result |
 |---|---|
-| Trames retenues par le filtre | 12 891, aucune refusée par les décodeurs, aucune perdue |
-| Appareils | 37, dont 13 nommés et 5 MAC privées. Aucun conflit d'IP |
-| Recoupement | 37 des 39 MAC de la table de voisins du serveur |
-| Types | 4 trouvés (routeur, poste, 2 IoT), 33 `unknown`. Exactitude à confirmer par le propriétaire |
-| Processeur | 0,3 % d'un cœur AMD64 |
-| Mémoire | 14,4 Mo en fin d'écoute, 15,1 Mo au maximum |
-| Écritures disque | 5,3 Mo, soit environ 130 Mo par jour à ce rythme |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: 13.5 MB (AMD64), 12.9 MB (ARM64) |
+| Tests with a simulated clock | Passed: a single novelty event (restart, long absence, merge, cancelled transaction), heartbeat, listening periods, outdated sources, abrupt stop, unplugged cable, clock going back |
+| `internal/collect` tests, 20 repetitions with `-race` | Passed |
+| Migration of a copy of the LAN trial database | Passed: 37 devices kept, `undetermined` and not `stale` |
+| `sudo scripts/lab-p07.sh` and `lab-p08.sh`, replayed (AMD64) | Passed, 13 checks of 13 and 14 of 14 |
+| `sudo scripts/lab-p09.sh` (AMD64, isolated network namespaces) | Passed, 11 checks of 11: unplugged cable reported without any `stale` device, then only the device that is really absent becomes so. No duplicate event, no frame sent |
 
-**Enseignements**
+**Decisions**
 
-- Détection satisfaisante en passif. La table de voisins peut contenir d'anciennes entrées : elle ne donne pas le nombre réel d'appareils.
-- Classification à étendre : la plupart des appareils ne se montrent qu'en ARP. `_hap` et `_matter` sont annoncés mais non exploités.
-- Listes d'options DHCP réelles relevées, utiles pour une règle Apple : `1,121,3,6,15,108,114,119,162,252`, et la même suivie de `95,44,46`.
+- `stale` requires listening proven by frames received since the last sighting, on each segment of the device. Corrects the limit noted in P06.
+- Health, observations and events are written in the same transaction (migration 4).
+- The novelty event is created on first presence, not on first mention: an AD import will not create thousands of "new" devices.
+- Exit code 4 for a degraded state.
 
-**Limites** : une seule heure, un seul site, AMD64. Ne remplace ni la mesure de 24 h sur Raspberry Pi 4 ni la recette.
+**Limits**
 
-## P09 — Présence, santé et `status` (2026-12-28)
+- A segment whose interface is no longer listened to leaves its devices `undetermined`.
+- The heartbeat adds at most one write per minute.
+- Coverage is deduced from the devices seen: a truly empty segment is `invisible`.
+- Sync and queue size: not applicable until P12.
 
-**Plateforme** : Ubuntu 24.04.5 AMD64, noyau 6.8.
+**Missing tests**: ARM64.
 
-| Commande exécutée | Résultat |
+**Blockers**: none. Root labs are run by the user.
+
+## Additional batch — HomeKit, Matter and Apple rules (2026-12-28)
+
+**Platform**: same as P09. `rules_version` becomes 2.
+
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : 13,5 Mo (AMD64), 12,9 Mo (ARM64) |
-| Tests avec horloge simulée | Réussis : un seul événement de nouveauté (redémarrage, longue absence, fusion, transaction annulée), signe de vie, périodes d'écoute, sources périmées, arrêt brutal, câble débranché, horloge qui recule |
-| Tests `internal/collect`, 20 répétitions avec `-race` | Réussis |
-| Migration d'une copie de la base de l'essai LAN | Réussie : 37 appareils conservés, `undetermined` et non `stale` |
-| `sudo scripts/lab-p07.sh` et `lab-p08.sh`, rejoués (AMD64) | Réussis, 13 contrôles sur 13 et 14 sur 14 |
-| `sudo scripts/lab-p09.sh` (AMD64, espaces réseau isolés) | Réussi, 11 contrôles sur 11 : câble débranché signalé sans aucun appareil `stale`, puis seul l'appareil réellement absent le devient. Aucun événement en double, aucune trame émise |
+| `make -j4 check` | Passed, `-race` tests included |
+| `TestClassification` | 46 cases passed, including home automation software, bridges and similar DHCP lists that must conclude nothing |
+| "Box only" replay | Only `rules_version` changes |
+| Rules applied to a copy of the LAN trial database | `unknown` devices: from 33 to 32 of 37. Known vendor: from 3 to 5. No type conflict |
 
-**Décisions**
+**Decisions**
 
-- `stale` exige une écoute prouvée par des trames reçues depuis la dernière vue, sur chaque segment de l'appareil. Corrige la limite notée en P06.
-- Santé, observations et événements sont écrits dans la même transaction (migration 4).
-- L'événement de nouveauté naît à la première présence, pas à la première mention : un import AD ne créera pas des milliers de « nouveaux » appareils.
-- Code de sortie 4 pour un état dégradé.
+- Apple's DHCP list collected from real frames: it also comes from an Apple device classified as IoT, so it proves only the vendor. The Mac variant gives a workstation running macOS, with low confidence.
+- HomeKit categories verified in the public code of HAP-NodeJS, `rpMd` and `am` keys in the pyatv documentation.
+- A HomeKit bridge or a machine that also offers `_smb`, `_ssh` or `_workstation` gives no type.
 
-**Limites**
+**Limits**
 
-- Un segment dont l'interface n'est plus écoutée laisse ses appareils `undetermined`.
-- Le signe de vie ajoute au plus une écriture par minute.
-- La couverture se déduit des appareils vus : un segment réellement vide est `invisible`.
-- Synchronisation et taille de file : sans objet jusqu'à P12.
+- The HomeKit category was not kept during the LAN trial: the effect of this rule remains to be measured on new listening.
+- Most unknown devices show themselves only through ARP: no passive rule can type them. Progress will come from P17, from P19 to P21 and from longer listening to DHCP requests.
 
-**Tests manquants** : ARM64.
+## P10 — Calculation of measurements and aggregates (2026-12-28)
 
-**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+**Platform**: same as P09. Pure calculation, neither network nor Linux required.
 
-## Lot complémentaire — Règles HomeKit, Matter et Apple (2026-12-28)
-
-**Plateforme** : identique à P09. `rules_version` passe à 2.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `TestClassification` | 46 cas réussis, dont logiciels domotiques, ponts et listes DHCP voisines qui ne doivent rien conclure |
-| Rejeu « box seule » | Seul `rules_version` change |
-| Règles appliquées à une copie de la base de l'essai LAN | Appareils `unknown` : de 33 à 32 sur 37. Constructeur connu : de 3 à 5. Aucun conflit de type |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed |
+| `internal/measure` tests, 5 repetitions with `-race` | Passed: known series, partial and total losses, nothing sent, incomplete window, blocked process, daylight saving changes, clock moved forward or back, late answer. Coverage 98.2% |
 
-**Décisions**
+**Decisions**
 
-- Liste DHCP d'Apple relevée sur trames réelles : elle vient aussi d'un appareil Apple classé IoT, elle ne prouve donc que le constructeur. La variante des Mac donne un poste sous macOS, en confiance faible.
-- Catégories HomeKit vérifiées dans le code public de HAP-NodeJS, clé `rpMd` et `am` dans la documentation de pyatv.
-- Un pont HomeKit ou une machine offrant aussi `_smb`, `_ssh` ou `_workstation` ne donne aucun type.
+- Conventions described in `docs/measurements.md`: windows aligned on UTC, nearest-rank p95, variation between successive valid answers.
+- Fixed schedule: the number of planned measurements is known even if the probe was blocked.
+- Clock jump detected by comparing the time with a monotonic clock. No missing measurement is invented.
 
-**Limites**
+**Limits**
 
-- La catégorie HomeKit n'était pas conservée pendant l'essai LAN : l'effet de cette règle reste à mesurer sur une nouvelle écoute.
-- La plupart des appareils inconnus ne se montrent qu'en ARP : aucune règle passive ne peut les typer. Les progrès viendront de P17, de P19 à P21 et de l'écoute prolongée des demandes DHCP.
+- Nothing is measured or recorded yet: `link_metrics` table, target configuration and sending in P11.
+- With one measurement every 30 s, the p95 of a window equals its maximum.
 
-## P10 — Calcul des mesures et agrégats (2026-12-28)
+**Missing tests**: ARM64 and macOS not run.
 
-**Plateforme** : identique à P09. Calcul pur, sans réseau ni Linux requis.
+**Blockers**: none.
 
-| Commande exécutée | Résultat |
+## P11 — ICMP, DNS and HTTPS measurements (2026-12-28)
+
+**Platform**: same as P09.
+
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi |
-| Tests `internal/measure`, 5 répétitions avec `-race` | Réussis : séries connues, pertes partielles et totales, aucune émission, fenêtre incomplète, processus bloqué, passages à l'heure d'été et d'hiver, horloge avancée ou reculée, réponse tardive. Couverture 98.2 % |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: 18.4 MB (AMD64), 17.3 MB (ARM64), about 5 MB more because of the HTTPS client |
+| DNS and HTTPS tests on the loopback | Passed: success, timeout, unknown certificate or for another name, closed port, redirect not followed, excessive response, proxy ignored, forbidden destination, missing interface |
+| Scheduling tests with a simulated clock | Passed: blocked, silent or refused target without effect on the others, shutdown during a measurement, clock jump |
+| `internal/measure` (20 repetitions) and `internal/collect` (10) tests with `-race` | Passed, after correcting two defects they revealed: timeout sometimes classified as `protocol`, and measurement of the very first instant counted without being made |
+| `sudo scripts/lab-p08.sh` and `lab-p09.sh`, replayed (AMD64) | Passed, 14 checks of 14 and 11 of 11 |
+| `sudo scripts/lab-p11.sh`, first pass (AMD64) | **Failed, 29 checks of 30**: ICMP, ICMPv6, DNS, HTTPS and absence of VPN fallback passed. An address absent from the LAN gives `timeout` instead of `unreachable`. Cause: loopback down in the simulated network namespace, therefore a lab defect |
+| `sudo scripts/lab-p11.sh`, loopback up (AMD64) | Passed, 30 checks of 30, without any change to the probe |
 
-**Décisions**
+**Decisions**
 
-- Conventions décrites dans `docs/mesures.md` : fenêtres alignées sur UTC, p95 au rang le plus proche, variation entre réponses valides successives.
-- Calendrier fixe : le nombre de mesures prévues est connu même si la sonde a été bloquée.
-- Saut d'horloge détecté en comparant l'heure à une horloge monotone. Aucune mesure manquante n'est inventée.
+- `interface` is enforced by the kernel (`SO_BINDTODEVICE`, possible with `CAP_NET_RAW`): no fallback through another path.
+- A route is checked before sending, without sending anything, to tell a local problem from an answer of the network.
+- A failing target does not degrade `probe status`. A measurement that cannot be sent does.
+- Aggregates written through the same path and in the same transaction as the inventory (migration 5). Kept in memory if the database is unavailable, up to 1,500, losses counted.
 
-**Limites**
+**Limits**
 
-- Rien n'est encore mesuré ni enregistré : table `link_metrics`, configuration des cibles et émission en P11.
-- Avec une mesure toutes les 30 s, le p95 d'une fenêtre est égal à son maximum.
+- `link_metrics` is not purged yet: P16.
+- A VPN set up by the box cannot be told apart from the Internet path.
 
-**Tests manquants** : ARM64 et macOS non exécutés.
+**Missing tests**: ARM64, measurements to real targets.
 
-**Blocages** : aucun.
+**Blockers**: none. Root labs are run by the user.
 
-## P11 — Mesures ICMP, DNS et HTTPS (2026-12-28)
+## P12 — Transactional queue and ingestion contract (2026-12-28)
 
-**Plateforme** : identique à P09.
+**Platform**: same as P09. Neither network nor root required.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : 18,4 Mo (AMD64), 17,3 Mo (ARM64), soit environ 5 Mo de plus à cause du client HTTPS |
-| Tests DNS et HTTPS sur boucle locale | Réussis : succès, délai dépassé, certificat inconnu ou d'un autre nom, port fermé, redirection non suivie, réponse excessive, proxy ignoré, destination interdite, interface absente |
-| Tests d'ordonnancement avec horloge simulée | Réussis : cible bloquée, muette ou refusée sans effet sur les autres, arrêt pendant une mesure, saut d'horloge |
-| Tests `internal/measure` (20 répétitions) et `internal/collect` (10) avec `-race` | Réussis, après correction de deux défauts qu'elles ont révélés : délai dépassé parfois classé `protocol`, et mesure du tout premier instant comptée sans être faite |
-| `sudo scripts/lab-p08.sh` et `lab-p09.sh`, rejoués (AMD64) | Réussis, 14 contrôles sur 14 et 11 sur 11 |
-| `sudo scripts/lab-p11.sh`, premier passage (AMD64) | **Échec, 29 contrôles sur 30** : ICMP, ICMPv6, DNS, HTTPS et absence de repli du VPN réussis. Une adresse absente du LAN donne `timeout` au lieu de `unreachable`. Cause : boucle locale éteinte dans l'espace réseau simulé, donc défaut du laboratoire |
-| `sudo scripts/lab-p11.sh`, boucle locale active (AMD64) | Réussi, 30 contrôles sur 30, sans changement de la sonde |
+| `make -j4 check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: 18.6 MB (AMD64), 17.5 MB (ARM64) |
+| Migration of a copy of the LAN trial database | Passed, 37 devices kept |
+| `internal/outbox` tests | Passed: copy of the files before and after commit, cancelled transaction, order, replay, same identifier after a restart, partial acknowledgment, inconsistent response, rejected event isolated, fragmented inventory, restored database |
+| Convergence, 4 random sequences | Passed: despite losses, duplicates and disorder, the reference receiver ends up with the local inventory and each novelty is announced only once |
+| Deliberate mutations of the code | Detected: order ignored, incomplete snapshot treated as complete, merge forgotten, stream not renewed, neighbors not read again |
+| JSON examples of `docs/ingestion.md` | Strictly decoded and identical to what the code produces |
+| One-off measurement, 1,000 devices (AMD64) | Full scan: 0.1 s every 5 min. One observation: 7 ms. Confirmation of all 1,000: 0.46 s. Full inventory: 10 pages, 512 KB, 35 KB compressed (very regular synthetic data) |
 
-**Décisions**
+**Decisions**
 
-- `interface` est imposée par le noyau (`SO_BINDTODEVICE`, possible avec `CAP_NET_RAW`) : pas de repli par un autre chemin.
-- Une route est vérifiée avant l'envoi, sans rien émettre, pour distinguer un problème local d'une réponse du réseau.
-- Une cible en panne ne dégrade pas `probe status`. Une mesure impossible à émettre le dégrade.
-- Agrégats écrits par le même chemin et dans la même transaction que l'inventaire (migration 5). Conservés en mémoire si la base est indisponible, dans la limite de 1 500, pertes comptées.
+- Each change sends the full state of the device, not a difference: a lost or late message corrupts nothing.
+- `last_seen` is not sent on each confirmation. The API receives state changes (`recent`, `stale`…), then all dates once a day.
+- A single full inventory pending at a time.
+- Service instance names not sent: they often contain a person's name. The name of the device is.
+- Stream identifier renewed if the database is restored from a backup.
+- Queue not fed in `local` mode.
 
-**Limites**
+**Limits**
 
-- `link_metrics` n'est pas encore purgée : P16.
-- Un VPN monté par la box n'est pas distinguable du chemin Internet.
+- `run` does not feed the queue yet, for lack of a sync mode: configuration and client in P13. Feeding is validated by the tests, not yet by a real service.
+- Queue not bounded and rejected events kept: P16.
+- The contract is a proposal, to be reviewed with the team that develops the API.
 
-**Tests manquants** : ARM64, mesures vers de vraies cibles.
+**Missing tests**: ARM64, duration on Raspberry Pi with 1,000 devices.
 
-**Blocages** : aucun. Les laboratoires root sont lancés par l'utilisateur.
+**Blockers**: none.
 
-## P12 — File transactionnelle et contrat d'ingestion (2026-12-28)
+## P13 — HTTPS client and fake test server (2026-12-28)
 
-**Plateforme** : identique à P09. Aucun réseau ni root requis.
+**Platform**: same as P09. Neither network nor root required: the fake server is reached through in-memory channels, in simulated time.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : 18,6 Mo (AMD64), 17,5 Mo (ARM64) |
-| Migration d'une copie de la base de l'essai LAN | Réussie, 37 appareils conservés |
-| Tests `internal/outbox` | Réussis : copie des fichiers avant et après validation, transaction annulée, ordre, rejeu, même identifiant après redémarrage, acquittement partiel, réponse incohérente, événement rejeté isolé, inventaire fragmenté, base restaurée |
-| Convergence, 4 séquences aléatoires | Réussie : malgré pertes, doublons et désordre, le récepteur de référence retrouve l'inventaire local et chaque nouveauté n'est annoncée qu'une fois |
-| Mutations volontaires du code | Détectées : ordre ignoré, instantané incomplet traité comme complet, fusion oubliée, flux non renouvelé, voisins non relus |
-| Exemples JSON de `docs/ingestion.md` | Décodés strictement et identiques à ce que produit le code |
-| Mesure ponctuelle, 1 000 appareils (AMD64) | Balayage complet : 0,1 s toutes les 5 min. Une observation : 7 ms. Confirmation des 1 000 : 0,46 s. Inventaire complet : 10 pages, 512 Ko, 35 Ko compressés (données synthétiques très régulières) |
+| `make -j4 check` | Passed, `-race` tests included. They revealed data races in the test bench, corrected; none in the probe |
+| `make -j2 build-linux` | Passed: 19.2 MB (AMD64), 18.1 MB (ARM64) |
+| `internal/syncer` tests | Passed, coverage 92% |
+| 23 failures, one by one | Passed: 400, 429, 500, 503, 204, redirect, cut before and after reception, silence, endless, excessive, truncated or inconsistent response, command, event never sent. Nothing is erased and the same identifiers are sent again |
+| 401 and 403 | A single attempt in 5 h, another after 6 h, recovery within 5 min after the token changes |
+| One-week failure, simulated | Delays from 30 s to one hour, a single log line, full recovery |
+| Certificates | Passed: client certificate accepted, certificate from another authority refused (sometimes reported as a simple disconnection), API with another authority or name refused before anything is sent |
+| Full service (`observe`) with the "box only" frames | Passed: without a transport, fault reported and data kept. With a transport, the 9 devices reach the receiver |
+| 9 deliberate mutations of the code | Detected. One was not at first (size limit of the response): test corrected |
 
-**Décisions**
+**Decisions**
 
-- Chaque changement transmet l'état complet de l'appareil, pas une différence : un message perdu ou tardif ne corrompt rien.
-- `last_seen` n'est pas transmis à chaque confirmation. L'API reçoit les changements d'état (`recent`, `stale`…), puis toutes les dates une fois par jour.
-- Un seul inventaire complet en attente à la fois.
-- Noms d'instance des services non transmis : ils contiennent souvent un nom de personne. Le nom de l'appareil l'est.
-- Identifiant de flux renouvelé si la base est restaurée d'une sauvegarde.
-- File non alimentée en mode `local`.
+- The client receives its transport from outside and gives it the name of the API without resolving it. `run` provides a transport that always fails, until P14. No fallback.
+- Two possible authentications, client certificate or token, until the API team chooses.
+- After a partial acknowledgment, the probe waits for the next periodic send.
+- An event refused alone by a `413` is isolated, one per attempt, so that a badly configured API does not empty the queue.
+- `409`: new stream, then full inventory.
 
-**Limites**
+**Limits**
 
-- `run` n'alimente pas encore la file, faute de mode de transmission : configuration et client en P13. L'alimentation est validée par les tests, pas encore par un service réel.
-- File non bornée et événements rejetés conservés : P16.
-- Le contrat est une proposition, à relire avec l'équipe qui développe l'API.
+- `mode = "sync"` is accepted but sends nothing before P14, and the queue is not bounded before P16: do not enable it at a customer site.
+- The last health state, written on shutdown, is sent only on the next start.
+- Client never tried against a real API or across a real network.
 
-**Tests manquants** : ARM64, durée sur Raspberry Pi avec 1 000 appareils.
+**Missing tests**: ARM64, duration on Raspberry Pi with 1,000 devices.
 
-**Blocages** : aucun.
+**Blockers**: none for P13. P14 requires a real test tailnet.
 
-**Prochaine action** : relecture du contrat, puis P13, client HTTPS et faux serveur.
+## P14 — Private transport and enrollment (2026-12-28)
 
-## P13 — Client HTTPS et faux serveur de test (2026-12-28)
+**Platform**: same as P09. Tests with a local coordination server, relay and Tailscale nodes, on the loopback. Then a trial in a real tailnet reserved for tests, with the proposed policy.
 
-**Plateforme** : identique à P09. Aucun réseau ni root requis : le faux serveur est joint par des canaux en mémoire, en temps simulé.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make -j4 check` | Réussi, tests `-race` compris. Ils ont révélé des accès concurrents dans le banc d'essai, corrigés ; aucun dans la sonde |
-| `make -j2 build-linux` | Réussi : 19,2 Mo (AMD64), 18,1 Mo (ARM64) |
-| Tests `internal/syncer` | Réussis, couverture 92 % |
-| 23 pannes, une par une | Réussies : 400, 429, 500, 503, 204, redirection, coupure avant et après réception, silence, réponse sans fin, excessive, tronquée ou incohérente, commande, événement jamais envoyé. Rien n'est effacé et les mêmes identifiants repartent |
-| 401 et 403 | Un seul essai en 5 h, un autre après 6 h, reprise dans les 5 min après changement du jeton |
-| Panne d'une semaine, simulée | Délais de 30 s à une heure, une seule ligne de journal, reprise complète |
-| Certificats | Réussis : certificat client accepté, certificat d'une autre autorité refusé (signalé parfois comme une simple coupure), API d'une autre autorité ou d'un autre nom refusée avant tout envoi |
-| Service complet (`observe`) avec les trames « box seule » | Réussi : sans transport, défaut signalé et données gardées. Avec transport, les 9 appareils arrivent au récepteur |
-| 9 mutations volontaires du code | Détectées. L'une ne l'était pas d'abord (limite de taille de la réponse) : test corrigé |
+| `make fmt-check mod-check vet` | Passed |
+| `make test` and `make test-race` | Passed |
+| `make build-linux` | Passed: 25.4 MB (AMD64), 23.7 MB (ARM64), debug symbols removed. Build tags verified in both deliverables |
+| `internal/tailnet` tests | Passed: without a key nothing is sent, enrollment, key deleted, same address after a restart, revocation while stopped and while running, new key, refused key, OAuth key or key readable by others refused before any contact, identity without a tag refused |
+| Nothing leaves the tunnel | Passed: local, public or non-tailnet addresses refused |
+| Incoming connections, permissive local policy | Refused, from the API and from another probe |
+| 2 deliberate mutations of the code | Detected: incoming protection removed, and `tsnet.Dial` used directly, which did open a connection outside the tunnel |
+| Rehearsal of `labtool tailnet` with the local server | Enrollment, HTTPS ingestion, restart and revocation passed. The 5 policy checks fail, as expected: this server allows everything |
+| `scripts/lab-p14.sh`, real tailnet, run by the user (AMD64) | 14 checks of 14: enrollment and HTTPS ingestion, keys deleted, restart without a key, probes invisible to each other, port 80 of the API and API → probe connections refused by the policy alone, revoked probe refused and reported, the other probe still working |
+| Measured cost of tsnet (AMD64, local server) | Memory: 20 MB before, 28 MB connected, 30 MB after 45 s. Processor: 60 ms for 45 s of waiting |
 
-**Décisions**
+**Decisions**
 
-- Le client reçoit son transport de l'extérieur et lui passe le nom de l'API sans le résoudre. `run` fournit un transport qui échoue toujours, jusqu'à P14. Aucun repli.
-- Deux authentifications possibles, certificat client ou jeton, en attendant le choix de l'équipe de l'API.
-- Après un acquittement partiel, la sonde attend l'envoi périodique suivant.
-- Un événement refusé seul par un `413` est isolé, un seul par essai, pour qu'une API mal réglée ne vide pas la file.
-- `409` : nouveau flux, puis inventaire complet.
+- `tailscale.com` v1.106.8 (3-clause BSD license). Go 1.27.4 at minimum.
+- `tsnet.Dial` is not used: it goes through the network of the machine for an address outside the tailnet. The probe looks for the API among the tailnet machines and connects through the internal network stack.
+- Logs to Tailscale, UPnP, commands of the coordination server, Serve, SSH and routes removed at build time. The `Makefile` verifies the tags of the deliverable.
+- Enrollment key in `<state_dir>/enroll.key`, deleted after success. No configuration option.
+- Only the `tag:probe` tag is accepted: a key without a tag would give the rights of a person.
+- Policy proposed in `docs/tailscale-policy.hujson`, never applied automatically.
 
-**Limites**
+**Missing tests**
 
-- `mode = "sync"` est accepté mais n'envoie rien avant P14, et la file n'est pas bornée avant P16 : ne pas l'activer chez un client.
-- Le dernier état de santé, écrit à l'arrêt, ne part qu'au démarrage suivant.
-- Client jamais essayé contre une vraie API ni à travers un vrai réseau.
+- ARM64, cost on Raspberry Pi, memory over 24 h.
+- Full `probe run` with real capture and real transport at the same time.
 
-**Tests manquants** : ARM64, durée sur Raspberry Pi avec 1 000 appareils.
+**Blockers**: none.
 
-**Blocages** : aucun pour P13. P14 exige un tailnet de test réel.
+## P15 — systemd installation, diagnostics and RMM (2026-12-28)
 
-**Prochaine action** : P14, tsnet et enrôlement privé.
+**Platform**: development same as P09. Validation in a disposable Debian 13 VM (systemd 257, kernel 6.12), without access to the LAN or the Internet, processor emulated by QEMU 8.2.2.
 
-## P14 — Transport privé et enrôlement (2026-12-28)
-
-**Plateforme** : identique à P09. Tests avec un serveur de coordination, un relais et des nœuds Tailscale locaux, sur la boucle locale. Puis essai dans un tailnet réel réservé aux tests, avec la politique proposée.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make fmt-check mod-check vet` | Réussi |
-| `make test` et `make test-race` | Réussis |
-| `make build-linux` | Réussi : 25,4 Mo (AMD64), 23,7 Mo (ARM64), symboles de débogage retirés. Étiquettes de compilation vérifiées dans les deux livrables |
-| Tests `internal/tailnet` | Réussis : sans clé rien n'est émis, enrôlement, clé supprimée, même adresse après redémarrage, révocation à l'arrêt et en marche, nouvelle clé, clé refusée, clé OAuth ou lisible par d'autres refusée avant tout contact, identité sans étiquette refusée |
-| Aucune sortie du tunnel | Réussi : adresses locales, publiques ou absentes du tailnet refusées |
-| Connexions entrantes, politique locale permissive | Refusées, depuis l'API et depuis une autre sonde |
-| 2 mutations volontaires du code | Détectées : protection entrante retirée, et `tsnet.Dial` utilisé directement, qui a bien ouvert une connexion hors tunnel |
-| Répétition de `labtool tailnet` avec le serveur local | Enrôlement, ingestion HTTPS, redémarrage et révocation réussis. Les 5 contrôles de politique échouent, comme attendu : ce serveur autorise tout |
-| `scripts/lab-p14.sh`, tailnet réel, lancé par l'utilisateur (AMD64) | 14 contrôles sur 14 : enrôlement et ingestion HTTPS, clés supprimées, redémarrage sans clé, sondes invisibles entre elles, port 80 de l'API et connexions API → sonde refusés par la politique seule, sonde révoquée refusée et signalée, l'autre sonde toujours fonctionnelle |
-| Coût mesuré de tsnet (AMD64, serveur local) | Mémoire : 20 Mo avant, 28 Mo connecté, 30 Mo après 45 s. Processeur : 60 ms pour 45 s d'attente |
+| `make fmt-check mod-check vet`, `make -j2 test test-race` | Passed |
+| `make -j2 build-linux` | Passed |
+| `scripts/lab-p15.sh amd64` | All checks passed |
+| Installation | Double installation without effect or disruption of the service. Refused without root |
+| Service isolation | `probe` account, `CAP_NET_RAW` as the only capability, `NoNewPrivileges` and seccomp active, no TCP port listening, tsnet included. `systemd-analyze security`: 1.9 |
+| Restarts | After `SIGKILL` and after an OS reboot: service restarted, same UUID, clean shutdown |
+| Upgrade from P11 (older schema) | UUID and devices kept. Wrong checksum and wrong architecture refused without stopping the service. Defective version: automatic rollback |
+| Rollback to P11 | Database unreadable by the old version, backup restored, same UUID |
+| `sync` mode without a private network | Service running, fault reported, secrets absent from the log and the diagnostics |
+| Memory in `sync` mode, without a private network (AMD64) | 36 MB |
 
-**Décisions**
+**Decisions**
 
-- `tailscale.com` v1.106.8 (licence BSD 3 clauses). Go 1.27.4 au minimum.
-- `tsnet.Dial` n'est pas utilisé : il passe par le réseau de la machine pour une adresse hors tailnet. La sonde cherche l'API parmi les machines du tailnet et se connecte par la pile réseau interne.
-- Journaux vers Tailscale, UPnP, commandes du serveur de coordination, Serve, SSH et routes retirés à la compilation. Le `Makefile` vérifie les étiquettes du livrable.
-- Clé d'enrôlement dans `<state_dir>/enroll.key`, supprimée après succès. Aucune option de configuration.
-- Seule l'étiquette `tag:probe` est acceptée : une clé sans étiquette donnerait les droits d'une personne.
-- Politique proposée dans `docs/tailscale-policy.hujson`, jamais appliquée automatiquement.
+- `probe install` sets up account, files and unit, but does not start the service: the RMM chooses the moment.
+- Upgrade and rollback in `deploy/probe-rmm.sh`, outside the binary. Two backups kept.
+- A degraded state does not cancel an upgrade. Only the absence of a heartbeat does.
+- Procedure in `docs/operations.md`.
 
-**Tests manquants**
+**Missing tests**
 
-- ARM64, coût sur Raspberry Pi, mémoire sur 24 h.
-- `probe run` complet avec capture réelle et transport réel en même temps.
+- Ubuntu, Raspberry Pi OS and older systemd: only Debian 13 was tried.
+- `scripts/lab-p15.sh arm64`: first attempt failed, the emulated OS had not finished booting after 15 min. No check of the probe was run. Timeout raised to one hour, to be run again. Real ARM64 machine and non-emulated processor: to be done.
+- Preservation of the Tailscale identity during an upgrade: the directory is backed up, but the trial used no enrolled node.
+- RMM archive, published checksums and signature: P23.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-**Prochaine action** : P15, installation systemd, diagnostics et RMM. Une VM Linux jetable est nécessaire.
+## P16 — Retention, saturation and recovery (2026-12-28)
 
-## P15 — Installation systemd, diagnostics et RMM (2026-12-28)
+**Platform**: same as P15, emulated Debian 13 VM included.
 
-**Plateforme** : développement identique à P09. Validation dans une VM Debian 13 jetable (systemd 257, noyau 6.12), sans accès au LAN ni à Internet, processeur émulé par QEMU 8.2.2.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `make fmt-check mod-check vet`, `make -j2 test test-race` | Réussis |
-| `make -j2 build-linux` | Réussi |
-| `scripts/lab-p15.sh amd64` | Tous les contrôles réussis |
-| Installation | Double installation sans effet ni perturbation du service. Refusée sans root |
-| Isolation du service | Compte `probe`, seule capacité `CAP_NET_RAW`, `NoNewPrivileges` et seccomp actifs, aucun port TCP en écoute, tsnet compris. `systemd-analyze security` : 1,9 |
-| Redémarrages | Après `SIGKILL` et après redémarrage de l'OS : service relancé, même UUID, arrêt propre |
-| Mise à niveau depuis P11 (schéma plus ancien) | UUID et appareils conservés. Mauvaise somme et mauvaise architecture refusées sans arrêt du service. Version défectueuse : retour automatique |
-| Retour arrière vers P11 | Base illisible par l'ancienne version, sauvegarde restaurée, même UUID |
-| Mode `sync` sans réseau privé | Service en marche, défaut signalé, secrets absents du journal et des diagnostics |
-| Mémoire en mode `sync`, sans réseau privé (AMD64) | 36 Mo |
+| One week without the API, 10 links | No loss. 21 MB on disk, drained in 49 batches, at the real pace of 5 min |
+| Reduced quota: 4 MB database, one week without the API | Quota respected, log included. All novelties received afterwards. Measurements received + lost = measurements produced. API inventory identical to the local inventory |
+| Extreme quota and influx of 3,000 devices | Collection reduced, refusals counted one by one, known devices still present, inventory reconciled once space is back |
+| `SIGKILL` of a process that writes and purges, 12 times | Database intact, stable UUID, no device without an event, numbers never reused |
+| `scripts/lab-p15.sh amd64 p16` | 16 checks of 16. Disk really full (0 bytes free): service never stopped, fault reported, recovery by itself, database intact. VM killed during activity: service restarted, same UUID, database intact, devices kept |
+| `scripts/lab-p15.sh amd64`, replayed with the new migration | 48 checks of 48, including the read-only file system checked as root |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Passed |
 
-**Décisions**
+**Defects found by these trials, corrected**
 
-- `probe install` met en place compte, fichiers et unité, mais ne démarre pas le service : le RMM choisit le moment.
-- Mise à niveau et retour arrière dans `deploy/probe-rmm.sh`, hors du binaire. Deux sauvegardes conservées.
-- Un état dégradé n'annule pas une mise à niveau. Seule l'absence de signe de vie le fait.
-- Procédure dans `docs/exploitation.md`.
+- A write that reached the cap failed endlessly, because the purge waited for its success.
+- An erased hourly measurement counted as a single lost period instead of twelve.
+- `probe-rmm.sh` could miss a heartbeat: `grep -q` combined with `pipefail`.
 
-**Tests manquants**
+**Decisions**
 
-- Ubuntu, Raspberry Pi OS et systemd plus ancien : seule Debian 13 a été essayée.
-- `scripts/lab-p15.sh arm64` : premier essai échoué, l'OS émulé n'avait pas fini de démarrer en 15 min. Aucun contrôle de la sonde exécuté. Délai porté à une heure, à relancer. Machine ARM64 réelle et processeur non émulé : à faire.
-- Conservation de l'identité Tailscale pendant une mise à niveau : le répertoire est sauvegardé, mais l'essai n'a utilisé aucun nœud enrôlé.
-- Archive RMM, sommes publiées et signature : P23.
+- Cap enforced by SQLite (`max_page_count`), with 16 MB reserved for the log and Tailscale. Thresholds at 75% and 90%.
+- `device_new` and `device_merged` events never sacrificed. Order of the sacrifices in the README.
+- Disk filled by another program: collection reduced, but nothing erased from the queue.
+- A device absent for 30 days is forgotten, only if the probe listened for 5 of the last 7 days.
+- Contract: `merged` in `link_window` and `storage` in `health`, added without changing the version. To be confirmed with the API team.
 
-**Blocages** : aucun.
+**Missing tests**
 
-**Prochaine action** : P16, rétention, saturation et reprise.
+- Real power cut and SD card wear on Raspberry Pi. Killing the VM loses its in-memory writes, but does not reproduce an SD card.
+- Recovery after a failure with the real Tailscale transport.
+- A corrupted database is not repaired automatically: restore a backup.
 
-## P16 — Rétention, saturation et reprise (2026-12-28)
+**Blockers**: none.
 
-**Plateforme** : identique à P15, VM Debian 13 émulée comprise.
+## P17 — Passive LLMNR, NetBIOS, SSDP and LLDP (2026-12-28)
 
-| Commande exécutée | Résultat |
+**Platform**: same as P16. The real capture ran in the emulated Debian 13 AMD64 VM (Linux 6.12), between two isolated network namespaces.
+
+| Command run | Result |
 |---|---|
-| Une semaine sans API, 10 liens | Aucune perte. 21 Mo sur disque, vidés en 49 lots, au rythme réel de 5 min |
-| Quota réduit : 4 Mo de base, une semaine sans API | Quota respecté, journal compris. Toutes les nouveautés reçues ensuite. Mesures reçues + perdues = mesures produites. Inventaire de l'API identique à l'inventaire local |
-| Quota extrême et afflux de 3 000 appareils | Collecte réduite, refus comptés un par un, appareils connus toujours présents, inventaire réconcilié après retour de la place |
-| `SIGKILL` d'un processus qui écrit et purge, 12 fois | Base intègre, UUID stable, aucun appareil sans événement, numéros jamais réutilisés |
-| `scripts/lab-p15.sh amd64 p16` | 16 contrôles sur 16. Disque réellement plein (0 octet libre) : service jamais arrêté, défaut signalé, reprise seule, base intègre. VM tuée pendant l'activité : service relancé, même UUID, base intègre, appareils conservés |
-| `scripts/lab-p15.sh amd64`, rejoué avec la nouvelle migration | 48 contrôles sur 48, dont le système de fichiers en lecture seule contrôlé en root |
-| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+| Replay per protocol: `go test ./cmd/probe -run Replay` | 11 `testdata/voisinage` frames, 8 conforming devices. "Box only" scenario unchanged, except `rules_version` |
+| Malformed inputs: `go test ./internal/decode` | Messages truncated at each byte, repeated headers, wrong lengths, control characters: rejected or reduced to presence |
+| `FuzzFrame` and `FuzzPayloads`, 45 s each | About 200,000 runs each, no defect |
+| 30 defects deliberately introduced in a copy | All detected, after correcting a test that was too weak |
+| `scripts/lab-p15.sh amd64 p17`: P07 replayed | Passed, 9 conforming devices, no frame sent |
+| The same: P17 | 9 checks of 9. The probe had an address and direct access to the trapped URL: no frame sent. A control confirms that a visit would have been seen |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Passed |
 
-**Défauts trouvés par ces essais, corrigés**
+**Defect found by these trials, corrected**: an overlong LLDP description exceeded its limit by a few bytes.
 
-- Une écriture qui atteignait le plafond échouait sans fin, car la purge attendait sa réussite.
-- Une mesure horaire effacée comptait pour une seule période perdue au lieu de douze.
-- `probe-rmm.sh` pouvait ignorer un signe de vie : `grep -q` associé à `pipefail`.
+**Decisions**
 
-**Décisions**
+- Classification rules at version 3. Tables of evidence and rules in the README.
+- An LLMNR or NetBIOS query names the machine being looked for: it never gives the sender a name, except when it checks or registers its own.
+- The SSDP URL is used only to verify that the announcement concerns the sender. It is neither kept nor visited.
+- A NetBIOS announcement from Samba gives neither type nor OS.
+- LLDP: device identified by the MAC of its chassis. The management address remains a declaration. Serial and inventory numbers ignored.
+- The new attributes go to the API in the existing `attributes` field, and UPnP types in `services` in the form `upnp:Type`. To be reported to the API team.
 
-- Plafond imposé par SQLite (`max_page_count`), avec 16 Mo réservés au journal et à Tailscale. Seuils à 75 % et 90 %.
-- Événements `device_new` et `device_merged` jamais sacrifiés. Ordre des sacrifices dans le README.
-- Disque rempli par un autre programme : collecte réduite, mais rien d'effacé dans la file.
-- Un appareil absent 30 jours est oublié, seulement si la sonde a écouté 5 des 7 derniers jours.
-- Contrat : `merged` dans `link_window` et `storage` dans `health`, ajoutés sans changer de version. À confirmer avec l'équipe de l'API.
+**Limits and missing tests**
 
-**Tests manquants**
+- Synthetic frames only: no real switch, phone or Windows PC observed with these protocols.
+- LLMNR and NetBIOS are often disabled on recent or hardened workstations.
+- A switch that filters multicast (IGMP snooping) may hide SSDP and LLMNR: the probe does not join the groups, because that would send frames.
+- Unicast answers to LLMNR and SSDP invisible, and not sought.
+- ARM64: build only.
 
-- Coupure électrique réelle et usure de la carte SD sur Raspberry Pi. Tuer la VM perd ses écritures en mémoire, mais ne reproduit pas une carte SD.
-- Reprise après panne avec le vrai transport Tailscale.
-- Une base corrompue n'est pas réparée automatiquement : restaurer une sauvegarde.
+**Blockers**: none.
 
-**Blocages** : aucun.
+## P18 — Optional AD enrichment (2026-12-28)
 
-**Prochaine action** : P17, LLMNR, NetBIOS, SSDP et LLDP passifs.
+**Platform**: same as P17. Test directory: real Samba AD 4.22 domain controller in the emulated Debian 13 AMD64 VM, without access to the LAN or the Internet.
 
-## P17 — LLMNR, NetBIOS, SSDP et LLDP passifs (2026-12-28)
-
-**Plateforme** : identique à P16. La capture réelle a tourné dans la VM Debian 13 AMD64 émulée (Linux 6.12), entre deux espaces réseau isolés.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| Rejeu par protocole : `go test ./cmd/probe -run Replay` | 11 trames `testdata/voisinage`, 8 appareils conformes. Scénario « box seule » inchangé, hors `rules_version` |
-| Entrées malformées : `go test ./internal/decode` | Messages tronqués à chaque octet, en-têtes répétés, longueurs fausses, caractères de contrôle : refusés ou réduits à la présence |
-| `FuzzFrame` et `FuzzPayloads`, 45 s chacun | Environ 200 000 essais chacun, aucun défaut |
-| 30 défauts introduits volontairement dans une copie | Tous détectés, après correction d'un test trop faible |
-| `scripts/lab-p15.sh amd64 p17` : P07 rejoué | Réussi, 9 appareils conformes, aucune trame émise |
-| Le même : P17 | 9 contrôles sur 9. La sonde avait une adresse et un accès direct à l'URL piégée : aucune trame émise. Un témoin confirme qu'une visite aurait été vue |
-| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+| `scripts/lab-p15.sh amd64 p18` | 21 checks of 21, detailed below |
+| Refused certificate | Unknown authority: connection refused, no authentication received by the controller |
+| Refused account | Reported, a single attempt counted by the controller in 75 s |
+| Paging | 704 computers read of 706: the disabled account and the one never joined are left out |
+| Old data | An old PC never seen remains `external`, without presence or novelty event |
+| Matching | PC linked to its account. A NAS with the same name as an account, but at another address, remains separate |
+| Destinations | The controller only, ports 636 and 53. Neither secret nor device name in the log |
+| Memory of the probe | 34 MB at peak with 712 devices |
+| `go test ./internal/directory` | Fake LDAPS server: 17 different failures. Simulated clock: account refused for 25 h, directory and DNS failures, docking station |
+| 26 defects deliberately introduced in a copy | All detected, after strengthening two tests |
+| "Box only" and "neighborhood" scenarios | Unchanged, except `rules_version` |
+| `make fmt-check mod-check vet`, `make -j2 build-linux` | Passed |
+| `make -j2 test test-race` | Passed, except a data race in the `internal/directory` test. After correcting the test, this package passes three times with `-race`. The others were not run again |
 
-**Défaut trouvé par ces essais, corrigé** : une description LLDP trop longue dépassait sa limite de quelques octets.
+**Defects found by these trials, corrected**
 
-**Décisions**
+- A shared card (docking station) went back to the wrong laptop because of a name announced before the change.
+- An empty answer from the directory would have reconfirmed the old list.
 
-- Règles de classification en version 3. Tableaux des preuves et des règles dans le README.
-- Une demande LLMNR ou NetBIOS nomme la machine recherchée : elle ne donne jamais de nom à l'émetteur, sauf quand il vérifie ou enregistre le sien.
-- L'URL SSDP sert seulement à vérifier que l'annonce concerne l'émetteur. Elle n'est ni conservée ni visitée.
-- Une annonce NetBIOS de Samba ne donne ni type ni OS.
-- LLDP : appareil identifié par la MAC de son châssis. L'adresse d'administration reste une déclaration. Numéros de série et d'inventaire ignorés.
-- Les nouveaux attributs partent vers l'API dans le champ `attributes` existant, et les types UPnP dans `services` sous la forme `upnp:Type`. À signaler à l'équipe de l'API.
+**Decisions**
 
-**Limites et tests manquants**
+- Dependency added: `go-ldap/ldap/v3` 3.4.15 and `asn1-ber` 1.5.8 (MIT), with `go-ntlmssp` (MIT) as an indirect dependency.
+- Matching only if the name announced by the device and the DNS of the domain agree. Otherwise, two separate entries.
+- All enabled computers under `base_dn` enter the inventory, 5000 at most. On a multi-site domain, restrict `base_dn` to the site.
+- Refused account: no new attempt for 24 h, unless the file changes or the service restarts.
+- A computer removed from the directory is forgotten after 30 days, if the directory remained readable.
+- Strong identifier `ad_object_guid`. Classification rules at version 4.
 
-- Trames synthétiques seulement : aucun switch, téléphone ou PC Windows réel observé avec ces protocoles.
-- LLMNR et NetBIOS sont souvent désactivés sur les postes récents ou durcis.
-- Un switch qui filtre le multicast (IGMP snooping) peut masquer SSDP et LLMNR : la sonde ne s'abonne pas aux groupes, car cela émettrait des trames.
-- Réponses unicast à LLMNR et SSDP invisibles, et non recherchées.
-- ARM64 : compilation seulement.
+**Limits and missing tests**
 
-**Blocages** : aucun.
+- No trial with a real Windows Server controller.
+- Prolonged directory failure verified with a simulated clock. In the VM, only the continuity of the inventory and of listening after the controller stops is verified.
+- A single configurable controller, without failover to a second one.
+- A PC that does not announce its name, or is absent from the DNS of the domain, appears twice.
+- ARM64: build only.
 
-**Prochaine action** : P18, enrichissement AD facultatif.
+**Blockers**: none.
 
-## P18 — Enrichissement AD facultatif (2026-12-28)
+## P19 — SNMP identity and interfaces (2026-12-28)
 
-**Plateforme** : identique à P17. Annuaire de test : vrai contrôleur de domaine Samba AD 4.22 dans la VM Debian 13 AMD64 émulée, sans accès au LAN ni à Internet.
+**Platform**: same as P18. Test agents: Go simulator, and real Net-SNMP 5.9.4 agent, on the loopback then in the emulated Debian 13 AMD64 VM, without access to the LAN.
 
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `scripts/lab-p15.sh amd64 p18` | 21 contrôles sur 21, détail ci-dessous |
-| Certificat refusé | Autorité inconnue : connexion refusée, aucune authentification reçue par le contrôleur |
-| Compte refusé | Signalé, une seule tentative comptée par le contrôleur en 75 s |
-| Pagination | 704 ordinateurs lus sur 706 : le compte désactivé et celui jamais joint sont écartés |
-| Données anciennes | Un vieux PC jamais vu reste `external`, sans présence ni événement de nouveauté |
-| Rapprochement | PC relié à son compte. Un NAS de même nom qu'un compte, mais à une autre adresse, reste séparé |
-| Destinations | Le contrôleur seulement, ports 636 et 53. Ni secret ni nom d'appareil dans le journal |
-| Mémoire de la sonde | 34 Mo en pic avec 712 appareils |
-| `go test ./internal/directory` | Faux serveur LDAPS : 17 échecs différents. Horloge simulée : compte refusé pendant 25 h, pannes de l'annuaire et du DNS, station d'accueil |
-| 26 défauts introduits volontairement dans une copie | Tous détectés, après renforcement de deux tests |
-| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
-| `make fmt-check mod-check vet`, `make -j2 build-linux` | Réussis |
-| `make -j2 test test-race` | Réussi, sauf un accès concurrent dans le test de `internal/directory`. Après correction du test, ce paquet passe trois fois avec `-race`. Les autres n'ont pas été rejoués |
+| `scripts/lab-p15.sh amd64 p19` | 19 checks of 19 with Net-SNMP and the probe under a non-root account |
+| SNMPv3 | Read with `sha`/`aes`, `sha256`/`aes` and `sha512`/`aes256` (`TestNetSNMP`, `PROBE_LAB_SNMPD` to be set) |
+| SNMPv2c | Rejected without an explicit request. Clear-text community reported by `diagnostics` |
+| Wrong secret | Recognized, no request for two periods, recovery as soon as the file is corrected |
+| Absent objects | Missing 64-bit counters, chassis, bridge, interfaces or identity: never replaced with zero |
+| Reset counters | Restart, reset of an interface, 32-bit overflow and return to zero after 497 days told apart |
+| No write | Only GET and GETBULK, verified on the frames sent to an agent that allows writes |
+| Destinations | The designated devices, port 161 |
+| Memory of the probe | 33 MB at peak |
+| 38 defects deliberately introduced in a copy | All detected, after adding the cases missing from the tests |
+| "Box only" and "neighborhood" scenarios | Unchanged, except `rules_version` |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Passed |
 
-**Défauts trouvés par ces essais, corrigés**
+**Defects found by these trials, corrected**
 
-- Une carte partagée (station d'accueil) revenait au mauvais portable à cause d'un nom annoncé avant le changement.
-- Une réponse vide de l'annuaire aurait reconfirmé l'ancienne liste.
+- The library hides the refusal of an SNMPv3 account: the probe would have assumed a failure and insisted. It now reads this refusal itself.
+- A short answer that ended a column stopped the read without reporting it.
+- A temporary refusal while a device was starting suspended the read for 24 h. It is one hour if the credentials have already worked.
 
-**Décisions**
+**Decisions**
 
-- Dépendance ajoutée : `go-ldap/ldap/v3` 3.4.15 et `asn1-ber` 1.5.8 (MIT), avec `go-ntlmssp` (MIT) en dépendance indirecte.
-- Rapprochement seulement si le nom annoncé par l'appareil et le DNS du domaine concordent. Sinon, deux entrées séparées.
-- Tous les ordinateurs activés sous `base_dn` entrent dans l'inventaire, 5000 au plus. Sur un domaine multisite, restreindre `base_dn` au site.
-- Compte refusé : pas de nouvel essai avant 24 h, sauf changement du fichier ou redémarrage du service.
-- Un ordinateur supprimé de l'annuaire est oublié après 30 jours, si l'annuaire est resté lisible.
-- Identifiant fort `ad_object_guid`. Règles de classification en version 4.
+- Dependency added: `gosnmp` 1.47.0 (BSD). No write function is called.
+- SNMPv3 `authPriv` mandatory, without MD5 or DES.
+- Matching requires that the card seen on the LAN is among those of the device. An SNMP answer does not count as presence.
+- One sample per read, as differences and not cumulative values. New `snmp_sample` event, to be confirmed with the API team.
+- The serial number of the chassis is kept (`serial_number`). Contact and location are not read.
+- Classification rules at version 5.
 
-**Limites et tests manquants**
+**Limits and missing tests**
 
-- Aucun essai avec un contrôleur Windows Server réel.
-- Panne prolongée de l'annuaire vérifiée avec une horloge simulée. En VM, seul le maintien de l'inventaire et de l'écoute après l'arrêt du contrôleur est vérifié.
-- Un seul contrôleur configurable, sans bascule vers un second.
-- Un PC qui n'annonce pas son nom, ou absent du DNS du domaine, apparaît deux fois.
-- ARM64 : compilation seulement.
+- No trial with a real switch, router or firewall. `aes256c` (Cisco) is not tried.
+- A single card per device is linked to the inventory: a router seen through two LAN interfaces may appear twice.
+- In a stack of switches, only the first chassis is described.
+- ARM64: build only.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-**Prochaine action** : P19, SNMP identité et interfaces.
+## P20 — SNMP network tables and profiles (2026-12-28)
 
-## P19 — SNMP identité et interfaces (2026-12-28)
+**Platform**: same as P19. One sub-batch per family: MAC addresses and VLAN, LLDP, IP neighbors, printer, UPS.
 
-**Plateforme** : identique à P18. Agents de test : simulateur Go, et vrai agent Net-SNMP 5.9.4, sur la boucle locale puis dans la VM Debian 13 AMD64 émulée, sans accès au LAN.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `scripts/lab-p15.sh amd64 p19` | 19 contrôles sur 19 avec Net-SNMP et la sonde sous compte non root |
-| SNMPv3 | Lu avec `sha`/`aes`, `sha256`/`aes` et `sha512`/`aes256` (`TestNetSNMP`, `PROBE_LAB_SNMPD` à définir) |
-| SNMPv2c | Refusé sans demande explicite. Communauté en clair signalée par `diagnostics` |
-| Mauvais secret | Reconnu, aucune requête pendant deux périodes, reprise dès la correction du fichier |
-| Objets absents | Compteurs de 64 bits, châssis, pont, interfaces ou identité manquants : jamais remplacés par zéro |
-| Compteurs remis à zéro | Redémarrage, remise à zéro d'une interface, débordement à 32 bits et retour à zéro après 497 jours distingués |
-| Aucune écriture | Seulement GET et GETBULK, vérifié sur les trames émises vers un agent autorisé en écriture |
-| Destinations | Les équipements désignés, port 161 |
-| Mémoire de la sonde | 33 Mo en pic |
-| 38 défauts introduits volontairement dans une copie | Tous détectés, après ajout des cas qui manquaient aux tests |
-| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
-| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+| `scripts/lab-p15.sh amd64 p19` (replays P19 and adds P20) | 21 checks of 21. Real IP neighbor table of the kernel; bridge, LLDP, printer and UPS simulated in Net-SNMP |
+| VLAN | Attributed only if certain: neither a database shared between VLANs, nor a device seen in several |
+| Uplink port | Recognized through LLDP, through the other configured switches or above 3 addresses. No port is then attributed. A phone and its PC keep theirs |
+| Incomplete table | Error, overlong table or agent that repeats itself: reported, no port deduced, the other tables are still read |
+| Simulated printer and UPS | Recognized. A server that shares printers is not. Unknown levels absent |
+| No wrongful merge | No merge, presence or added address. Same private card on two segments: not attributed |
+| 52 defects deliberately introduced in a copy | All detected, after adding the cases missing from the tests |
+| "Box only" and "neighborhood" scenarios | Unchanged, except `rules_version` |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Passed |
 
-**Défauts trouvés par ces essais, corrigés**
+**Defects found by these trials, corrected**
 
-- La bibliothèque masque le refus d'un compte SNMPv3 : la sonde aurait cru à une panne et insisté. Elle lit maintenant ce refus elle-même.
-- Une réponse courte qui terminait une colonne arrêtait la lecture sans le signaler.
-- Un refus passager pendant le démarrage d'un équipement suspendait la lecture 24 h. C'est une heure si les identifiants ont déjà fonctionné.
+- The addresses of the switch and of the probe counted towards the uplink port threshold.
+- `TestPeriodicSending` (P13) failed about once in 150, depending on the randomly drawn sending slot. The defect was in the test. Verified on 13 forced boundary slots.
 
-**Décisions**
+**Decisions**
 
-- Dépendance ajoutée : `gosnmp` 1.47.0 (BSD). Aucune fonction d'écriture n'est appelée.
-- SNMPv3 `authPriv` obligatoire, sans MD5 ni DES.
-- Le rapprochement exige que la carte vue sur le LAN figure parmi celles de l'équipement. Une réponse SNMP ne vaut pas présence.
-- Un relevé par lecture, en différences et non en valeurs cumulées. Nouvel événement `snmp_sample`, à confirmer avec l'équipe de l'API.
-- Le numéro de série du châssis est conservé (`serial_number`). Contact et emplacement ne sont pas lus.
-- Règles de classification en version 5.
+- Tables read only with `tables = true`, every 30 min, and rewritten only if they change or after 6 h, to spare the SD card.
+- First read on the second pass, to know all the configured switches first.
+- `serial_number`, `switch_port`, `vlan` and `neighbor_addresses` are sent to the API, to be confirmed with its team.
+- Classification rules at version 6.
 
-**Limites et tests manquants**
+**Limits and missing tests**
 
-- Aucun essai avec un vrai switch, routeur ou firewall. `aes256c` (Cisco) n'est pas essayé.
-- Une seule carte par équipement est reliée à l'inventaire : un routeur vu par deux interfaces du LAN peut apparaître deux fois.
-- Dans une pile de switchs, seul le premier châssis est décrit.
-- ARM64 : compilation seulement.
+- No trial with a real switch, router, printer or UPS.
+- IPv6 neighbors and vendor-specific tables not read, including the VLANs of some Cisco devices and UPSs without UPS-MIB.
+- An uplink port without LLDP, to a switch that is not configured and with at most 3 addresses, passes for an access port.
+- ARM64: build only.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-**Prochaine action** : P20, tables réseau et profils SNMP.
+## P21 — Import of Windows DHCP leases (2026-12-29)
 
-## P20 — Tables réseau et profils SNMP (2026-12-28)
+**Platform**: native Ubuntu 24.04 AMD64. Portable PowerShell 7.7.1 for the export script, with a fake `DhcpServer` module. Contract: [windows-dhcp-import.md](windows-dhcp-import.md).
 
-**Plateforme** : identique à P19. Un sous-lot par famille : adresses MAC et VLAN, LLDP, voisins IP, imprimante, onduleur.
-
-| Commande exécutée | Résultat |
+| Command run | Result |
 |---|---|
-| `scripts/lab-p15.sh amd64 p19` (rejoue P19 et ajoute P20) | 21 contrôles sur 21. Table des voisins IP réelle du noyau ; pont, LLDP, imprimante et onduleur simulés dans Net-SNMP |
-| VLAN | Attribué seulement s'il est certain : ni base partagée entre VLAN, ni appareil vu dans plusieurs |
-| Port montant | Reconnu par LLDP, par les autres switchs configurés ou au-delà de 3 adresses. Aucun port n'est alors attribué. Un téléphone et son PC gardent le leur |
-| Table incomplète | Erreur, table trop longue ou agent qui se répète : signalée, aucun port déduit, les autres tables restent lues |
-| Imprimante et onduleur simulés | Reconnus. Un serveur qui partage des imprimantes ne l'est pas. Niveaux inconnus absents |
-| Pas de fusion abusive | Ni fusion, ni présence, ni adresse ajoutée. Même carte privée sur deux segments : non attribuée |
-| 52 défauts introduits volontairement dans une copie | Tous détectés, après ajout des cas qui manquaient aux tests |
-| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
-| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+| `go test ./internal/leases` | Synthetic export `testdata/dhcp-windows`, real SQLite database, simulated clock |
+| Expired leases | Ignored from their expiry, even if the file is not renewed |
+| Source conflict | Assignment heard on the LAN, announcement of the device and AD: the most reliable then the most recent value wins, the others stay visible |
+| Presence and merge | No presence, address, novelty or merge. Recycled IP: two devices |
+| File missing, unreadable, too old, truncated, UTF-16, writable by all | Reported, the inventory is kept |
+| `TestObserveWithLeases` | "Box only" scenario with the import: devices already seen unchanged, one `external` device added |
+| `TestExportScript` (`PROBE_LAB_PWSH` to be set) | 8 cases: four languages, three time zones, failing scope, previous file kept |
+| `FuzzParse`, 30 s | 126,677 runs, no defect |
+| 69 defects deliberately introduced in a copy | 65 detected. The other 4 do not change the tested behavior |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Passed |
 
-**Défauts trouvés par ces essais, corrigés**
+**Defect found during development, corrected**
 
-- Les adresses du switch et de la sonde comptaient dans le seuil de port montant.
-- `TestPeriodicSending` (P13) échouait environ une fois sur 150, selon le créneau d'envoi tiré au hasard. Le défaut était dans le test. Vérifié sur 13 créneaux limites imposés.
+- The export script could have produced an incomplete file without an error: the functions of a PowerShell module ignore the `$ErrorActionPreference` of the calling script.
 
-**Décisions**
+**Decisions**
 
-- Tables lues seulement avec `tables = true`, toutes les 30 min, et réécrites seulement si elles changent ou après 6 h, pour ménager la carte SD.
-- Première lecture au deuxième passage, pour connaître d'abord tous les switchs configurés.
-- `serial_number`, `switch_port`, `vlan` et `neighbor_addresses` sont transmis à l'API, à confirmer avec son équipe.
-- Règles de classification en version 6.
+- Import of a local file: no connection to the DHCP server, no account on the probe, no new dependency.
+- Strict CSV format, with UTC dates and an export date. A direct `Export-Csv` is rejected, because its dates depend on the language of the server.
+- Only the networks of the site (`scopes`) are imported: a Windows server often serves several sites.
+- `dhcp_lease` is not sent to the API. To be decided with its team.
 
-**Limites et tests manquants**
+**Limits and missing tests**
 
-- Aucun essai avec un vrai switch, routeur, imprimante ou onduleur.
-- Voisins IPv6 et tables propres aux constructeurs non lus, dont les VLAN de certains Cisco et les onduleurs sans UPS-MIB.
-- Un port montant sans LLDP, vers un switch non configuré et avec 3 adresses au plus, passe pour un port d'accès.
-- ARM64 : compilation seulement.
+- No trial with a real Windows DHCP server, or with Windows PowerShell 5.1.
+- Installed binary not tried with this import in the VM: the permissions of the file are verified only by the installer tests.
+- A single server. Clients identified by DUID, inactive reservations and IPv6 not read.
+- Other products (firewall, Wi-Fi controller): no connector, for lack of an identified product.
+- ARM64: build only.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-**Prochaine action** : P21, import facultatif de baux et sources administrées.
+## P22 — Optional capped throughput (2026-12-29)
 
-## P21 — Import de baux DHCP Windows (2026-12-29)
+**Platform**: native Ubuntu 24.04 AMD64. Real HTTPS downloads from a server on the loopback. Calculation convention: [measurements.md](measurements.md#observed-application-throughput).
 
-**Plateforme** : Ubuntu 24.04 AMD64 natif. PowerShell 7.7.1 portable pour le script d'export, avec un faux module `DhcpServer`. Contrat : [import-dhcp-windows.md](import-dhcp-windows.md).
-
-| Commande exécutée | Résultat |
+| Check run | Result |
 |---|---|
-| `go test ./internal/leases` | Export synthétique `testdata/dhcp-windows`, vraie base SQLite, horloge simulée |
-| Baux expirés | Ignorés dès l'échéance, même si le fichier n'est pas renouvelé |
-| Conflit de sources | Attribution entendue sur le LAN, annonce de l'appareil et AD : la valeur la plus fiable puis la plus récente l'emporte, les autres restent visibles |
-| Présence et fusion | Aucune présence, adresse, nouveauté ni fusion. IP recyclée : deux appareils |
-| Fichier absent, illisible, trop ancien, tronqué, UTF-16, modifiable par tous | Signalé, l'inventaire est conservé |
-| `TestObserveWithLeases` | Scénario « box seule » avec import : appareils déjà vus inchangés, un appareil `external` ajouté |
-| `TestExportScript` (`PROBE_LAB_PWSH` à définir) | 8 cas : quatre langues, trois fuseaux, étendue en échec, fichier précédent conservé |
-| `FuzzParse`, 30 s | 126 677 essais, aucun défaut |
-| 69 défauts introduits volontairement dans une copie | 65 détectés. Les 4 autres ne changent pas le comportement testé |
-| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+| Unit conversion | 12.5 MB in 1 s: 100 Mbit/s. Decimal prefixes |
+| Slow, silent or blocked stream | Stops at `max_duration`. Throughput absent if nothing was received |
+| Interruption by the server or by the shutdown of the probe | Recorded, with the throughput of the part received |
+| Byte limit | Exact, whether the server respects `Range` or ignores it |
+| Redirect, 503, unknown certificate, closed port, plain HTTP, forbidden destination, proxy from the environment | No bypass, cause recorded |
+| No test by default | Verified on the whole service, with a simulated clock |
+| Frequency, one test at a time, restart, clock set back | Simulated clock |
+| 70 defects deliberately introduced in a copy | 69 detected after adding tests. The last one is masked by a second identical protection |
+| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Passed |
 
-**Défaut trouvé pendant le développement, corrigé**
+**Defect found during development, corrected**
 
-- Le script d'export aurait pu produire un fichier incomplet sans erreur : les fonctions d'un module PowerShell ignorent `$ErrorActionPreference` du script appelant.
+- At the duration limit, an interrupted transfer could be recorded as a complete file.
 
-**Décisions**
+**Decisions**
 
-- Import d'un fichier local : aucune connexion au serveur DHCP, aucun compte sur la sonde, aucune nouvelle dépendance.
-- Format CSV strict, avec dates UTC et date d'export. Un `Export-Csv` direct est refusé, car ses dates dépendent de la langue du serveur.
-- Seuls les réseaux du site (`scopes`) sont importés : un serveur Windows dessert souvent plusieurs sites.
-- `dhcp_lease` n'est pas transmis à l'API. À décider avec son équipe.
+- `[[throughput]]` section absent by default. Default limits: 50 MB, 10 s, once a day. Maximum: 1 GB, 1 min, once an hour, four targets.
+- The host of the ingestion API is rejected as a target.
+- New `throughput` event and new `throughput` loss in the contract, to be confirmed with the API team.
 
-**Limites et tests manquants**
+**Limits and missing tests**
 
-- Aucun essai avec un vrai serveur DHCP Windows, ni avec Windows PowerShell 5.1.
-- Binaire installé non essayé avec cet import dans la VM : les droits du fichier sont vérifiés par les tests de l'installateur seulement.
-- Un seul serveur. Clients identifiés par DUID, réservations inactives et IPv6 non lus.
-- Autres produits (firewall, contrôleur Wi-Fi) : aucun connecteur, faute de produit identifié.
-- ARM64 : compilation seulement.
+- No trial on a real Internet or VPN link, nor of the maximum throughput that the probe itself can reach on Raspberry Pi.
+- The time of the test cannot be chosen: it may fall during working hours.
+- If the server ignores `Range`, a few MB already on their way may exceed the limit.
+- ARM64: build only.
 
-**Blocages** : aucun.
+**Blockers**: none.
 
-**Prochaine action** : P22, débit facultatif plafonné.
+## P23 — Qualification of the deliverables (2026-12-29)
 
-## P22 — Débit facultatif plafonné (2026-12-29)
+**Platform**: native Ubuntu 24.04 AMD64 and Debian 13 AMD64 VM with KVM. Full results: [qualification.md](qualification.md).
 
-**Plateforme** : Ubuntu 24.04 AMD64 natif. Vrais téléchargements HTTPS depuis un serveur sur la boucle locale. Convention de calcul : [mesures.md](mesures.md#débit-applicatif-observé).
-
-| Contrôle exécuté | Résultat |
+| Check run | Result |
 |---|---|
-| Conversion d'unités | 12,5 Mo en 1 s : 100 Mbit/s. Préfixes décimaux |
-| Flux lent, muet ou bloqué | Arrêt à `max_duration`. Débit absent si rien n'a été reçu |
-| Interruption par le serveur ou par l'arrêt de la sonde | Consignée, avec le débit de la partie reçue |
-| Limite d'octets | Exacte, que le serveur respecte `Range` ou l'ignore |
-| Redirection, 503, certificat inconnu, port fermé, HTTP simple, destination interdite, proxy de l'environnement | Aucun contournement, cause consignée |
-| Aucun test par défaut | Vérifié sur le service entier, avec une horloge simulée |
-| Fréquence, un seul test à la fois, redémarrage, recul d'horloge | Horloge simulée |
-| 70 défauts introduits volontairement dans une copie | 69 détectés après ajout de tests. Le dernier est masqué par une seconde protection identique |
-| `make fmt-check mod-check vet`, `make -j2 test test-race`, `make -j2 build-linux` | Réussis |
+| `TestMatrix`: with or without AD, with or without SNMP, two segments | All visible devices detected, no wrong type |
+| `TestLoad`, 1,000 simulated devices | Peak 39 MB. Processor: 1.2% at 20 frames/s, 5.2% at 100 frames/s |
+| `scripts/release.sh` | Reproducible archive, with checksums and third-party licenses |
+| `scripts/lab-p15.sh amd64` p15, p16 and p17, with the archive | 86 checks of 86 |
+| `govulncheck` on both binaries | No known vulnerability |
+| `make fmt-check mod-check vet`, `make -j2 test test-race` | Passed |
 
-**Défaut trouvé pendant le développement, corrigé**
+**Deviations**
 
-- À la limite de durée, un transfert interrompu pouvait être consigné comme un fichier complet.
+- Processor above the 2% target at 100 frames/s. Profiled and slightly reduced. Next steps to be decided after the measurement on Raspberry Pi.
+- `TestLoad` runs only on request: the ordinary suite shows it as skipped.
 
-**Décisions**
+**Missing tests**: ARM64 never run, 24 h on Raspberry Pi 4 with and without tsnet, and the other open checks in [qualification.md](qualification.md#open-checks). The phase remains open until then.
 
-- Section `[[throughput]]` absente par défaut. Limites par défaut : 50 Mo, 10 s, une fois par jour. Maximum : 1 Go, 1 min, une fois par heure, quatre cibles.
-- L'hôte de l'API d'ingestion est refusé comme cible.
-- Nouvel événement `throughput` et nouvelle perte `throughput` dans le contrat, à confirmer avec l'équipe de l'API.
+**Blockers**: Raspberry Pi 4 and ARM64 machine not available.
 
-**Limites et tests manquants**
+**Next action**: endurance on Raspberry Pi 4.
 
-- Aucun essai sur un vrai lien Internet ou VPN, ni du débit maximal que la sonde peut elle-même atteindre sur Raspberry Pi.
-- L'heure du test ne se choisit pas : il peut tomber pendant les heures de travail.
-- Si le serveur ignore `Range`, quelques Mo déjà en route peuvent dépasser la limite.
-- ARM64 : compilation seulement.
+## Classification by manufacturer name (2026-12-30)
 
-**Blocages** : aucun.
+**Platform**: native Ubuntu 24.04 AMD64. `rules_version` becomes 7. No migration.
 
-**Prochaine action** : P23, qualification des livrables.
-
-## P23 — Qualification des livrables (2026-12-29)
-
-**Plateforme** : Ubuntu 24.04 AMD64 natif et VM Debian 13 AMD64 avec KVM. Résultats complets : [qualification.md](qualification.md).
-
-| Contrôle exécuté | Résultat |
+| Check run | Result |
 |---|---|
-| `TestMatrix` : avec ou sans AD, avec ou sans SNMP, deux segments | Tous les appareils visibles détectés, aucun type faux |
-| `TestLoad`, 1 000 appareils simulés | Pic 39 Mo. Processeur : 1,2 % à 20 trames/s, 5,2 % à 100 trames/s |
-| `scripts/release.sh` | Archive reproductible, avec sommes et licences tierces |
-| `scripts/lab-p15.sh amd64` p15, p16 et p17, avec l'archive | 86 contrôles sur 86 |
-| `govulncheck` sur les deux binaires | Aucune vulnérabilité connue |
-| `make fmt-check mod-check vet`, `make -j2 test test-race` | Réussis |
+| `make -j2 -k check` | Passed, `-race` tests included |
+| `make -j2 build-linux` | Passed: two static ELF files, 26.4 MB (AMD64) and 24.6 MB (ARM64) |
+| `TestClassification` | 102 cases passed, including a PC named `iPhone`, a workstation `deco-PC1` and a Mac named `iPad` |
+| "Box only" and "neighborhood" scenarios | Unchanged, except `rules_version` |
+| Reading the database of a real LAN trial, 42 devices | `unknown` devices: from 30 to 18. No existing type changed. Name conflicts: from 36 to 3 |
 
-**Écarts**
+**Decisions**
 
-- Processeur au-dessus de l'objectif de 2 % à 100 trames/s. Profilé et légèrement allégé. Suite à décider après la mesure sur Raspberry Pi.
-- `TestLoad` ne s'exécute que sur demande : la suite ordinaire l'affiche comme ignoré.
+- A name given by the manufacturer can now suggest a type, with low confidence. It could not before.
+- A common word requires a second clue: Apple's DHCP list or service, `udhcp` DHCP client, or HomeKit.
+- Apple's random names, in the form of a UUID, are ignored on reading. They stay in the database.
+- Vendor by MAC prefix: it will be determined by the API, not by the probe.
 
-**Tests manquants** : ARM64 jamais exécuté, 24 h sur Raspberry Pi 4 avec et sans tsnet, et les autres contrôles ouverts de [qualification.md](qualification.md#contrôles-ouverts). La phase reste ouverte jusque-là.
+**Limits**
 
-**Blocages** : Raspberry Pi 4 et machine ARM64 non disponibles.
+- Rules written and measured on the same network: the gain elsewhere is unknown.
+- A Deco used as a router is classified as an access point if nothing else reveals it.
+- 10 of the 18 devices still unknown give only their addresses.
 
-**Prochaine action** : endurance sur Raspberry Pi 4.
+**Missing tests**: ARM64 built, not run.
 
-## Classification par nom de fabricant (2026-12-30)
+## Apple vendor by name (2026-12-30)
 
-**Plateforme** : Ubuntu 24.04 AMD64 natif. `rules_version` passe à 7. Aucune migration.
+`rules_version` becomes 8. An iPhone, iPad or Watch name accepted with an Apple clue also gives the vendor, which was missing without Apple's DHCP list.
 
-| Contrôle exécuté | Résultat |
-|---|---|
-| `make -j2 -k check` | Réussi, tests `-race` compris |
-| `make -j2 build-linux` | Réussi : deux ELF statiques, 26,4 Mo (AMD64) et 24,6 Mo (ARM64) |
-| `TestClassification` | 102 cas réussis, dont un PC nommé `iPhone`, un poste `deco-PC1` et un Mac nommé `iPad` |
-| Scénarios « box seule » et « voisinage » | Inchangés, hors `rules_version` |
-| Lecture de la base d'un essai LAN réel, 42 appareils | Appareils `unknown` : de 30 à 18. Aucun type existant modifié. Conflits de nom : de 36 à 3 |
-
-**Décisions**
-
-- Un nom donné par le fabricant peut désormais suggérer un type, en confiance faible. Il ne le pouvait pas auparavant.
-- Un mot courant exige un second indice : liste DHCP ou service d'Apple, client DHCP `udhcp`, ou HomeKit.
-- Les noms aléatoires d'Apple, de la forme d'un UUID, sont ignorés à la lecture. Ils restent en base.
-- Fabricant par préfixe MAC : il sera déterminé par l'API, pas par la sonde.
-
-**Limites**
-
-- Règles écrites et mesurées sur le même réseau : le gain ailleurs est inconnu.
-- Un Deco utilisé comme routeur est classé point d'accès si rien d'autre ne le signale.
-- 10 des 18 appareils encore inconnus ne donnent que leurs adresses.
-
-**Tests manquants** : ARM64 compilé, non exécuté.
-
-## Constructeur Apple par nom (2026-12-30)
-
-`rules_version` passe à 8. Un nom d'iPhone, d'iPad ou de Watch accepté avec un indice Apple donne aussi le constructeur, qui manquait sans la liste DHCP d'Apple.
-
-`make -j2 -k check` : réussi, tests `-race` compris. Deux cas de `TestClassification` échouaient avant la règle. Scénarios « box seule » et « voisinage » inchangés, hors `rules_version`.
+`make -j2 -k check`: passed, `-race` tests included. Two cases of `TestClassification` failed before the rule. "Box only" and "neighborhood" scenarios unchanged, except `rules_version`.
 
 ## `probe inventory --table` (2026-12-30)
 
-Résumé lisible de l'inventaire, une ligne par appareil, les récents d'abord. Le format JSON ne change pas. Les noms venant du réseau sont coupés à 40 caractères et privés de leurs caractères de contrôle.
+Readable summary of the inventory, one line per device, recent ones first. The JSON format does not change. Names coming from the network are cut at 40 characters and stripped of their control characters.
 
-`make -j2 -k check` : réussi, tests `-race` compris. Une première exécution avait échoué sur `TestRefusedCredentials`, sans lien avec ce changement : le créneau d'envoi, tiré au hasard, pouvait tomber dans la dernière seconde de l'attente. Le montage du test est corrigé. Essai en lecture seule sur la base d'un LAN réel : 45 appareils affichés, colonnes alignées.
+`make -j2 -k check`: passed, `-race` tests included. A first run had failed on `TestRefusedCredentials`, unrelated to this change: the randomly drawn sending slot could fall in the last second of the wait. The test setup is corrected. Read-only trial on the database of a real LAN: 45 devices shown, columns aligned.
 
-**Limite** : une seule IP et une seule MAC par appareil, le détail reste dans `--json`.
+**Limit**: a single IP and a single MAC per device, details remain in `--json`.
 
-## Message de configuration, ordre du tableau et délai de l'API (2026-12-30)
+## Configuration message, table order and API timeout (2026-12-30)
 
-- Un fichier de configuration absent donne « introuvable » et rappelle `--config`. Le code reste 3.
-- `probe inventory --table` : nom, type, constructeur, modèle, IP, MAC, vu. La colonne d'état est retirée.
-- Une réponse que l'API termine juste après l'échéance est un délai dépassé, plus une réponse incohérente. Révélé par un échec intermittent de `TestFailures` avec `-race`, reproduit à coup sûr par `TestLateEndOfResponse`.
+- A missing configuration file gives "not found" and mentions `--config`. The code is still 3.
+- `probe inventory --table`: name, type, vendor, model, IP, MAC, seen. The state column is removed.
+- A response that the API finishes just after the deadline is a timeout, no longer an inconsistent response. Revealed by an intermittent failure of `TestFailures` with `-race`, reproduced reliably by `TestLateEndOfResponse`.
 
-Contrôles de `make check` : réussis, tests `-race` compris, exécutés en deux parties.
+`make check` checks: passed, `-race` tests included, run in two parts.
 
-## Affichages en anglais (2026-12-30)
+## Output in English (2026-12-30)
 
-Aides, erreurs, journaux, `status`, `diagnostics`, tableau d'inventaire, unité systemd, exemples TOML et scripts de `deploy/` sont en anglais, en vue d'une publication. Les noms des champs JSON et leurs codes ne changent pas. Les phrases de `problems`, `limits`, `cause` et de l'état des fichiers changent de langue.
+Help, errors, logs, `status`, `diagnostics`, inventory table, systemd unit, TOML examples and `deploy/` scripts are in English, with a view to publication. The names of the JSON fields and their codes do not change. The sentences of `problems`, `limits`, `cause` and the state of the files change language.
 
-**Reste en français** : documentation, noms des fichiers d'exemple, sorties propres aux laboratoires. Les laboratoires cherchent les nouveaux textes, mais n'ont pas été relancés.
+**Still in French**: documentation, names of the example files, output specific to the labs. The labs look for the new texts, but were not run again.
 
-`make check` : réussi, tests `-race` compris, exécuté en deux parties. Sur la base d'un LAN réel, mêmes types d'appareils et mêmes champs JSON qu'avant.
+`make check`: passed, `-race` tests included, run in two parts. On the database of a real LAN, same device types and same JSON fields as before.
 
-## Codes stables dans le JSON (2026-12-30)
+## Stable codes in the JSON (2026-12-30)
 
-- Chaque échec de collecteur porte un code (`cause`) et un texte (`message`). `since` ne change plus quand seul le texte change.
-- `status --json` et `diagnostics --json` passent en `schema_version` 2 : `problems` et `limits` sont des listes d'objets `code`, `subject`, `cause`, `message`. Le rôle et l'état des fichiers sont aussi des codes. Un secret trop ouvert (`exposed`) se distingue d'un fichier invalide.
-- L'événement `health` transmet `cause`, jamais `message`, qui peut contenir des chemins ou des adresses du site.
-- `snmp_sample` : `denied` est remplacé par `credentials`, `permission` et `file`. Le contrat reste en version 1, aucun récepteur n'existant encore.
-- Migration 10 : colonne `collectors.message`. Une version antérieure refuse ensuite la base.
+- Each collector failure has a code (`cause`) and a text (`message`). `since` no longer changes when only the text changes.
+- `status --json` and `diagnostics --json` move to `schema_version` 2: `problems` and `limits` are lists of `code`, `subject`, `cause`, `message` objects. The role and state of the files are also codes. A secret that is too open (`exposed`) is told apart from an invalid file.
+- The `health` event sends `cause`, never `message`, which may contain paths or addresses of the site.
+- `snmp_sample`: `denied` is replaced with `credentials`, `permission` and `file`. The contract stays at version 1, since no receiver exists yet.
+- Migration 10: `collectors.message` column. An earlier version then refuses the database.
 
-`make check` : réussi, tests `-race` compris, exécuté en deux parties. Migration essayée sur une copie de la base d'un LAN réel : base intègre, mêmes appareils et mêmes types. **Limite** : laboratoires non relancés.
+`make check`: passed, `-race` tests included, run in two parts. Migration tried on a copy of the database of a real LAN: database intact, same devices and same types. **Limit**: labs not run again.
 
-## `since` absent sans résultat (2026-12-30)
+## `since` absent without a result (2026-12-30)
 
-Dans `status --json` et `diagnostics --json`, un collecteur `disabled` ou `pending` n'a plus de champ `since`, au lieu de `0001-01-01T00:00:00Z`. L'événement `health` ne change pas : il ne contient que des collecteurs datés.
+In `status --json` and `diagnostics --json`, a `disabled` or `pending` collector no longer has a `since` field, instead of `0001-01-01T00:00:00Z`. The `health` event does not change: it contains only dated collectors.
 
-`make check` : réussi, tests `-race` compris, exécuté en deux parties. Vu aussi en lecture seule sur la base d'un LAN réel. **Limite** : laboratoires non relancés.
+`make check`: passed, `-race` tests included, run in two parts. Also seen read-only on the database of a real LAN. **Limit**: labs not run again.
+
+## AGPL license, documentation in English (2026-12-30)
+
+- License: GNU AGPL, version 3 or later. The components compiled into the binaries are under MIT, BSD, ISC or Apache 2.0 licenses, all compatible.
+- Documentation and `CLAUDE.md` translated. Files of `docs/` and `examples/` renamed.
+- The release archive contains `LICENSE`, and `LICENCES-TIERCES.txt` becomes `THIRD-PARTY-LICENSES.txt`.
+
+**Still in French**: comments of the `Makefile` and of `scripts/`, output of the labs, names and comments in `testdata/`, messages of the earlier commits.
+
+`make check`: passed, `-race` tests included, run in two parts. Structure, figures and links of each translation compared with the original by a script. **Limit**: labs not run again.

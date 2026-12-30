@@ -1,98 +1,98 @@
-# Qualification des livrables
+# Qualification of the deliverables
 
-État au 2026-12-29, commit suivant `00caafe`. **La version n'est pas prête pour la production** : les contrôles ouverts en fin de page exigent du matériel ou une décision.
+State as of 2026-12-29, at the end of phase P23. **This version is not ready for production**: the open checks at the end of this page require hardware or a decision.
 
-## Matrice des sites
+## Site matrix
 
-`go test -run TestMatrix -v ./cmd/probe`, une minute. Trames synthétiques, vrais collecteurs, vrais échanges LDAPS et SNMP sur la boucle locale, vraie base SQLite.
+`go test -run TestMatrix -v ./cmd/probe`, one minute. Synthetic frames, real collectors, real LDAPS and SNMP exchanges on the loopback, real SQLite database.
 
-| Site | Visibles | Détectés | Types faux | Types inconnus | Noms inconnus | Systèmes inconnus |
+| Site | Visible | Detected | Wrong types | Unknown types | Unknown names | Unknown systems |
 |---|---|---|---|---|---|---|
-| Box seule | 9 | 9 | 0 | 5 | 4 | 1 |
-| Avec AD | 9 | 9 | 0 | 3 | 4 | 0 |
-| Avec SNMP | 11 | 11 | 0 | 6 | 5 | 1 |
-| Avec AD et SNMP | 11 | 11 | 0 | 4 | 5 | 0 |
-| Deux segments, AD et SNMP | 20 | 20 | 0 | 9 | 9 | 1 |
+| Box only | 9 | 9 | 0 | 5 | 4 | 1 |
+| With AD | 9 | 9 | 0 | 3 | 4 | 0 |
+| With SNMP | 11 | 11 | 0 | 6 | 5 | 1 |
+| With AD and SNMP | 11 | 11 | 0 | 4 | 5 | 0 |
+| Two segments, AD and SNMP | 20 | 20 | 0 | 9 | 9 | 1 |
 
-- **Visibles** : les appareils dont au moins une trame, ou une ligne de table SNMP, parvient à la sonde. Un appareil muet n'y figure pas.
-- **Systèmes inconnus** : seulement parmi les appareils dont le système devrait être connu.
-- Le jeu contient un PC Windows qui bloque ICMP et une imprimante à adresse fixe. Aucune source absente n'est requise.
-- L'AD ajoute un ancien poste jamais vu, présenté comme `external` et non comme présent.
-- Les mêmes noms dans deux segments ne provoquent aucune fusion.
-- **Ce jeu est petit et fabriqué** : ces parts ne prédisent pas celles d'un site réel.
+- **Visible**: the devices of which at least one frame, or one row of an SNMP table, reaches the probe. A silent device is not included.
+- **Unknown systems**: only among the devices whose system should be known.
+- The set contains a Windows PC that blocks ICMP and a printer with a fixed address. No missing source is required.
+- AD adds an old workstation never seen, shown as `external` and not as present.
+- The same names in two segments cause no merge.
+- **This set is small and made up**: these proportions do not predict those of a real site.
 
-## Charge
+## Load
 
-`PROBE_LOAD=5m go test -run TestLoad -v ./cmd/probe`, Ubuntu 24.04 AMD64, Celeron 3865U à 1,8 GHz, disque local. 1 000 appareils simulés, dont un quart annonce aussi des services. API injoignable, donc la file grossit. **Sans tsnet ni capture réelle**, et le simulateur est compté dans les chiffres.
+`PROBE_LOAD=5m go test -run TestLoad -v ./cmd/probe`, Ubuntu 24.04 AMD64, Celeron 3865U at 1.8 GHz, local disk. 1,000 simulated devices, a quarter of which also announce services. The API is unreachable, so the queue grows. **Without tsnet or real capture**, and the simulator is included in the figures.
 
-| Trafic reçu | Durée | Mémoire, pic | Processeur | Écritures |
+| Received traffic | Duration | Memory, peak | Processor | Writes |
 |---|---|---|---|---|
-| 100 trames/s | 5 min | 38 Mo, 39 Mo | 5,2 % d'un cœur | 9 à 10 Mo par heure |
-| 20 trames/s | 3 min | 36 Mo, 36 Mo | 1,2 % d'un cœur | Non significatif sur 3 min |
+| 100 frames/s | 5 min | 38 MB, 39 MB | 5.2% of a core | 9 to 10 MB per hour |
+| 20 frames/s | 3 min | 36 MB, 36 MB | 1.2% of a core | Not significant over 3 min |
 
-La découverte des 1 000 appareils en 10 s écrit environ 2,7 Mo, une seule fois. tsnet ajoute environ 10 Mo de mémoire (mesure de P14).
+Discovering the 1,000 devices in 10 s writes about 2.7 MB, only once. tsnet adds about 10 MB of memory (P14 measurement).
 
-| Objectif | Constat provisoire |
+| Target | Provisional finding |
 |---|---|
-| Mémoire au repos < 64 Mo, pic < 128 Mo | Tenu ici, avec tsnet compté |
-| Processeur < 2 % d'un cœur | Tenu à 20 trames/s, **dépassé à 100 trames/s** |
-| Données locales ≤ 500 Mo | Plafond appliqué et vérifié en P16 |
+| Memory at rest < 64 MB, peak < 128 MB | Met here, with tsnet included |
+| Processor < 2% of a core | Met at 20 frames/s, **exceeded at 100 frames/s** |
+| Local data ≤ 500 MB | Cap applied and verified in P16 |
 
-**Ces objectifs visent un Raspberry Pi 4 sur 24 h : ils ne sont pas atteints tant que cette mesure n'est pas faite.**
+**These targets are for a Raspberry Pi 4 over 24 h: they are not met until this measurement is made.**
 
-Répartition du processeur à 100 trames/s : réveils du programme à chaque trame (40 %, simulateur compris), écriture en base (24 %, surtout la préparation des requêtes SQL), décodage et regroupement (15 %). La clé de regroupement a été allégée : de 5,7 % à 5,2 % au total. Ajustements proposés, à décider après la mesure sur Raspberry Pi : lire les trames par lots, et garder les requêtes SQL préparées.
+Processor breakdown at 100 frames/s: program wake-ups on each frame (40%, simulator included), database writes (24%, mostly the preparation of SQL statements), decoding and grouping (15%). The grouping key was made lighter: from 5.7% to 5.2% in total. Proposed adjustments, to be decided after the measurement on Raspberry Pi: read frames in batches, and keep SQL statements prepared.
 
-## Livrables
+## Deliverables
 
-Archive d'essai `0.0.0-essai` produite par `scripts/release.sh` : deux constructions identiques au bit près, 20 Mo compressés. Refus vérifiés : modifications non commitées, version mal formée.
+`0.0.0-essai` trial archive produced by `scripts/release.sh`: two bit-for-bit identical builds, 20 MB compressed. Refusals verified: uncommitted changes, malformed version.
 
-`LAB_RELEASE=<archive> scripts/lab-p15.sh amd64 [p15|p16|p17]`, VM Debian 13 AMD64 jetables avec KVM, sommes de l'archive contrôlées avant usage :
+`LAB_RELEASE=<archive> scripts/lab-p15.sh amd64 [p15|p16|p17]`, disposable Debian 13 AMD64 VMs with KVM, archive checksums verified before use:
 
-| Essai | Contrôles réussis |
+| Trial | Successful checks |
 |---|---|
-| Installation, double installation, isolation, redémarrage de l'OS, mise à niveau, retour arrière | 48 sur 48 |
-| Disque plein, coupure brutale de la VM, reprise | 16 sur 16 |
-| Capture réelle dans un réseau isolé (laboratoires P07 et P17) | 22 sur 22 |
+| Installation, double installation, isolation, OS reboot, upgrade, rollback | 48 of 48 |
+| Full disk, abrupt VM cut, recovery | 16 of 16 |
+| Real capture in an isolated network (P07 and P17 labs) | 22 of 22 |
 
-- **Mise à niveau** : identité et appareils conservés. Refus d'une somme fausse et d'une autre architecture. Une version défectueuse est remplacée automatiquement par la précédente.
-- **Retour arrière** : réussi vers une version dont la base est plus ancienne, par restauration de la sauvegarde.
-- **Mémoire du service installé**, mode `sync` sans réseau privé joignable : 38 Mo.
+- **Upgrade**: identity and devices kept. A wrong checksum and another architecture are refused. A defective version is automatically replaced by the previous one.
+- **Rollback**: successful to a version with an older database, by restoring the backup.
+- **Memory of the installed service**, `sync` mode without a reachable private network: 38 MB.
 
-**ARM64 : jamais exécuté.** Le binaire est compilé et contrôlé, son comportement ne l'est pas.
+**ARM64: never run.** The binary is built and checked, its behavior is not.
 
-## Sécurité
+## Security
 
-| Contrôle | Résultat |
+| Check | Result |
 |---|---|
-| `govulncheck -mode binary` sur les deux binaires | Aucune vulnérabilité connue au 2026-12-29 |
-| Licences des composants compilés | Présentes pour chacun, jointes à l'archive |
-| Droits du service, fichiers d'état privés, secrets absents du journal et du diagnostic | Vérifiés dans la VM, voir « Livrables » |
-| Aucun port TCP en écoute, aucune commande acceptée de l'API | Vérifiés dans la VM et par les tests de P13 |
-| Refus sonde → sonde et API → sonde | Vérifiés en P14 dans un tailnet de test |
-| Confidentialité entre clients | L'API associe la sonde authentifiée à son client. À valider dans le projet de l'API |
+| `govulncheck -mode binary` on both binaries | No known vulnerability as of 2026-12-29 |
+| Licenses of the compiled components | Present for each one, included in the archive |
+| Service rights, private state files, no secret in the log or the diagnostics | Verified in the VM, see "Deliverables" |
+| No TCP port listening, no command accepted from the API | Verified in the VM and by the P13 tests |
+| Refusal of probe → probe and API → probe | Verified in P14 in a test tailnet |
+| Confidentiality between customers | The API associates the authenticated probe with its customer. To be validated in the API project |
 
-## Dimensionnement pour 1 000 sondes
+## Sizing for 1,000 probes
 
 | Situation | Volume |
 |---|---|
-| Régime normal | 1 000 lots toutes les 5 min, soit 3,3 requêtes par seconde, réparties par un décalage propre à chaque sonde |
-| Inventaire complet | Une fois par jour et par sonde, à un instant propre à chacune |
-| Reprise après une panne de l'API | Les essais s'espacent jusqu'à une heure environ : les sondes reviennent sur cette durée, pas toutes ensemble. Chacune envoie ensuite un lot par seconde, de 500 événements au plus, jusqu'à vider sa file |
+| Normal operation | 1,000 batches every 5 min, or 3.3 requests per second, spread by an offset specific to each probe |
+| Full inventory | Once a day per probe, at a moment specific to each one |
+| Recovery after an API failure | Attempts are spaced out up to about one hour: the probes come back over this period, not all together. Each one then sends one batch per second, of at most 500 events, until its queue is empty |
 
-La tenue en charge de l'API se valide dans son propre projet.
+The ability of the API to handle the load is validated in its own project.
 
-## Contrôles ouverts
+## Open checks
 
-| Contrôle | Ce qu'il faut |
+| Check | What it takes |
 |---|---|
-| 24 h sur Raspberry Pi 4 avec 1 000 appareils, tsnet connecté puis sans tsnet | Un Raspberry Pi 4 |
-| Exécution sur un processeur ARM64 réel | Le même |
-| Coupure de courant réelle et usure de la carte SD | Le même |
-| Capture réelle et transport réel dans le même service | Une clé d'enrôlement de test, et `sudo` ou une VM reliée au tailnet |
-| Ubuntu et Raspberry Pi OS : installation, mise à niveau, retour arrière | Deux VM ou machines jetables |
-| Identité Tailscale après une mise à niveau | Un nœud de test enrôlé |
-| AD Windows, serveur DHCP Windows avec PowerShell 5.1, switch, imprimante et onduleur SNMP réels | Un site de laboratoire |
-| Protocoles de P17 émis par de vrais équipements | Une écoute passive sur un LAN autorisé |
-| Effet des vérifications actives sur l'EDR | L'équipe sécurité |
-| Contrat d'ingestion | L'équipe de l'API, voir [ingestion.md](ingestion.md) |
-| Signature de l'archive | L'outillage de publication du MSP |
+| 24 h on Raspberry Pi 4 with 1,000 devices, tsnet connected then without tsnet | A Raspberry Pi 4 |
+| Running on a real ARM64 processor | The same |
+| Real power cut and SD card wear | The same |
+| Real capture and real transport in the same service | A test enrollment key, and `sudo` or a VM connected to the tailnet |
+| Ubuntu and Raspberry Pi OS: installation, upgrade, rollback | Two disposable VMs or machines |
+| Tailscale identity after an upgrade | An enrolled test node |
+| Real Windows AD, Windows DHCP server with PowerShell 5.1, SNMP switch, printer and UPS | A lab site |
+| P17 protocols sent by real devices | Passive listening on an authorized LAN |
+| Effect of active checks on the EDR | The security team |
+| Ingestion contract | The API team, see [ingestion.md](ingestion.md) |
+| Signature of the archive | The MSP's release tooling |
