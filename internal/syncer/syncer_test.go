@@ -100,6 +100,9 @@ func simulate(t *testing.T, clients bool, fn func(f *fixture)) {
 		}
 		f.syncer = &Syncer{Access: access, Probe: s.Probe().UUID, Dial: f.api.Dial, Update: s.Update, Now: time.Now,
 			Log: slog.New(slog.NewTextHandler(f, nil))}
+		// The slot depends on a random identity. Start halfway between two:
+		// a series must not straddle the end of a wait of sendEvery.
+		time.Sleep(f.syncer.untilSlot() + sendEvery/2)
 		f.start()
 		defer func() { f.stop() }()
 		fn(f)
