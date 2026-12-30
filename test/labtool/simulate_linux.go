@@ -42,7 +42,7 @@ func respond(name string, list []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "prêt")
+	fmt.Fprintln(os.Stderr, "ready")
 	buffer := make([]byte, 2048)
 	for {
 		n, _, err := unix.Recvfrom(fd, buffer, 0)
@@ -78,7 +78,7 @@ func serveDNS(address string, list []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "prêt")
+	fmt.Fprintln(os.Stderr, "ready")
 	buffer := make([]byte, 512)
 	for {
 		n, from, err := conn.ReadFrom(buffer)
@@ -162,7 +162,7 @@ func audit(path string, args []string) error {
 		case len(frame) >= 42 && binary.BigEndian.Uint16(frame[12:]) == 0x0806:
 			target := netip.AddrFrom4([4]byte(frame[38:42]))
 			if !segment.Contains(target) || excluded(target) || netip.AddrFrom4([4]byte(frame[28:32])) != self {
-				return fmt.Errorf("ARP hors périmètre vers %s : %s", target, text)
+				return fmt.Errorf("out-of-scope ARP to %s: %s", target, text)
 			}
 			if frame[21] == 1 {
 				targets[target]++
@@ -174,21 +174,21 @@ func audit(path string, args []string) error {
 			netip.AddrFrom4([4]byte(frame[30:34])) == dns && binary.BigEndian.Uint16(frame[36:]) == 53:
 			queries++
 		default:
-			return fmt.Errorf("trame inattendue : %s", text)
+			return fmt.Errorf("unexpected frame: %s", text)
 		}
 	}
 	// One token in advance, and the address resolution of the kernel itself.
 	if peak > limit+3 {
-		return fmt.Errorf("%d requêtes ARP en une seconde, limite %d", peak, limit)
+		return fmt.Errorf("%d ARP requests in one second, limit %d", peak, limit)
 	}
 	for ip := segment.Addr().Next(); segment.Contains(ip.Next()); ip = ip.Next() {
 		if ip != self && !excluded(ip) && targets[ip] == 0 {
-			return fmt.Errorf("%s jamais vérifiée", ip)
+			return fmt.Errorf("%s never checked", ip)
 		}
 	}
 	if queries == 0 {
-		return errors.New("aucune requête DNS")
+		return errors.New("no DNS query")
 	}
-	fmt.Printf("%d adresses, %d requêtes ARP, %d au plus par seconde, %d requêtes DNS", len(targets), len(dates), peak, queries)
+	fmt.Printf("%d addresses, %d ARP requests, at most %d per second, %d DNS queries", len(targets), len(dates), peak, queries)
 	return nil
 }

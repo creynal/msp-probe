@@ -51,7 +51,7 @@ func TestReading(t *testing.T) {
 			if f.text != "" || r == nil {
 				t.Fatalf("failure %+v", f)
 			}
-			if r.name != "sw-etage-1" || r.description != "Synthetic Switch Version 1.2" || r.object != ".1.3.6.1.4.1.9.1.1208" ||
+			if r.name != "sw-floor-1" || r.description != "Synthetic Switch Version 1.2" || r.object != ".1.3.6.1.4.1.9.1.1208" ||
 				r.uptime != 360000 || r.services != 2 || r.bridge != "00:1b:54:00:00:00" || r.chassis != (chassis{"Synthetic", "SW-48T", "SYNTH0001"}) {
 				t.Errorf("identity %+v", r)
 			}
@@ -168,7 +168,7 @@ func TestFailures(t *testing.T) {
 		final         bool
 	}{
 		{"wrong password", "3", func(_ *agent, x *Target) { secretIn(x.AuthFile, "not-the-password") }, health.Denied, health.CauseCredentials, "authentication password or protocol refused", true},
-		{"unknown user", "3", func(_ *agent, x *Target) { x.User = "inconnu" }, health.Denied, health.CauseCredentials, "account unknown", true},
+		{"unknown user", "3", func(_ *agent, x *Target) { x.User = "unknown" }, health.Denied, health.CauseCredentials, "account unknown", true},
 		{"wrong encryption password", "3", func(_ *agent, x *Target) { secretIn(x.PrivFile, "not-the-password") }, health.Unreachable, health.CauseTimeout, "encryption password", false},
 		{"wrong community", Version2c, func(_ *agent, x *Target) { secretIn(x.CommunityFile, "public") }, health.Unreachable, health.CauseTimeout, "community", false},
 		{"nothing listens", "3", func(a *agent, _ *Target) { a.conn.Close() }, health.Unreachable, health.CauseRefused, "no SNMP service", false},

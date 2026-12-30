@@ -22,7 +22,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the inventory.json files of testdata")
 
-const boxDir = "../../testdata/box-seule"
+const boxDir = "../../testdata/box-only"
 
 func setClock(t *testing.T, now time.Time) {
 	t.Helper()
@@ -84,7 +84,7 @@ func stableUUIDs(text string) string {
 func TestBoxReplay(t *testing.T) { replaySite(t, boxDir) }
 
 // TestNeighborsReplay does the same with the other passive protocols.
-func TestNeighborsReplay(t *testing.T) { replaySite(t, "../../testdata/voisinage") }
+func TestNeighborsReplay(t *testing.T) { replaySite(t, "../../testdata/neighborhood") }
 
 func replaySite(t *testing.T, site string) {
 	frames := readFrames(t, filepath.Join(site, "frames.txt"))

@@ -186,7 +186,7 @@ func TestImport(t *testing.T) {
 		}
 		// Only leased: no presence, no address in use, not a new device.
 		d = o.device("00:11:22:00:00:20")
-		if d.State != inventory.StateExternal || d.LastSeen != nil || len(d.Addresses) != 0 || value(d, inventory.AttrName) != "imprimante, accueil" ||
+		if d.State != inventory.StateExternal || d.LastSeen != nil || len(d.Addresses) != 0 || value(d, inventory.AttrName) != "printer, lobby" ||
 			d.Attributes[inventory.AttrName].Confidence != inventory.Low || d.Type != inventory.TypeUnknown {
 			t.Errorf("leased device: %+v", d)
 		}

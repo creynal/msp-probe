@@ -30,12 +30,12 @@ func TestParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []lease{
-		{netip.MustParseAddr("192.168.1.10"), "00:11:22:00:00:10", "pc-bail.exemple.lan"},
-		{netip.MustParseAddr("192.168.1.20"), "00:11:22:00:00:20", "imprimante, accueil"},
-		{netip.MustParseAddr("192.168.1.40"), "02:11:22:00:00:40", "mobile-connu"},
-		{netip.MustParseAddr("192.168.1.41"), "02:11:22:00:00:41", "mobile-inconnu"},
+		{netip.MustParseAddr("192.168.1.10"), "00:11:22:00:00:10", "pc-lease.example.lan"},
+		{netip.MustParseAddr("192.168.1.20"), "00:11:22:00:00:20", "printer, lobby"},
+		{netip.MustParseAddr("192.168.1.40"), "02:11:22:00:00:40", "mobile-known"},
+		{netip.MustParseAddr("192.168.1.41"), "02:11:22:00:00:41", "mobile-unknown"},
 		{netip.MustParseAddr("192.168.1.60"), "00:11:22:00:00:60", ""},
-		{netip.MustParseAddr("192.168.1.250"), "00:11:22:00:00:fa", "exclu"},
+		{netip.MustParseAddr("192.168.1.250"), "00:11:22:00:00:fa", "excluded"},
 	}
 	// Windows adds a byte order mark and its own line ends.
 	for _, text := range []string{string(data), "\ufeff" + strings.ReplaceAll(string(data), "\n", "\r\n")} {
@@ -114,7 +114,7 @@ func TestParseRefusesALine(t *testing.T) {
 }
 
 func TestClientsWithoutMAC(t *testing.T) {
-	for _, id := range []string{"00-11-22-00-00", "01-00-11-22-00-00-10", "00-00-00-00-00-00", "01-00-5e-00-00-01", "poste", "00:11:22:00:00:10"} {
+	for _, id := range []string{"00-11-22-00-00", "01-00-11-22-00-00-10", "00-00-00-00-00-00", "01-00-5e-00-00-01", "workstation", "00:11:22:00:00:10"} {
 		e, err := parse([]byte(header+row("192.168.1.10", id, "a")), exported, site)
 		if err != nil || len(e.leases) != 0 || e.noMAC != 1 || e.problem() != nil {
 			t.Errorf("%s: %+v, %v", id, e, err)

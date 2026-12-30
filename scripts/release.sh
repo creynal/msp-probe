@@ -1,15 +1,15 @@
 #!/bin/bash
-# Prépare l'archive remise au RMM.
+# Prepares the archive delivered to the RMM.
 #
-#   scripts/release.sh <version, par exemple 1.0.0>
+#   scripts/release.sh <version, for example 1.0.0>
 #
-# Produit dist/release/probe-<version>.tar.gz et sa somme SHA-256. Les
-# binaires sont compilés depuis un clone propre du dernier commit : rien de
-# local ni de non commité ne peut s'y glisser. Deux exécutions sur le même
-# commit, avec la même version de Go, donnent la même archive au bit près.
+# Produces dist/release/probe-<version>.tar.gz and its SHA-256 checksum. The
+# binaries are built from a clean clone of the last commit: nothing local or
+# uncommitted can slip in. Two runs on the same commit, with the same Go
+# version, give a bit-for-bit identical archive.
 #
-# La signature n'est pas faite ici : elle relève de l'outillage du MSP, dont
-# la clé ne doit jamais entrer dans ce dépôt. Rien n'est publié.
+# Signing is not done here: it is the job of the MSP's tooling, whose key must
+# never enter this repository. Nothing is published.
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 umask 022
@@ -45,7 +45,7 @@ cp -r examples docs README.md LICENSE "$out"
 	echo "compiler: $(go env GOVERSION)"
 } >"$out/VERSION"
 
-# Les licences des composants livrés exigent d'accompagner le binaire.
+# The licenses of the shipped components must accompany the binary.
 {
 	echo "Third-party components compiled into the binaries and their licenses."
 	printf '\n===== Go (standard library) %s\n\n' "$(go env GOVERSION)"

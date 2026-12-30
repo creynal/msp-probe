@@ -1,11 +1,11 @@
 #!/bin/bash
-# Contrôles de P19 et P20 avec un vrai agent Net-SNMP, exécutés en root DANS la VM
-# jetable par scripts/lab-p15.sh. Installe des paquets : ne jamais lancer
-# ailleurs.
-[[ $EUID -eq 0 && -e /etc/probe-lab-vm ]] || { echo "Réservé à la VM de laboratoire." >&2; exit 2; }
+# P19 and P20 checks with a real Net-SNMP agent, run as root INSIDE the
+# disposable VM by scripts/lab-p15.sh. Installs packages: never run it
+# elsewhere.
+[[ $EUID -eq 0 && -e /etc/probe-lab-vm ]] || { echo "Reserved for the lab VM." >&2; exit 2; }
 . /root/lab/repo/scripts/lab-common.sh
 
-printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d # aucun service lancé
+printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d # no service started
 DEBIAN_FRONTEND=noninteractive dpkg -i /root/lab/debs/*.deb >"$work/dpkg.log" 2>&1 || { tail -20 "$work/dpkg.log"; exit 1; }
 create_network
 ip -n "$probe_ns" address add 192.168.1.250/24 dev eth0
@@ -18,20 +18,20 @@ own=$(ip -n "$probe_ns" -o link show eth0 | sed 's/.*link\/ether \([0-9a-f:]*\).
 mac=$(ip -n "$peer_ns" -o link show peer0 | sed 's/.*link\/ether \([0-9a-f:]*\).*/\1/')
 mkdir "$work/agent" "$work/agent/state"
 cat >"$work/agent/snmpd.conf" <<'CONF'
-sysName switch-laboratoire
+sysName switch-laboratory
 sysServices 2
-createUser probe-lecture SHA-256 "Synthetic-Auth-1" AES "Synthetic-Priv-1"
+createUser probe-read SHA-256 "Synthetic-Auth-1" AES "Synthetic-Priv-1"
 view all included .1
-rouser probe-lecture authpriv -V all
+rouser probe-read authpriv -V all
 rwcommunity Synthetic-Community-1 192.168.1.0/24
 CONF
-# Pont et LLDP simulés ; la table des voisins IP est celle du noyau.
+# Simulated bridge and LLDP; the IP neighbor table is that of the kernel.
 { cat "$work/agent/snmpd.conf"; cat <<CONF; } >"$work/agent/tables.conf"
 override .1.3.6.1.2.1.17.1.4.1.2.1 integer $port
 override .1.3.6.1.2.1.17.4.3.1.2.0.17.34.0.0.66 integer 1
 override .1.0.8802.1.1.2.1.4.1.1.4.0.1.1 integer 4
 override .1.0.8802.1.1.2.1.4.1.1.5.0.1.1 octet_str 0x001122000043
-override .1.0.8802.1.1.2.1.4.1.1.9.0.1.1 octet_str "telephone-laboratoire"
+override .1.0.8802.1.1.2.1.4.1.1.9.0.1.1 octet_str "phone-laboratory"
 CONF
 cat >"$work/agent/profiles.conf" <<'CONF'
 rwcommunity Synthetic-Community-1 192.168.1.0/24
@@ -42,7 +42,7 @@ override .1.3.6.1.2.1.43.11.1.1.9.7.1 integer 50
 override .1.3.6.1.2.1.33.1.2.1.0 integer 2
 override .1.3.6.1.2.1.33.1.4.1.0 integer 5
 CONF
-extra_agent() { # extra_agent <nom> <adresse>
+extra_agent() { # extra_agent <name> <address>
 	mkdir "$work/agent/$1"
 	ip netns exec "$peer_ns" env SNMP_PERSISTENT_DIR="$work/agent/$1" MIBS= snmpd -f -Lf "$work/agent/$1.log" -C -c "$work/agent/$1.conf" "udp:$2:161" &
 	pids+=("$!")
@@ -69,7 +69,7 @@ state_dir = "$work/state"
 [[snmp]]
 name = "sw"
 address = "192.168.1.2"
-user = "probe-lecture"
+user = "probe-read"
 auth_password_file = "$work/auth"
 priv_password_file = "$work/priv"
 every = "1m"
@@ -82,29 +82,29 @@ print(sum(1 for l in open(sys.argv[1]) if (f := bytes.fromhex(l.split()[1]))[12:
 PY
 }
 
-# 1. Mot de passe refusé : aucun nouvel essai.
+# 1. Refused password: no new attempt.
 start_probe
-check "mot de passe refusé" wait_status "SNMP sw: access denied (authentication password or protocol refused"
+check "refused password" wait_status "SNMP sw: access denied (authentication password or protocol refused"
 before=$(requests); sleep 130; after=$(requests)
-[[ $before -gt 0 && $before == "$after" ]] && ok "aucun nouvel essai en deux périodes ($before requêtes)" || ko "requêtes : $before puis $after"
+[[ $before -gt 0 && $before == "$after" ]] && ok "no new attempt in two periods ($before requests)" || ko "requests: $before then $after"
 
-# 2. Fichier corrigé, sans redémarrer la sonde.
+# 2. File corrected, without restarting the probe.
 secret auth Synthetic-Auth-1
-check "reprise après correction du fichier" wait_status "SNMP sw: healthy"
+check "recovery after the file is corrected" wait_status "SNMP sw: healthy"
 expected() { python3 - "$work/live.json" "$mac" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["devices"]
 found = [d for d in devices if any(i["mac"] == sys.argv[2] for i in d["interfaces"])]
-assert len(devices) == 1 and len(found) == 1, "%d appareils, dont %d avec la carte" % (len(devices), len(found))
+assert len(devices) == 1 and len(found) == 1, "%d devices, of which %d with the card" % (len(devices), len(found))
 a = found[0]["attributes"]
-assert a["name"]["value"] == "switch-laboratoire" and a["name"]["source"] == "snmp", a
+assert a["name"]["value"] == "switch-laboratory" and a["name"]["source"] == "snmp", a
 assert a["snmp_object_id"]["value"].startswith("1.3.6.1.4.1.8072."), a
 assert found[0]["last_seen"] and found[0]["documented_at"], found[0]
 PY
 }
 wait_expected() { local i; for ((i = 0; i < 40; i++)); do inventory live.json; expected 2>/dev/null && break; sleep 5; done; expected; }
-check "un seul appareil, vu sur le LAN et décrit par SNMP" wait_expected
-sample() { # sample <condition sur s, dernier relevé>
+check "a single device, seen on the LAN and described by SNMP" wait_expected
+sample() { # sample <condition on s, the last sample>
 	local i
 	for ((i = 0; i < 60; i++)); do
 		status --json >"$work/status.json" || true
@@ -118,60 +118,60 @@ PY
 	done
 	cat "$work/status.json"; return 1
 }
-check "compteurs de l'interface sur la période" sample '55000 < s.get("elapsed_ms", 0) < 70000 and 0 < port.get("in_octets", 0) < 1e6 and port["in_errors"] == 0'
-echo "Mémoire de la sonde : $(awk '/VmRSS|VmHWM/ {print $1, $2, $3}' "/proc/$service/status" | tr '\n' ' ')"
+check "interface counters over the period" sample '55000 < s.get("elapsed_ms", 0) < 70000 and 0 < port.get("in_octets", 0) < 1e6 and port["in_errors"] == 0'
+echo "Memory of the probe: $(awk '/VmRSS|VmHWM/ {print $1, $2, $3}' "/proc/$service/status" | tr '\n' ' ')"
 
-# 3. Agent arrêté, puis relancé.
+# 3. Agent stopped, then started again.
 kill -TERM "$agent"
-check "agent arrêté" wait_status "SNMP sw: unreachable (no SNMP service"
-check "écoute sans interruption" wait_status "capture eth0: healthy"
+check "agent stopped" wait_status "SNMP sw: unreachable (no SNMP service"
+check "uninterrupted listening" wait_status "capture eth0: healthy"
 start_agent
-check "redémarrage reconnu, compteurs non comparés" sample 's["answered"] and s["restarted"] and "in_octets" not in port'
-check "comparaison reprise" sample 's["answered"] and not s["restarted"] and port.get("in_octets", 0) > 0'
+check "restart recognized, counters not compared" sample 's["answered"] and s["restarted"] and "in_octets" not in port'
+check "comparison resumed" sample 's["answered"] and not s["restarted"] and port.get("in_octets", 0) > 0'
 stop_probe
 
-# 4. SNMPv2c, autorisé en écriture sur cet agent : rien d'autre que des lectures.
+# 4. SNMPv2c, allowed to write on this agent: nothing but reads.
 cat >>"$work/config.toml" <<TOML
 [[snmp]]
-name = "ancien"
+name = "legacy"
 address = "192.168.1.3"
 version = "2c"
 community_file = "$work/community"
 tables = true
 every = "1m"
 [[snmp]]
-name = "profils"
+name = "profiles"
 address = "192.168.1.4"
 version = "2c"
 community_file = "$work/community"
 every = "1m"
 TOML
 start_probe
-check "SNMPv2c lu" wait_status "SNMP ancien: healthy"
-check "communauté en clair signalée" bash -c "setpriv --reuid=$user --regid=$group --clear-groups $work/probe diagnostics --config $work/config.toml | grep -o 'the community travels in clear text'"
-around() { python3 - "$work/live.json" "$own" "ancien peer0" <<'PY'
+check "SNMPv2c read" wait_status "SNMP legacy: healthy"
+check "clear-text community reported" bash -c "setpriv --reuid=$user --regid=$group --clear-groups $work/probe diagnostics --config $work/config.toml | grep -o 'the community travels in clear text'"
+around() { python3 - "$work/live.json" "$own" "legacy peer0" <<'PY'
 import json, sys
 devices = json.load(open(sys.argv[1]))["devices"]
 by = {i["mac"]: d for d in devices for i in d["interfaces"]}
-assert sys.argv[2] not in by, "la sonde s'est découverte elle-même"
+assert sys.argv[2] not in by, "the probe discovered itself"
 a, b = by["00:11:22:00:00:42"], by["00:11:22:00:00:43"]
 value = lambda d, name: d["attributes"].get(name, {}).get("value")
 assert value(a, "neighbor_addresses") == "192.168.1.77" and value(a, "switch_port") == sys.argv[3], a
-assert value(b, "name") == "telephone-laboratoire" and value(b, "switch_port") == sys.argv[3], b
+assert value(b, "name") == "phone-laboratory" and value(b, "switch_port") == sys.argv[3], b
 assert a["state"] == b["state"] == "external" and not a["last_seen"] and not a["addresses"], a
 assert all(len(d["interfaces"]) == 1 for d in devices), devices
 PY
 }
 wait_around() { local i; for ((i = 0; i < 60; i++)); do inventory live.json; around 2>/dev/null && break; sleep 5; done; around; }
-check "voisins lus dans les tables, sans présence ni fusion, sonde exclue" wait_around
-check "imprimante et onduleur lus" python3 - <<PY
+check "neighbors read from the tables, without presence or merge, probe excluded" wait_around
+check "printer and UPS read" python3 - <<PY
 import json, subprocess
 s = json.loads(subprocess.run(["$work/probe", "status", "--json", "--config", "$work/config.toml"], capture_output=True, user=$user, group=$group).stdout)
-v = {x["name"]: x["last_sample"] for x in s["snmp"]}["profils"]
+v = {x["name"]: x["last_sample"] for x in s["snmp"]}["profiles"]
 assert v["printer"]["pages_total"] == 12345 and v["printer"]["supplies"][0]["percent"] == 25 and v["ups"]["output"] == "battery", v
 PY
 stop_probe
-check "destinations et natures des requêtes" python3 - "$work/sniff0" <<'PY'
+check "destinations and kinds of the requests" python3 - "$work/sniff0" <<'PY'
 import collections, sys
 seen, kinds = collections.Counter(), collections.Counter()
 def tlv(b):
@@ -189,5 +189,5 @@ for line in open(sys.argv[1]):
 print(dict(seen), dict(kinds))
 sys.exit(not set(seen) <= {"ARP 192.168.1.2", "ARP 192.168.1.3", "ARP 192.168.1.4", "192.168.1.2/17/161", "192.168.1.3/17/161", "192.168.1.4/17/161"} or set(kinds) != {"a0", "a5"})
 PY
-grep -qi "synthetic\|wrong\|-laboratoire" "$work/run.log" && ko "secret ou nom annoncé dans le journal" || ok "ni secret ni nom annoncé dans le journal"
+grep -qi "synthetic\|wrong\|-laboratory" "$work/run.log" && ko "secret or announced name in the log" || ok "neither secret nor announced name in the log"
 finish

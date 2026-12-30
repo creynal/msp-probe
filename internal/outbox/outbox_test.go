@@ -369,7 +369,7 @@ func pages(t testing.TB, n int) (*probe, outbox.Batch) {
 	for i := range n {
 		o := p.seen(0, fmt.Sprintf("10.0.%d.%d", i/250, i%250+1))
 		o.MAC = fmt.Sprintf("00:11:22:01:%02x:%02x", i/256, i%256)
-		list = append(list, named(o, fmt.Sprintf("poste-%04d", i)))
+		list = append(list, named(o, fmt.Sprintf("workstation-%04d", i)))
 	}
 	p.save(list...)
 	b := p.next()
@@ -652,7 +652,7 @@ func TestRestoredDatabase(t *testing.T) {
 	backup.open()
 	defer backup.s.Close()
 	backup.update(func(tx *sql.Tx) error { return outbox.Renew(t.Context(), tx) })
-	backup.save(named(backup.seen(1, ""), "restauré"))
+	backup.save(named(backup.seen(1, ""), "restored"))
 	backup.send(r)
 	backup.check(r)
 }

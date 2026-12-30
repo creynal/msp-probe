@@ -67,7 +67,7 @@ func TestMatrix(t *testing.T) {
 		directory, snmp, second bool
 		want                    score
 	}{
-		{"box seule", false, false, false, score{visible: 9, found: 9, unknownTypes: 5, unknownNames: 4, unknownOS: 1}},
+		{"box only", false, false, false, score{visible: 9, found: 9, unknownTypes: 5, unknownNames: 4, unknownOS: 1}},
 		{"AD", true, false, false, score{visible: 9, found: 9, unknownTypes: 3, unknownNames: 4, extra: 1}},
 		{"SNMP", false, true, false, score{visible: 11, found: 11, unknownTypes: 6, unknownNames: 5, unknownOS: 1}},
 		{"AD et SNMP", true, true, false, score{visible: 11, found: 11, unknownTypes: 4, unknownNames: 5, extra: 1}},
@@ -134,10 +134,10 @@ func runSite(t *testing.T, withDirectory, withSNMP, second bool) (result score) 
 	expected := []string{}
 	if withDirectory {
 		expected = append(expected, health.Directory)
-		c := directory.Collector{Access: serveDirectory(t, "PC-COMPTA/Windows 11 Pro", "SRV/Windows Server 2022 Standard", "VIEUX-PC/Windows 7 Professionnel"),
+		c := directory.Collector{Access: serveDirectory(t, "PC-ACCOUNTS/Windows 11 Pro", "SRV/Windows Server 2022 Standard", "OLD-PC/Windows 7 Professional"),
 			Every: time.Hour, Known: known, Now: time.Now, Log: log,
 			Resolve: func(_ context.Context, name string, ipv6 bool) ([]netip.Addr, error) {
-				ip := map[string]string{"pc-compta.corp.test": "192.168.1.50", "srv.corp.test": "192.168.1.10", "vieux-pc.corp.test": "192.168.1.70"}[strings.ToLower(strings.TrimSuffix(name, "."))]
+				ip := map[string]string{"pc-accounts.corp.test": "192.168.1.50", "srv.corp.test": "192.168.1.10", "old-pc.corp.test": "192.168.1.70"}[strings.ToLower(strings.TrimSuffix(name, "."))]
 				if ip == "" || ipv6 {
 					return nil, nil
 				}
@@ -305,7 +305,7 @@ func serveSwitch(t *testing.T) netip.AddrPort {
 	set(system+"1.0", gosnmp.OctetString, "Synthetic Switch")
 	set(system+"2.0", gosnmp.ObjectIdentifier, ".1.3.6.1.4.1.9.1.1208")
 	set(system+"3.0", gosnmp.TimeTicks, uint32(360000))
-	set(system+"5.0", gosnmp.OctetString, "sw-accueil")
+	set(system+"5.0", gosnmp.OctetString, "sw-lobby")
 	set(system+"7.0", gosnmp.Integer, 2)
 	set(".1.3.6.1.2.1.17.1.1.0", gosnmp.OctetString, "\x00\x11\x22\x00\x00\x20")
 	set(entity+"5.1", gosnmp.Integer, 3)

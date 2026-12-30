@@ -1,33 +1,33 @@
 #!/bin/bash
-# Installation systemd, redémarrage de l'OS, mise à niveau et retour arrière,
-# dans une VM Debian jetable.
+# systemd installation, OS reboot, upgrade and rollback, in a disposable Debian
+# VM.
 #
 #   make build-linux && scripts/lab-p15.sh [amd64|arm64]
-#   make build-linux && scripts/lab-p15.sh amd64 p16    disque plein et coupure de courant
-#   make build-linux && scripts/lab-p15.sh amd64 p17    laboratoires d'écoute P07 et P17
-#   make build-linux && LAB_DEBS=<dossier> scripts/lab-p15.sh amd64 p18
-#                                                       vrai contrôleur Samba AD ; le dossier contient
+#   make build-linux && scripts/lab-p15.sh amd64 p16    full disk and power cut
+#   make build-linux && scripts/lab-p15.sh amd64 p17    P07 and P17 listening labs
+#   make build-linux && LAB_DEBS=<folder> scripts/lab-p15.sh amd64 p18
+#                                                       real Samba AD controller; the folder contains
 #                                                       samba-ad-dc, samba-ad-provision, winbind,
-#                                                       ldb-tools et leurs dépendances (Debian 13)
-#   make build-linux && LAB_DEBS=<dossier> scripts/lab-p15.sh amd64 p19
-#                                                       vrai agent Net-SNMP ; le dossier contient
-#                                                       snmpd et ses dépendances (Debian 13)
+#                                                       ldb-tools and their dependencies (Debian 13)
+#   make build-linux && LAB_DEBS=<folder> scripts/lab-p15.sh amd64 p19
+#                                                       real Net-SNMP agent; the folder contains
+#                                                       snmpd and its dependencies (Debian 13)
 #
-# LAB_RELEASE=<archive de scripts/release.sh> essaie les fichiers de cette
-# archive, après contrôle des sommes, au lieu de dist/ et deploy/.
+# LAB_RELEASE=<archive of scripts/release.sh> tries the files of this archive,
+# after verifying the checksums, instead of dist/ and deploy/.
 #
-# Sans sudo, et sans rien installer ni modifier sur cette machine. La VM n'a
-# accès ni au LAN ni à Internet. Prérequis : qemu-system, qemu-img, ssh, et
-# pour ARM64 le micrologiciel qemu-efi-aarch64. QEMU_ROOT peut désigner un
-# répertoire où ces paquets ont été extraits. Avec /dev/kvm accessible, 5 min
-# environ ; sinon tout est émulé, 15 à 40 min.
+# Without sudo, and without installing or changing anything on this machine. The
+# VM has access to neither the LAN nor the Internet. Requirements: qemu-system,
+# qemu-img, ssh, and for ARM64 the qemu-efi-aarch64 firmware. QEMU_ROOT may name
+# a directory where these packages were extracted. With an accessible /dev/kvm,
+# about 5 min; otherwise everything is emulated, 15 to 40 min.
 #
-# L'image Debian est téléchargée une fois dans LAB_CACHE et vérifiée.
+# The Debian image is downloaded once into LAB_CACHE and verified.
 set -euo pipefail
 
-arch=${1:-amd64} phase=${2:-p15} old=b80d5fc # dernière version sans file d'envoi : base plus ancienne
-[[ $phase =~ ^p1[5-9]$ ]] || { echo "Phase inconnue : $phase" >&2; exit 2; }
-[[ $phase != p1[89] || -n $(ls "${LAB_DEBS:-/nonexistent}"/*.deb 2>/dev/null) ]] || { echo "LAB_DEBS : aucun paquet." >&2; exit 2; }
+arch=${1:-amd64} phase=${2:-p15} old=65f4f86 # last version without a send queue: older database
+[[ $phase =~ ^p1[5-9]$ ]] || { echo "Unknown phase: $phase" >&2; exit 2; }
+[[ $phase != p1[89] || -n $(ls "${LAB_DEBS:-/nonexistent}"/*.deb 2>/dev/null) ]] || { echo "LAB_DEBS: no package." >&2; exit 2; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${LAB_CACHE:-$HOME/.cache/probe-lab}
 case $arch in amd64) other=arm64 cpu=x86_64 ;; arm64) other=amd64 cpu=aarch64 ;; *) sed -n '2,27s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
@@ -37,19 +37,19 @@ if [[ -n ${LAB_RELEASE:-} ]]; then
 	trap 'rm -rf -- "$release"' EXIT
 	(cd "$(dirname "$LAB_RELEASE")" && sha256sum -c --strict "$(basename "$LAB_RELEASE").sha256")
 	tar -xzf "$LAB_RELEASE" -C "$release" --strip-components=1
-	(cd "$release" && sha256sum -c --quiet --strict SHA256SUMS && sed "s/^/Archive : /" VERSION)
+	(cd "$release" && sha256sum -c --quiet --strict SHA256SUMS && sed "s/^/Archive: /" VERSION)
 	dist=$release deploy=$release/deploy
 fi
-for a in amd64 arm64; do [[ -x $dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a manquant : lancer « make build-linux »." >&2; exit 2; }; done
+for a in amd64 arm64; do [[ -x $dist/probe-linux-$a ]] || { echo "dist/probe-linux-$a missing: run \"make build-linux\"." >&2; exit 2; }; done
 
 prefix=${QEMU_ROOT:-}
 [[ -z $prefix ]] || export LD_LIBRARY_PATH=$prefix/usr/lib/$(uname -m)-linux-gnu PATH=$prefix/usr/bin:$PATH QEMU_MODULE_DIR=$prefix/usr/lib/$(uname -m)-linux-gnu/qemu
-command -v "qemu-system-$cpu" qemu-img ssh scp ssh-keygen >/dev/null || { echo "qemu-system-$cpu, qemu-img ou ssh manquant." >&2; exit 2; }
+command -v "qemu-system-$cpu" qemu-img ssh scp ssh-keygen >/dev/null || { echo "qemu-system-$cpu, qemu-img or ssh missing." >&2; exit 2; }
 
 image=debian-13-genericcloud-$arch.qcow2 url=https://cloud.debian.org/images/cloud/trixie/latest
 mkdir -p "$cache"
 if [[ ! -f $cache/$image ]]; then
-	echo "Téléchargement de $image"
+	echo "Downloading $image"
 	curl -fsSL --proto '=https' -o "$cache/$image.part" "$url/$image"
 	(cd "$cache" && curl -fsSL --proto '=https' "$url/SHA512SUMS" | sed -n "s/  $image\$/  $image.part/p" | sha512sum -c --quiet --strict -)
 	mv "$cache/$image.part" "$cache/$image"
@@ -59,13 +59,13 @@ work=$(mktemp -d /tmp/probe-lab.XXXXXX) vm=
 trap '[[ -z $vm ]] || kill "$vm" 2>/dev/null || true; wait 2>/dev/null || true; rm -rf -- "$work" ${release:+"$release"}' EXIT
 trap 'exit 130' INT TERM HUP
 
-# Fichiers copiés dans la VM.
+# Files copied into the VM.
 mkdir "$work/lab" "$work/old" "$work/seed"
 cp "$dist/probe-linux-$arch" "$work/lab/probe"
 cp "$dist/probe-linux-$other" "$work/lab/probe-foreign"
 cp "$deploy/probe-rmm.sh" "$root/test/vm/guest.sh" "$work/lab/"
 git -C "$root" archive "$old" | tar -x -C "$work/old"
-(cd "$work/old" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-X main.version=ancienne" -o "$work/lab/probe-old" ./cmd/probe)
+(cd "$work/old" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-X main.version=old" -o "$work/lab/probe-old" ./cmd/probe)
 if [[ $phase == p1[789] ]]; then
 	mkdir -p "$work/lab/repo/dist/lab"
 	cp -r "$root/scripts" "$root/testdata" "$work/lab/repo/"
@@ -84,7 +84,7 @@ interfaces = ["eth0"]
 segments = ["10.0.2.0/24"]
 TOML
 
-# La clé SSH ne sert qu'à cette VM.
+# The SSH key is only used for this VM.
 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 printf 'instance-id: probe-lab\nlocal-hostname: probe-lab\n' >"$work/seed/meta-data"
 cat >"$work/seed/user-data" <<YAML
@@ -95,7 +95,7 @@ users:
     ssh_authorized_keys: ["$(cat "$work/key.pub")"]
 package_update: false
 write_files:
-  - {path: /etc/probe-lab-vm, content: "jetable"}
+  - {path: /etc/probe-lab-vm, content: "disposable"}
 YAML
 qemu-img create -q -f qcow2 -F qcow2 -b "$cache/$image" "$work/disk.qcow2" 8G
 
@@ -109,11 +109,11 @@ boot_timeout=900
 [[ $arch == amd64 ]] || boot_timeout=3600
 if [[ $arch == arm64 ]]; then args+=(-M virt -bios "$prefix/usr/share/qemu-efi-aarch64/QEMU_EFI.fd"); else args+=(-M q35); fi
 [[ -z $prefix ]] || args+=(-L "$prefix/usr/share/qemu" -L "$prefix/usr/share/seabios")
-power_on() { # l'accès à /dev/kvm peut changer entre deux démarrages
+power_on() { # access to /dev/kvm may change between two boots
 	local cpu_args=(-accel tcg,thread=multi -cpu max)
-	accel=émulation
+	accel=emulation
 	if [[ $cpu == "$(uname -m)" && -r /dev/kvm && -w /dev/kvm ]]; then cpu_args=(-accel kvm -cpu host) accel=kvm; fi
-	echo "Démarrage de la VM $arch ($accel)"
+	echo "Starting the $arch VM ($accel)"
 	"qemu-system-$cpu" "${args[@]}" "${cpu_args[@]}" &
 	vm=$!
 }
@@ -122,32 +122,32 @@ power_on
 
 options=(-q -i "$work/key" -o UserKnownHostsFile="$work/known" -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=20 -F none)
 guest() { ssh "${options[@]}" -p "$port" root@127.0.0.1 "$@"; }
-wait_guest() { # wait_guest <commande qui doit réussir>
+wait_guest() { # wait_guest <command that must succeed>
 	local end=$((SECONDS + boot_timeout))
 	until guest "$1" 2>/dev/null; do
-		kill -0 "$vm" 2>/dev/null || { echo "la VM s'est arrêtée" >&2; tail -5 "$work/console" >&2; exit 1; }
-		((SECONDS < end)) || { echo "la VM ne répond pas" >&2; tail -20 "$work/console" >&2; exit 1; }
+		kill -0 "$vm" 2>/dev/null || { echo "the VM has stopped" >&2; tail -5 "$work/console" >&2; exit 1; }
+		((SECONDS < end)) || { echo "the VM does not answer" >&2; tail -20 "$work/console" >&2; exit 1; }
 		sleep 5
 	done
 }
 wait_guest 'cloud-init status --wait >/dev/null; test -e /etc/probe-lab-vm'
 scp "${options[@]}" -P "$port" -r "$work/lab" root@127.0.0.1:/root/lab
-# Le nom de l'interface dépend de l'image.
+# The name of the interface depends on the image.
 guest 'command -v ip ss ping nsenter setpriv >/dev/null && dev=$(ip -o route get 10.0.2.2 | sed "s/.* dev \([^ ]*\).*/\1/") && sed -i "s/eth0/$dev/" /root/lab/config.toml && grep interfaces /root/lab/config.toml'
 
 status=0
 if [[ $phase == p1[89] ]]; then
 	[[ $phase == p18 ]] && script=directory || script=snmp
 	guest "SUDO_UID=1000 SUDO_GID=1000 bash /root/lab/$script.sh" || status=1
-	[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $phase, $accel)." || echo "Des contrôles ont échoué." >&2
+	[[ $status -eq 0 ]] && echo "All checks passed ($arch, $phase, $accel)." || echo "Some checks failed." >&2
 	exit $status
 fi
 if [[ $phase == p17 ]]; then
 	for lab in p07 p17; do
-		echo "Laboratoire $lab"
+		echo "Lab $lab"
 		guest "SUDO_UID=1000 SUDO_GID=1000 bash /root/lab/repo/scripts/lab-$lab.sh" || status=1
 	done
-	[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $phase, $accel)." || echo "Des contrôles ont échoué." >&2
+	[[ $status -eq 0 ]] && echo "All checks passed ($arch, $phase, $accel)." || echo "Some checks failed." >&2
 	exit $status
 fi
 if [[ $phase == p16 ]]; then
@@ -156,7 +156,7 @@ if [[ $phase == p16 ]]; then
 	power_on
 	wait_guest 'systemctl is-system-running --wait >/dev/null; test -e /etc/probe-lab-vm'
 	guest 'bash /root/lab/guest.sh power' || status=1
-	[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $phase, $accel)." || echo "Des contrôles ont échoué." >&2
+	[[ $status -eq 0 ]] && echo "All checks passed ($arch, $phase, $accel)." || echo "Some checks failed." >&2
 	exit $status
 fi
 guest 'bash /root/lab/guest.sh first' || status=1
@@ -164,5 +164,5 @@ boot=$(guest 'cat /proc/sys/kernel/random/boot_id')
 guest 'systemctl reboot' || true
 wait_guest "test \$(cat /proc/sys/kernel/random/boot_id) != $boot && systemctl is-system-running --wait >/dev/null; test \$(cat /proc/sys/kernel/random/boot_id) != $boot"
 guest 'bash /root/lab/guest.sh second' || status=1
-[[ $status -eq 0 ]] && echo "Tous les contrôles ont réussi ($arch, $accel)." || echo "Des contrôles ont échoué." >&2
+[[ $status -eq 0 ]] && echo "All checks passed ($arch, $accel)." || echo "Some checks failed." >&2
 exit $status

@@ -203,13 +203,13 @@ func TestMDNS(t *testing.T) {
 	}{
 		{"query proves presence only", message(0, address("printer", clientIP)), bare},
 		{"printer", response(
-			srv("Laser 4.1 (étage)", "_ipp", "Printer"),
-			txt("Laser 4.1 (étage)", "_ipp", "txtvers=1", "TY=ACME Laser 4.1", "rp=ipp/print", "usb_MFG=ACME", "adminurl=http://192.0.2.1/", "ty=second"),
-			srv("Laser 4.1 (étage)", "_printer", "printer"),
+			srv("Laser 4.1 (café)", "_ipp", "Printer"),
+			txt("Laser 4.1 (café)", "_ipp", "txtvers=1", "TY=ACME Laser 4.1", "rp=ipp/print", "usb_MFG=ACME", "adminurl=http://192.0.2.1/", "ty=second"),
+			srv("Laser 4.1 (café)", "_printer", "printer"),
 			address("printer", clientIP),
 		), []inventory.Observation{offers(offers(host("printer"),
-			"Laser 4.1 (étage)", "_ipp", map[string]string{"ty": "ACME Laser 4.1", "rp": "ipp/print", "usb_mfg": "ACME"}),
-			"Laser 4.1 (étage)", "_printer", nil)}},
+			"Laser 4.1 (café)", "_ipp", map[string]string{"ty": "ACME Laser 4.1", "rp": "ipp/print", "usb_mfg": "ACME"}),
+			"Laser 4.1 (café)", "_printer", nil)}},
 		{"shared printers stay services of the server", response(
 			srv("Laser @ srv", "_ipp", "srv"), txt("Laser @ srv", "_ipp", "ty=ACME Laser", "rp=printers/laser"),
 			srv("Color @ srv", "_ipp", "srv"), txt("Color @ srv", "_ipp", "ty=ACME Color", "rp=printers/color"),
@@ -217,8 +217,8 @@ func TestMDNS(t *testing.T) {
 		), []inventory.Observation{offers(offers(host("srv"),
 			"Color @ srv", "_ipp", map[string]string{"ty": "ACME Color", "rp": "printers/color"}),
 			"Laser @ srv", "_ipp", map[string]string{"ty": "ACME Laser", "rp": "printers/laser"})}},
-		{"device information", response(txt("Mac de test", "_device-info", "model=MacBookPro18,1"), address("mac", clientIP)),
-			[]inventory.Observation{offers(host("mac"), "Mac de test", "_device-info", map[string]string{"model": "MacBookPro18,1"})}},
+		{"device information", response(txt("Test Mac", "_device-info", "model=MacBookPro18,1"), address("mac", clientIP)),
+			[]inventory.Observation{offers(host("mac"), "Test Mac", "_device-info", map[string]string{"model": "MacBookPro18,1"})}},
 
 		{"homekit and apple hints", response(
 			srv("Lamp", "_hap", "lamp"), txt("Lamp", "_hap", "ci=5", "md=Lamp", "id=00:11:22:00:00:0A"),

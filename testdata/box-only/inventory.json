@@ -116,7 +116,7 @@
           "observed_at": "2026-01-02T08:02:00Z"
         },
         "name": {
-          "value": "PC-COMPTA",
+          "value": "PC-ACCOUNTS",
           "source": "dhcp",
           "confidence": "medium",
           "rule": "dhcp-option-12",
@@ -230,7 +230,7 @@
           "observed_at": "2026-01-02T08:50:00Z"
         },
         "name": {
-          "value": "imp-accueil",
+          "value": "printer-lobby",
           "source": "mdns",
           "confidence": "medium",
           "rule": "mdns-host",
@@ -448,7 +448,7 @@
           "observed_at": "2026-01-02T08:55:00Z"
         },
         "name": {
-          "value": "mac-de-test",
+          "value": "test-mac",
           "source": "mdns",
           "confidence": "medium",
           "rule": "mdns-host",
@@ -480,7 +480,7 @@
       "services": [
         {
           "type": "_device-info._tcp",
-          "instance": "Mac de test",
+          "instance": "Test Mac",
           "properties": {
             "model": "MacBookPro18,1"
           },

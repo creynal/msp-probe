@@ -238,10 +238,10 @@ func manyHeaders(n int) string {
 
 func TestLLDP(t *testing.T) {
 	neighbor := present("lldp", switchChassis)
-	full := lldpData(switchChassis, tlv(4, "Port 3"), tlv(5, "sw-accueil"), tlv(6, "ACME SW-24\r\nVersion 1.2"), tlv(7, "\x00\x14\x00\x04"),
+	full := lldpData(switchChassis, tlv(4, "Port 3"), tlv(5, "sw-lobby"), tlv(6, "ACME SW-24\r\nVersion 1.2"), tlv(7, "\x00\x14\x00\x04"),
 		tlv(8, "\x05\x01\xc0\xa8\x0a\x02\x02\x00\x00\x00\x01\x00"), tlv(127, "\x00\x12\xbb\x08SERIAL-1"), tlv(127, "\x00\x12\xbb\x09ACME"), tlv(127, "\x00\x12\xbb\x0aSW-24"),
 		tlv(127, "\x00\x80\xc2\x01\x00\x01"), tlv(0, ""))
-	described := with(neighbor, "name", "sw-accueil", "lldp-system-name")
+	described := with(neighbor, "name", "sw-lobby", "lldp-system-name")
 	described = with(described, inventory.AttrLLDPDescription, "ACME SW-24 Version 1.2", "lldp-description")
 	described = with(described, inventory.AttrLLDPCapabilities, "bridge", "lldp-capabilities")
 	described = with(described, inventory.AttrManagementIP, "192.168.10.2", "lldp-management-address")
@@ -296,7 +296,7 @@ func TestLLDP(t *testing.T) {
 	}
 }
 
-// TestNeighborsFrames keeps testdata/voisinage in step with its description.
+// TestNeighborsFrames keeps testdata/neighborhood in step with its description.
 func TestNeighborsFrames(t *testing.T) {
 	const (
 		box, boxIP   = serverMAC, serverIP
@@ -315,18 +315,18 @@ func TestNeighborsFrames(t *testing.T) {
 		return ethernet(group, source, 0x0800, udp4(src, dst, port, port, payload))
 	}
 	const upnp = "urn:schemas-upnp-org:device:"
-	add, finish := framesFile(t, "voisinage")
+	add, finish := framesFile(t, "neighborhood")
 	defer finish()
-	add(0, "Box : UPnP", udp(box, boxIP, ssdp4, 1900, []byte(notify(upnp+"InternetGatewayDevice:1", "http://"+boxIP+":5000/"))))
-	add(1, "PC Windows : LLMNR, vérifie que son nom est libre", udp(pc, pcIP, llmnr4, 5355, llmnrQuery("PC-COMPTA", 255)))
-	add(1, "PC Windows : LLMNR, cherche un autre nom", udp(pc, pcIP, llmnr4, 5355, llmnrQuery("ancien-serveur", 1)))
-	add(2, "PC Windows : enregistre son nom NetBIOS", udp(pc, pcIP, netBroadcast, 137, registration(5, "PC-COMPTA", 0, false, pcIP)))
-	add(2, "PC Windows : annonce au voisinage réseau", udp(pc, pcIP, netBroadcast, 138, announcement(pcIP, 1, "PC-COMPTA", 0x11003)))
-	add(3, "Contrôleur de domaine : annonce au voisinage réseau", udp(dc, dcIP, netBroadcast, 138, announcement(dcIP, 15, "SRV-AD", 0x84102b)))
-	add(4, "NAS sous Samba : annonce au voisinage réseau", udp(nas, nasIP, netBroadcast, 138, announcement(nasIP, 1, "NAS", 0x809a03)))
-	add(5, "Switch administrable : LLDP", lldpFrame(switchPort, append(lldpData(switchChassis, tlv(5, "sw-accueil"), tlv(6, "ACME SW-24\r\nVersion 1.2"),
+	add(0, "Box: UPnP", udp(box, boxIP, ssdp4, 1900, []byte(notify(upnp+"InternetGatewayDevice:1", "http://"+boxIP+":5000/"))))
+	add(1, "Windows PC: LLMNR, checks that its name is free", udp(pc, pcIP, llmnr4, 5355, llmnrQuery("PC-ACCOUNTS", 255)))
+	add(1, "Windows PC: LLMNR, looks for another name", udp(pc, pcIP, llmnr4, 5355, llmnrQuery("old-server", 1)))
+	add(2, "Windows PC: registers its NetBIOS name", udp(pc, pcIP, netBroadcast, 137, registration(5, "PC-ACCOUNTS", 0, false, pcIP)))
+	add(2, "Windows PC: browser announcement", udp(pc, pcIP, netBroadcast, 138, announcement(pcIP, 1, "PC-ACCOUNTS", 0x11003)))
+	add(3, "Domain controller: browser announcement", udp(dc, dcIP, netBroadcast, 138, announcement(dcIP, 15, "SRV-AD", 0x84102b)))
+	add(4, "NAS running Samba: browser announcement", udp(nas, nasIP, netBroadcast, 138, announcement(nasIP, 1, "NAS", 0x809a03)))
+	add(5, "Managed switch: LLDP", lldpFrame(switchPort, append(lldpData(switchChassis, tlv(5, "sw-lobby"), tlv(6, "ACME SW-24\r\nVersion 1.2"),
 		tlv(7, "\x00\x14\x00\x04"), tlv(8, "\x05\x01\xc0\xa8\x0a\x02\x02\x00\x00\x00\x01\x00")), tlv(0, "")...)))
-	add(6, "Téléphone IP : LLDP-MED", lldpFrame(phone, append(lldpData(phone, tlv(7, "\x00\x24\x00\x24"), tlv(127, "\x00\x12\xbb\x09ACME"), tlv(127, "\x00\x12\xbb\x0aT-42")), tlv(0, "")...)))
-	add(7, "Enceinte : UPnP", udp(player, plIP, ssdp4, 1900, []byte(notify(upnp+"ZonePlayer:1", "http://"+plIP+":1400/xml"))))
-	add(8, "Imposteur : URL vers une autre machine, à ne jamais visiter", udp(liar, liarIP, ssdp4, 1900, []byte(notify(upnp+"InternetGatewayDevice:1", "http://192.168.1.200:8080/piege"))))
+	add(6, "IP phone: LLDP-MED", lldpFrame(phone, append(lldpData(phone, tlv(7, "\x00\x24\x00\x24"), tlv(127, "\x00\x12\xbb\x09ACME"), tlv(127, "\x00\x12\xbb\x0aT-42")), tlv(0, "")...)))
+	add(7, "Speaker: UPnP", udp(player, plIP, ssdp4, 1900, []byte(notify(upnp+"ZonePlayer:1", "http://"+plIP+":1400/xml"))))
+	add(8, "Impostor: URL to another machine, never to be visited", udp(liar, liarIP, ssdp4, 1900, []byte(notify(upnp+"InternetGatewayDevice:1", "http://192.168.1.200:8080/trap"))))
 }

@@ -33,7 +33,7 @@ func TestFilter(t *testing.T) {
 
 	// Every reference frame is useful to the decoders.
 	var text []byte
-	for _, site := range []string{"box-seule", "voisinage"} {
+	for _, site := range []string{"box-only", "neighborhood"} {
 		b, err := os.ReadFile("../../testdata/" + site + "/frames.txt")
 		if err != nil {
 			t.Fatal(err)

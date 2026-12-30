@@ -49,7 +49,7 @@ func (l *lab) TempDir() string {
 func (l *lab) check(what string, err error) bool {
 	if err != nil {
 		l.failed++
-		fmt.Printf("ÉCHEC  %s : %v\n", what, err)
+		fmt.Printf("FAIL   %s: %v\n", what, err)
 		return false
 	}
 	fmt.Printf("OK     %s\n", what)
@@ -107,7 +107,7 @@ func blocked(from *tsnet.Server, ip netip.Addr, port string) error {
 		return nil
 	}
 	conn.Close()
-	return errors.New("connexion acceptée")
+	return errors.New("connection accepted")
 }
 
 func checkTailnet(dir string) (err error) {
@@ -117,7 +117,7 @@ func checkTailnet(dir string) (err error) {
 			l.cleanup[i]()
 		}
 		if r := recover(); r != nil {
-			err = fmt.Errorf("laboratoire interrompu : %v", r)
+			err = fmt.Errorf("lab interrupted: %v", r)
 		}
 	}()
 	key, err := os.ReadFile(filepath.Join(dir, "ingest.key"))
@@ -125,8 +125,8 @@ func checkTailnet(dir string) (err error) {
 		return err
 	}
 	api, _, host, err := l.node(filepath.Join(dir, "ingest"), "ingest", strings.TrimSpace(string(key)), "tag:ingest")
-	if !l.check("fausse API enrôlée", err) {
-		return errors.New("impossible de continuer")
+	if !l.check("fake API enrolled", err) {
+		return errors.New("cannot continue")
 	}
 	l.Cleanup(func() { api.Close() })
 	if err := os.Remove(filepath.Join(dir, "ingest.key")); err != nil {
@@ -153,24 +153,24 @@ func checkTailnet(dir string) (err error) {
 	l.Cleanup(func() { s.Close() })
 	probe := s.Probe().UUID
 	server := ingesttest.Serve(l, probe, false, host, listener)
-	if err := l.transmit(s, a, server, host); !l.check("probe-a : enrôlement et ingestion en HTTPS", err) {
-		return errors.New("impossible de continuer")
+	if err := l.transmit(s, a, server, host); !l.check("probe-a: enrollment and HTTPS ingestion", err) {
+		return errors.New("cannot continue")
 	}
-	l.check("probe-b : enrôlement et connexion à l'API", try(b, host+":443"))
+	l.check("probe-b: enrollment and connection to the API", try(b, host+":443"))
 	for _, name := range []string{"probe-a", "probe-b"} {
 		_, err := os.Stat(filepath.Join(dir, name, tailnet.KeyFile))
-		l.check(name+" : clé d'enrôlement supprimée", want(errors.Is(err, os.ErrNotExist), "fichier encore présent"))
+		l.check(name+": enrollment key deleted", want(errors.Is(err, os.ErrNotExist), "file still present"))
 	}
 
 	// 2. Never outside the tunnel.
-	l.check("aucun repli vers une adresse d'Internet", want(try(a, "example.com:443") != nil, "connexion acceptée"))
+	l.check("no fallback to an Internet address", want(try(a, "example.com:443") != nil, "connection accepted"))
 
 	// 3. The policy itself, without the protections of the probe.
 	a.Close()
 	b.Close()
 	rawA, ipsA, nameA, err := l.node(filepath.Join(dir, "probe-a", "tsnet"), "probe-a", "", tailnet.Tag)
-	if !l.check("probe-a : même identité après redémarrage, sans clé", err) {
-		return errors.New("impossible de continuer")
+	if !l.check("probe-a: same identity after a restart, without a key", err) {
+		return errors.New("cannot continue")
 	}
 	rawB, ipsB, nameB, err := l.node(filepath.Join(dir, "probe-b", "tsnet"), "probe-b", "", tailnet.Tag)
 	if err != nil {
@@ -193,21 +193,21 @@ func checkTailnet(dir string) (err error) {
 	for _, p := range status.Peer {
 		visible = visible || strings.TrimSuffix(p.DNSName, ".") == nameB
 	}
-	l.check("politique : probe-a ne voit pas probe-b", want(!visible, "%s est visible", nameB))
+	l.check("policy: probe-a does not see probe-b", want(!visible, "%s is visible", nameB))
 	if visible {
-		l.check("politique : connexion probe-a → probe-b refusée", blocked(rawA, ipsB[0], "443"))
+		l.check("policy: probe-a → probe-b connection refused", blocked(rawA, ipsB[0], "443"))
 	}
 	ipsAPI, _ := api.TailscaleIPs()
-	l.check("politique : probe-a → API, port 80 refusé", blocked(rawA, ipsAPI, "80"))
-	l.check("politique : API → probe-a refusée", blocked(api, ipsA[0], "443"))
-	l.check("politique : API → probe-b refusée", blocked(api, ipsB[0], "443"))
+	l.check("policy: probe-a → API, port 80 refused", blocked(rawA, ipsAPI, "80"))
+	l.check("policy: API → probe-a refused", blocked(api, ipsA[0], "443"))
+	l.check("policy: API → probe-b refused", blocked(api, ipsB[0], "443"))
 	rawA.Close()
 	rawB.Close()
-	l.check("probe-b : reconnexion à l'API", try(b, host+":443"))
+	l.check("probe-b: reconnection to the API", try(b, host+":443"))
 	b.Close()
 
 	// 4. Revocation by a person, in the console.
-	fmt.Printf("\nDans la console Tailscale du tailnet de test, supprimer la machine « %s »\n(Machines, menu …, Remove). Attente de 10 min au plus.\n\n", strings.SplitN(nameA, ".", 2)[0])
+	fmt.Printf("\nIn the Tailscale console of the test tailnet, delete the machine \"%s\"\n(Machines, menu …, Remove). Waiting for 10 min at most.\n\n", strings.SplitN(nameA, ".", 2)[0])
 	var last error
 	for end := time.Now().Add(10 * time.Minute); time.Now().Before(end); time.Sleep(10 * time.Second) {
 		a.Close() // asks the coordination server again
@@ -217,13 +217,13 @@ func checkTailnet(dir string) (err error) {
 		}
 	}
 	e, ok := errors.AsType[*syncer.TransportError](last)
-	l.check("probe-a révoquée : envoi refusé et signalé", want(ok && e.State == health.Denied, "dernier résultat : %v", last))
-	l.check("probe-b fonctionne encore", try(b, host+":443"))
+	l.check("probe-a revoked: sending refused and reported", want(ok && e.State == health.Denied, "last result: %v", last))
+	l.check("probe-b still works", try(b, host+":443"))
 
 	if l.failed > 0 {
-		return fmt.Errorf("%d contrôles en échec", l.failed)
+		return fmt.Errorf("%d checks failed", l.failed)
 	}
-	fmt.Println("\nTous les contrôles ont réussi.")
+	fmt.Println("\nAll checks passed.")
 	return nil
 }
 
@@ -259,11 +259,11 @@ func (l *lab) transmit(s *store.Store, p *tailnet.Transport, server *ingesttest.
 			return r.err
 		}
 	case <-ctx.Done():
-		return errors.New("aucun envoi en 2 min")
+		return errors.New("nothing sent in 2 min")
 	}
 	known := 0
 	server.View(func(r *ingesttest.Receiver) { known = len(r.Devices) })
-	return want(known == 1, "%d appareils reçus, 1 attendu", known)
+	return want(known == 1, "%d devices received, expected 1", known)
 }
 
 type report struct{ err error }

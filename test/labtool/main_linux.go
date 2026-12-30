@@ -19,19 +19,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-const usage = `Usage :
-  labtool replay <interface> <frames.txt>   émettre les trames d'un fichier
-  labtool arp <interface> <mac> <ip> [vlan] émettre une annonce ARP
-  labtool sniff <interface>                 afficher la date et le contenu des trames reçues
-  labtool respond <interface> <ip=mac>...   simuler des appareils qui répondent en ARP
-  labtool dns <ip> <ip=nom>...              simuler un serveur DNS, direct et inverse
-  labtool https <ip:port> <ip certifiée> <certificat.pem>
-                                            simuler un site, certificat ajouté au fichier
-  labtool tailnet <répertoire>             valider le transport privé, voir scripts/lab-p14.sh
-  labtool audit <trames> <ip sonde> <segment> <exclusions> <ip dns> <max/s>
-                                            vérifier tout ce que la sonde a émis
-  labtool summary <inventaire.json> <voisins>   résumer sans nom ni adresse
-  labtool compare <obtenu.json> <attendu.json>  comparer sans dates ni UUID
+const usage = `Usage:
+  labtool replay <interface> <frames.txt>   send the frames of a file
+  labtool arp <interface> <mac> <ip> [vlan] send an ARP announcement
+  labtool sniff <interface>                 show the date and content of the received frames
+  labtool respond <interface> <ip=mac>...   simulate devices that answer ARP
+  labtool dns <ip> <ip=name>...             simulate a DNS server, forward and reverse
+  labtool https <ip:port> <certified ip> <certificate.pem>
+                                            simulate a site, certificate added to the file
+  labtool tailnet <directory>               validate the private transport, see scripts/lab-p14.sh
+  labtool audit <frames> <probe ip> <segment> <exclusions> <dns ip> <max/s>
+                                            check everything the probe sent
+  labtool summary <inventory.json> <neighbors>  summarize without names or addresses
+  labtool compare <got.json> <expected.json>    compare without dates or UUIDs
 `
 
 func main() {
@@ -106,7 +106,7 @@ func replay(name, path string) error {
 			time.Sleep(20 * time.Millisecond) // distinct dates, stable order
 		}
 	}
-	fmt.Println(sent, "trames émises")
+	fmt.Println(sent, "frames sent")
 	return lines.Err()
 }
 
@@ -139,7 +139,7 @@ func sniff(name string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "prêt")
+	fmt.Fprintln(os.Stderr, "ready")
 	buffer := make([]byte, 2048)
 	for {
 		n, from, err := unix.Recvfrom(fd, buffer, 0)
@@ -173,7 +173,7 @@ func compare(gotPath, wantPath string) error {
 			devices[i][string(key)] = d
 		}
 		if len(devices[i]) == 0 || len(devices[i]) != len(document.Devices) {
-			return fmt.Errorf("%s : %d appareils, %d distincts", path, len(document.Devices), len(devices[i]))
+			return fmt.Errorf("%s: %d devices, %d distinct", path, len(document.Devices), len(devices[i]))
 		}
 	}
 	var errs []error
@@ -181,16 +181,16 @@ func compare(gotPath, wantPath string) error {
 		if got := devices[0][key]; !reflect.DeepEqual(got, want) {
 			g, _ := json.Marshal(got)
 			w, _ := json.Marshal(want)
-			errs = append(errs, fmt.Errorf("obtenu  %s\nattendu %s", g, w))
+			errs = append(errs, fmt.Errorf("got      %s\nexpected %s", g, w))
 		}
 	}
 	for key := range devices[0] {
 		if devices[1][key] == nil {
-			errs = append(errs, fmt.Errorf("appareil inattendu %s", key))
+			errs = append(errs, fmt.Errorf("unexpected device %s", key))
 		}
 	}
 	if len(errs) == 0 {
-		fmt.Println(len(devices[0]), "appareils conformes")
+		fmt.Println(len(devices[0]), "conforming devices")
 	}
 	return errors.Join(errs...)
 }

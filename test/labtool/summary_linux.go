@@ -14,9 +14,9 @@ import (
 type tally map[string]int
 
 func (t tally) print(title string) {
-	fmt.Printf("%s :\n", title)
+	fmt.Printf("%s:\n", title)
 	if len(t) == 0 {
-		fmt.Println("  aucun")
+		fmt.Println("  none")
 	}
 	keys := slices.SortedFunc(maps.Keys(t), func(a, b string) int { return cmp.Or(cmp.Compare(t[b], t[a]), cmp.Compare(a, b)) })
 	for _, k := range keys {
@@ -128,18 +128,18 @@ func summarize(inventoryPath, neighborsPath string) error {
 		}
 	}
 
-	fmt.Printf("Appareils : %d, dont %d nommés et %d avec une IP observée\n", len(document.Devices), named, withIP)
-	fmt.Printf("Cartes à MAC privée : %d. Adresses en conflit ou réattribuées : %d\n", private, disputed)
-	fmt.Printf("Table de voisins du serveur : %d MAC, dont %d vues par la sonde et %d non vues\n", len(counted), common, onlyNeighbor)
+	fmt.Printf("Devices: %d, of which %d named and %d with an observed IP\n", len(document.Devices), named, withIP)
+	fmt.Printf("Cards with a private MAC: %d. Addresses in conflict or reassigned: %d\n", private, disputed)
+	fmt.Printf("Neighbor table of the server: %d MACs, of which %d seen by the probe and %d not seen\n", len(counted), common, onlyNeighbor)
 	types.print("Types")
-	rules.print("Règles ayant donné un type")
-	states.print("États")
-	systems.print("Systèmes")
-	roles.print("Rôles")
-	conflicts.print("Attributs avec valeurs contradictoires")
-	services.print("Services annoncés, en appareils")
-	unexplained.print("Services des appareils de type inconnu")
-	classes.print("Classes DHCP")
-	parameters.print("Options DHCP demandées")
+	rules.print("Rules that gave a type")
+	states.print("States")
+	systems.print("Systems")
+	roles.print("Roles")
+	conflicts.print("Attributes with contradictory values")
+	services.print("Announced services, in devices")
+	unexplained.print("Services of the devices of unknown type")
+	classes.print("DHCP classes")
+	parameters.print("Requested DHCP options")
 	return nil
 }

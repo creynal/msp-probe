@@ -82,6 +82,6 @@ Sources → observations → matching → SQLite transaction with the send queue
 ## Tests
 
 - Ordinary tests: synthetic data, temporary databases, loopback. Labs require an explicit choice and refuse any fallback to the real LAN.
-- Every change keeps the `testdata/box-seule` and `testdata/voisinage` scenarios conforming. Decoders: cover truncated, malformed and oversized frames.
+- Every change keeps the `testdata/box-only` and `testdata/neighborhood` scenarios conforming. Decoders: cover truncated, malformed and oversized frames.
 - Targets on Raspberry Pi 4, **not yet verified**: memory at rest < 64 MB, peak < 128 MB, processor < 2% of a core, data ≤ 500 MB.
 - Do not declare the version ready for production as long as the critical checks in `docs/qualification.md` remain open, notably real ARM64 and 24 h on Raspberry Pi 4.

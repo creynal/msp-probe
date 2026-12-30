@@ -577,7 +577,7 @@ The documentation and examples were renamed and translated on 2026-12-30. Older 
 
 | Command run | Result |
 |---|---|
-| Replay per protocol: `go test ./cmd/probe -run Replay` | 11 `testdata/voisinage` frames, 8 conforming devices. "Box only" scenario unchanged, except `rules_version` |
+| Replay per protocol: `go test ./cmd/probe -run Replay` | 11 `testdata/neighborhood` frames, 8 conforming devices. "Box only" scenario unchanged, except `rules_version` |
 | Malformed inputs: `go test ./internal/decode` | Messages truncated at each byte, repeated headers, wrong lengths, control characters: rejected or reduced to presence |
 | `FuzzFrame` and `FuzzPayloads`, 45 s each | About 200,000 runs each, no defect |
 | 30 defects deliberately introduced in a copy | All detected, after correcting a test that was too weak |
@@ -909,3 +909,17 @@ In `status --json` and `diagnostics --json`, a `disabled` or `pending` collector
 **Still in French**: comments of the `Makefile` and of `scripts/`, output of the labs, names and comments in `testdata/`, messages of the earlier commits.
 
 `make check`: passed, `-race` tests included, run in two parts. Structure, figures and links of each translation compared with the original by a script. **Limit**: labs not run again.
+
+## Scripts, labs and test data in English (2026-12-30)
+
+- Comments and output of the `Makefile`, `scripts/`, `test/` and `testdata/` translated. `testdata/box-seule` becomes `testdata/box-only`, and `testdata/voisinage` becomes `testdata/neighborhood`. In the expected inventories, only device names change.
+- `lab-p11.sh` read the results of `probe status` in their former French form: its checks would have failed since the output is in English. Corrected.
+- `lab-p15.sh` built the old version from a commit that disappeared when the Git history was rewritten. It now uses the same commit in the new history.
+
+| Check run | Result |
+|---|---|
+| `make check` | Passed, `-race` tests included, run in two parts |
+| `scripts/lab-p15.sh amd64`, p15, p16, p17, p18 and p19, disposable Debian 13 VMs with KVM | 48, 16, 22, 21 and 21 checks, all passed |
+| P08, P09 and P11 labs, run as root in the same kind of VM | 55 checks, all passed |
+
+**Limits**: `lab-p14.sh` (real tailnet), `lan-passive.sh` and ARM64 not run.

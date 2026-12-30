@@ -22,7 +22,7 @@ import (
 func serveHTTPS(address, certified, path string) error {
 	ip := net.ParseIP(certified)
 	if ip == nil {
-		return fmt.Errorf("adresse invalide %q", certified)
+		return fmt.Errorf("invalid address %q", certified)
 	}
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -49,6 +49,6 @@ func serveHTTPS(address, certified, path string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, "prêt")
-	return http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "laboratoire") }))
+	fmt.Fprintln(os.Stderr, "ready")
+	return http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "lab") }))
 }

@@ -190,8 +190,8 @@ func TestPrivateMACRotation(t *testing.T) {
 
 func TestSameNameDoesNotMerge(t *testing.T) {
 	f := newFixture(t)
-	f.apply(seen(1, macA).attr("dhcp", AttrName, "PC-ACCUEIL", Medium))
-	f.apply(seen(2, macB).attr("dhcp", AttrName, "PC-ACCUEIL", Medium))
+	f.apply(seen(1, macA).attr("dhcp", AttrName, "PC-LOBBY", Medium))
+	f.apply(seen(2, macB).attr("dhcp", AttrName, "PC-LOBBY", Medium))
 	f.want(2)
 }
 

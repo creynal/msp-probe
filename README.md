@@ -17,7 +17,7 @@ make build-linux VERSION=0.1.0
 scripts/release.sh 0.1.0 # archive for the RMM, from the last commit
 ```
 
-The reference scenario, a site with only an Internet box, is in `testdata/box-seule`: synthetic frames and the expected JSON inventory. `testdata/voisinage` does the same for LLMNR, NetBIOS, SSDP and LLDP. `go test ./cmd/probe -run Replay` replays them from the decoders to the CLI. After an intended change, regenerate with `-update` and review the JSON diff.
+The reference scenario, a site with only an Internet box, is in `testdata/box-only`: synthetic frames and the expected JSON inventory. `testdata/neighborhood` does the same for LLMNR, NetBIOS, SSDP and LLDP. `go test ./cmd/probe -run Replay` replays them from the decoders to the CLI. After an intended change, regenerate with `-update` and review the JSON diff.
 
 Real capture is validated in an isolated virtual network, without touching the interfaces of the machine:
 

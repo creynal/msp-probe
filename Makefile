@@ -2,9 +2,9 @@
 VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-# Fonctions de Tailscale retirées de la compilation : envoi de journaux,
-# demandes à la box (UPnP), commandes du serveur de coordination, services
-# entrants, routes et nœuds de sortie. Les tests utilisent les mêmes.
+# Tailscale features left out of the build: sending logs, requests to the box
+# (UPnP), commands of the coordination server, incoming services, routes and
+# exit nodes. The tests use the same tags.
 empty :=
 space := $(empty) $(empty)
 comma := ,
@@ -13,7 +13,7 @@ OMIT := logtail netlog portmapper debugportmapper c2n remoteconfig clientupdate 
 	useroutes advertiseroutes useexitnode advertiseexitnode captiveportal
 export GOFLAGS := -tags=$(subst $(space),$(comma),$(patsubst %,ts_omit_%,$(strip $(OMIT))))
 
-# Vérifie que le livrable a bien été compilé sans ces fonctions.
+# Checks that the deliverable was really built without these features.
 OMITTED := @f() { go version -m "$$1" | grep -q -- "$(GOFLAGS)" || { echo "$$1: build tags missing"; exit 1; }; }; f
 
 .PHONY: goflags check fmt-check mod-check vet test test-race lab-build build-linux build-linux-amd64 build-linux-arm64 clean
@@ -31,7 +31,7 @@ mod-check:
 	go mod verify
 	go mod tidy -diff
 
-# Le code *_linux.go est analysé même depuis un Mac.
+# The *_linux.go code is analyzed even from a Mac.
 vet:
 	go vet ./...
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go vet ./...
@@ -57,7 +57,7 @@ build-linux-arm64:
 	$(OMITTED) dist/probe-linux-arm64
 	file dist/probe-linux-arm64 | grep 'ELF 64-bit.*ARM aarch64.*statically linked'
 
-# Binaires des laboratoires, lancés ensuite par « scripts/lab-p….sh ».
+# Binaries of the labs, then run by scripts/lab-p*.sh.
 lab-build:
 	@mkdir -p dist/lab
 	CGO_ENABLED=0 GOOS=linux go build -trimpath -o dist/lab/ ./cmd/probe ./test/labtool

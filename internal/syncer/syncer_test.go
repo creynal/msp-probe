@@ -248,7 +248,7 @@ func TestFailures(t *testing.T) {
 		{"503 with a date", func(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
 			ingesttest.Status(503, "Retry-After", time.Now().Add(20*time.Minute).UTC().Format(http.TimeFormat))(w, r, next)
 		}, report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 19 * time.Minute, 25 * time.Minute},
-		{"503 unreadable", ingesttest.Status(503, "Retry-After", "bientôt"), report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 30 * time.Second, 40 * time.Second},
+		{"503 unreadable", ingesttest.Status(503, "Retry-After", "soon"), report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"500", ingesttest.Status(500), report{health.Unreachable, "http_500: HTTP 500 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"204", ingesttest.Status(204), report{health.Partial, "http_204: HTTP 204 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"redirect", ingesttest.Status(307, "Location", "https://"+ingesttest.Host+"/elsewhere"), report{health.Partial, "redirect: redirect refused"}, 30 * time.Second, 40 * time.Second},

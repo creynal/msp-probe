@@ -83,7 +83,7 @@
       "external_ids": [],
       "attributes": {
         "name": {
-          "value": "PC-COMPTA",
+          "value": "PC-ACCOUNTS",
           "source": "netbios",
           "confidence": "low",
           "rule": "netbios-browser",
@@ -269,7 +269,7 @@
           "observed_at": "2026-01-02T08:05:00Z"
         },
         "name": {
-          "value": "sw-accueil",
+          "value": "sw-lobby",
           "source": "lldp",
           "confidence": "medium",
           "rule": "lldp-system-name",

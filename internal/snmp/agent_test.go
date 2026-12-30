@@ -251,7 +251,7 @@ func (a *agent) fill(ports int) {
 	a.set(oidDescription, gosnmp.OctetString, "Synthetic Switch\r\nVersion 1.2")
 	a.set(oidObject, gosnmp.ObjectIdentifier, ".1.3.6.1.4.1.9.1.1208")
 	a.set(oidUptime, gosnmp.TimeTicks, uint32(360000))
-	a.set(oidName, gosnmp.OctetString, "sw-etage-1")
+	a.set(oidName, gosnmp.OctetString, "sw-floor-1")
 	a.set(oidServices, gosnmp.Integer, 2)
 	a.set(".1.3.6.1.2.1.1.4.0", gosnmp.OctetString, "contact personnel")
 	a.set(oidBridge, gosnmp.OctetString, "\x00\x1b\x54\x00\x00\x00")
