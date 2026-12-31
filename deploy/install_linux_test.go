@@ -81,7 +81,9 @@ func (m *machine) write(name, body string) {
 func (m *machine) release(version string) {
 	m.t.Helper()
 	name := "probe-" + version
-	m.write("build/"+name+"/probe-linux-amd64", fmt.Sprintf(fakeProbe, version))
+	for _, arch := range []string{"amd64", "arm64"} {
+		m.write("build/"+name+"/probe-linux-"+arch, fmt.Sprintf(fakeProbe, version+" "+arch))
+	}
 	m.write("build/"+name+"/deploy/probe-rmm.sh", fakeRMM)
 	archive := filepath.Join(m.root, "archive")
 	if out, err := exec.Command("tar", "-C", filepath.Join(m.root, "build"), "-czf", archive, name).CombinedOutput(); err != nil {
@@ -207,6 +209,18 @@ func TestInstallScript(t *testing.T) {
 	m.script = filepath.Join(m.root, "cut.sh")
 	if calls := m.run(0, "", nil, "--unattended"); calls != "" {
 		t.Errorf("cut script: %s", calls)
+	}
+}
+
+func TestInstallScriptArchitecture(t *testing.T) {
+	t.Parallel()
+	for machine, arch := range map[string]string{"Linux x86_64": "amd64", "Linux aarch64": "arm64"} {
+		m := newMachine(t)
+		m.run(0, "done", []string{"FAKE_MACHINE=" + machine}, "--unattended")
+		got, err := os.ReadFile(filepath.Join(m.root, "usr/local/bin/probe"))
+		if err != nil || !strings.Contains(string(got), "# build 1.2.3 "+arch+"\n") {
+			t.Errorf("%s: %v, installed %.40q, want %s", machine, err, got, arch)
+		}
 	}
 }
 
