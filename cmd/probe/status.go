@@ -86,6 +86,7 @@ type syncStatus struct {
 	Enabled bool          `json:"enabled"`
 	Last    *time.Time    `json:"last_success"`
 	Queue   outbox.Counts `json:"queue"`
+	waiting bool          // for a person, see the cause of the collector
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
@@ -270,7 +271,8 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	}
 	if s.Sync.Enabled = cfg.Mode == config.ModeSync; s.Sync.Enabled {
 		add(health.Sync, true)
-		s.Sync.Last = s.Collectors[len(s.Collectors)-1].LastSuccess
+		c := s.Collectors[len(s.Collectors)-1]
+		s.Sync.Last, s.Sync.waiting = c.LastSuccess, c.State == health.Pending && c.Cause == health.CauseApproval
 	}
 }
 
@@ -483,6 +485,8 @@ func (s *status) text() string {
 	switch q := s.Sync.Queue; {
 	case !s.Sync.Enabled:
 		line("Sync: disabled (local mode)")
+	case s.Sync.waiting:
+		line("Sync: waiting for approval in the API, %d events pending", q.Pending)
 	case s.Sync.Last == nil:
 		line("Sync: never succeeded, %d events pending", q.Pending)
 	default:

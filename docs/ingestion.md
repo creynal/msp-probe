@@ -1,6 +1,6 @@
 # Ingestion contract, version 1
 
-Revision of 2026-12-30. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
+Revision of 2026-12-31. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
 
 The client is `internal/syncer`. A reference receiver and a fake HTTPS server are used by the tests: `internal/ingesttest`. The receiver knows a single site, refuses unknown JSON fields on purpose, to reveal a field missing from this document, and does not remember former streams. On these points, this document prevails.
 
@@ -42,7 +42,7 @@ The client is `internal/syncer`. A reference receiver and a fake HTTPS server ar
 
 **Slugs.** Asked for at installation, kept in the configuration of the probe and sent in each batch. Lowercase ASCII letters, digits and single hyphens between them, 63 characters at most: `^[a-z0-9]+(-[a-z0-9]+)*$`. Customers and sites are declared in the API beforehand, **never created from a batch**. A site may have several probes.
 
-**Attachment.** The API remembers the slugs of the first batch it accepts for each `probe_uuid`, and reports each new probe. Slugs that were refused are not remembered: correcting a typing error requires no approval.
+**Attachment.** A person approves each new probe, with its slugs. The API remembers the approved slugs for each `probe_uuid`. Until then nothing is recorded, and the request shows the last slugs received: they can be corrected on the probe before the approval.
 
 | Situation, in the order of the checks | Answer |
 |---|---|
@@ -52,12 +52,14 @@ The client is `internal/syncer`. A reference receiver and a fake HTTPS server ar
 | Probe blocked by a person | `403` |
 | Unknown customer, or unknown site for this customer | `503` with `Retry-After: 300`, reported for correction |
 | Known probe with other slugs | `503` with `Retry-After: 300`, until a person approves the change |
-| New probe with known slugs | Attached, reported, processed |
+| New probe with known slugs | `503` with `Retry-After: 300`, until a person approves |
 | Known probe, same slugs | Processed |
 
-A `503` records no event: the data waits on the probe.
+A "known" probe is one that a person has approved. A probe that a person rejects is blocked.
 
-**Accepted limit**: the customer is declared by the probe, not proven. A new probe configured with the slugs of another existing customer is accepted, and a compromised probe can claim the `probe_uuid` and slugs of another one if it knows them. The report of new probes is therefore to be read by a person.
+A `503` records no event: the data waits on the probe. **A `503` has `Retry-After` only when it waits for a person**: the probe then reports `pending` with the cause `approval`, not a failure. Without it, the API is unavailable.
+
+**Accepted limit**: the customer is declared by the probe, not proven. A new probe configured with the slugs of another existing customer is only stopped by the person who approves it, and a compromised probe can claim the `probe_uuid` and slugs of another one if it knows them.
 
 ## Events
 
@@ -260,7 +262,7 @@ A device already known locally when sync is enabled arrives through the full inv
 | `limit` | Limit of the probe or the server reached: truncated result |
 | `not_found` | Item unknown to the server: `base_dn`, API absent from the private network |
 | `empty`, `incomplete`, `outdated` | Nothing usable, a part is missing, data too old |
-| `not_enrolled`, `approval`, `revoked` | Probe not enrolled, waiting for approval, Tailscale identity revoked or expired |
+| `not_enrolled`, `approval`, `revoked` | Probe not enrolled, waiting for approval (in Tailscale, or in the API if `state` is `pending`), Tailscale identity revoked or expired |
 | `local` | Other problem of the probe or its machine |
 
 **A published code never changes meaning, but new codes may appear.** When faced with an unknown code, the receiver relies on `state`. The readable detail is not sent, because it may contain paths or addresses of the site: `probe status` shows it locally.
@@ -374,16 +376,16 @@ Errors concerning the whole request, without anything erased on the probe side:
 
 | Status | Meaning | Behavior of the probe |
 |---|---|---|
-| `400` | Unreadable batch, unsupported version, `probe_uuid` or slug missing or malformed | Fault reported, new attempt after one hour |
+| `400` | Unreadable batch, `Content-Type` other than `application/json`, no gzip, unsupported version, `probe_uuid` or slug missing or malformed | Fault reported, new attempt after one hour |
 | `401`, `403` | Access refused, or probe blocked | Fault reported. New attempt after 6 h, on restart, or within 5 min if the credential files change, if there are any |
-| `409` | The stream contains `seq` numbers already used by other events | New stream, new attempt after 30 s, then full inventory |
-| `413` | Batch too large | Batches half the size. An event refused alone is isolated, like a `too_large` rejection, one per attempt |
-| `429`, `503` | Rate limiting, unavailability, or slugs waiting for a person | `Retry-After` respected, between 30 s and one hour. If absent, as below |
+| `409` | The stream contains `seq` numbers already used by other events | New stream, new attempt after 30 s, or later if other failures came just before, then full inventory |
+| `413` | Batch too large, or more than 500 events | Batches half the size. An event refused alone is isolated, like a `too_large` rejection, one per attempt |
+| `429`, `503` | Rate limiting, unavailability, or probe or slugs waiting for a person | `Retry-After` respected, between 30 s and one hour. If absent, as below |
 | Other, including any redirect | Unexpected | New attempt after 30 s, delay doubled on each failure up to one hour |
 
 Each delay is randomly extended by up to a quarter, so that the probes do not all come back together. A request without a complete response is abandoned after one minute. A client certificate refused during the TLS negotiation is treated as a `401`, or as a simple disconnection if the connection closes before the probe reads the refusal. A `401` or `403` therefore gives a more reliable diagnosis.
 
-The API should answer `409` if a `seq` already processed in this stream arrives with another `id`.
+The API should answer `409` if a `seq` already processed in the current stream, accepted or rejected, arrives with another `id`.
 
 ## Volumes
 

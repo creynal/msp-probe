@@ -69,7 +69,7 @@ Processor breakdown at 100 frames/s: program wake-ups on each frame (40%, simula
 | Service rights, private state files, no secret in the log or the diagnostics | Verified in the VM, see "Deliverables" |
 | No TCP port listening, no command accepted from the API | Verified in the VM and by the P13 tests |
 | Refusal of probe → probe and API → probe | Verified in P14 in a test tailnet |
-| Confidentiality between customers | The probe declares its customer and site; the API refuses unknown slugs and unapproved changes. Accepted limits in [ingestion.md](ingestion.md#access-and-identity). To be validated in the API project |
+| Confidentiality between customers | The probe declares its customer and site; the API refuses unknown slugs, and a person approves each new probe and each change. Accepted limits in [ingestion.md](ingestion.md#access-and-identity). To be validated in the API project |
 
 ## Sizing for 1,000 probes
 

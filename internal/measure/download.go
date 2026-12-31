@@ -152,6 +152,9 @@ func (p *Prober) Download(ctx context.Context, t DownloadTarget) Download {
 		}
 	case d.Bytes > 0 && elapsed >= minTransfer:
 		v := math.Round(rate(d.Bytes, elapsed)*1000) / 1000
+		if v == 0 {
+			v = rate(d.Bytes, elapsed) // slow, but not zero
+		}
 		d.Rate = &v
 	case d.Cause == "":
 		d.Cause = CauseTooShort

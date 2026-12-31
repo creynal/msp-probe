@@ -191,8 +191,12 @@ func statusFailure(r *http.Response) *failure {
 		f.kind, f.cause = tooLarge, "event too large for the API (413)"
 	case r.StatusCode == http.StatusTooManyRequests || r.StatusCode == http.StatusServiceUnavailable:
 		f.state, f.retryAfter = health.Unreachable, retryAfter(r.Header.Get("Retry-After"))
-		if r.StatusCode == http.StatusServiceUnavailable {
-			f.cause = "API unavailable, or customer and site not accepted yet (503)"
+		switch {
+		case r.StatusCode != http.StatusServiceUnavailable:
+		case f.retryAfter > 0: // by contract, only while a person must act
+			f.state, f.code, f.cause = health.Pending, health.CauseApproval, "waiting for approval of the probe, customer and site in the API (503)"
+		default:
+			f.cause = "API unavailable (503)"
 		}
 	case r.StatusCode >= 500:
 		f.state = health.Unreachable

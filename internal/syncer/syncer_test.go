@@ -176,7 +176,10 @@ func ids(b outbox.Batch) (list []uuid.UUID) {
 	return list
 }
 
-var healthy = report{state: health.Healthy}
+var (
+	healthy = report{state: health.Healthy}
+	waiting = report{health.Pending, "approval: waiting for approval of the probe, customer and site in the API (503)"}
+)
 
 func TestPeriodicSending(t *testing.T) {
 	t.Parallel()
@@ -247,8 +250,10 @@ func TestFailures(t *testing.T) {
 		{"429 immediate", ingesttest.Status(429, "Retry-After", "0"), report{health.Unreachable, "http_429: HTTP 429 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"503 with a date", func(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
 			ingesttest.Status(503, "Retry-After", time.Now().Add(20*time.Minute).UTC().Format(http.TimeFormat))(w, r, next)
-		}, report{health.Unreachable, "http_503: API unavailable, or customer and site not accepted yet (503)"}, 19 * time.Minute, 25 * time.Minute},
-		{"503 unreadable", ingesttest.Status(503, "Retry-After", "soon"), report{health.Unreachable, "http_503: API unavailable, or customer and site not accepted yet (503)"}, 30 * time.Second, 40 * time.Second},
+		}, waiting, 19 * time.Minute, 25 * time.Minute},
+		{"503 waiting for a person", ingesttest.Status(503, "Retry-After", "300"), waiting, 5 * time.Minute, 375 * time.Second},
+		{"503 alone", ingesttest.Status(503), report{health.Unreachable, "http_503: API unavailable (503)"}, 30 * time.Second, 40 * time.Second},
+		{"503 unreadable", ingesttest.Status(503, "Retry-After", "soon"), report{health.Unreachable, "http_503: API unavailable (503)"}, 30 * time.Second, 40 * time.Second},
 		{"500", ingesttest.Status(500), report{health.Unreachable, "http_500: HTTP 500 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"204", ingesttest.Status(204), report{health.Partial, "http_204: HTTP 204 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"redirect", ingesttest.Status(307, "Location", "https://"+ingesttest.Host+"/elsewhere"), report{health.Partial, "redirect: redirect refused"}, 30 * time.Second, 40 * time.Second},
@@ -415,7 +420,10 @@ func TestUnknownSite(t *testing.T) {
 		f.fill(3, 10)
 		f.start()
 		f.wait(time.Hour)
-		f.want(3, 0, report{health.Unreachable, "http_503: API unavailable, or customer and site not accepted yet (503)"})
+		f.want(3, 0, waiting)
+		if log := f.logged(); strings.Count(log, "\n") != 1 || strings.Contains(log, "WARN") {
+			t.Errorf("waiting for a person is not a failure:\n%s", log)
+		}
 		if n := len(f.api.Requests()); n < 8 || n > 13 { // every 5 min, plus up to a quarter
 			t.Errorf("%d attempts in an hour", n)
 		}

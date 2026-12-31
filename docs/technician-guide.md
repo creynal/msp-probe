@@ -105,7 +105,7 @@ sudo probe diagnostics
    sudo probe install --config site.toml
    ```
 
-   **Read the last line again**: `Sync: customer acme, site headquarters, API ingest.example.ts.net`. With the slugs of another customer, the results would be recorded under that customer. To correct, run the command again with a corrected `site.toml` or new answers, then restart the service. If results were already sent, someone must also approve the change in the API.
+   **Read the last line again**: `Sync: customer acme, site headquarters, API ingest.example.ts.net`. With the slugs of another customer, the results would be recorded under that customer. To correct, run the command again with a corrected `site.toml` or new answers, then restart the service. Before the probe is approved in the API, nothing else is needed. Afterwards, someone must also approve the change.
 
    The answers are in `/etc/probe/config.toml`, not in `site.toml`. To avoid the questions next time, add them to `site.toml`:
 
@@ -129,7 +129,7 @@ sudo probe diagnostics
    sudo probe status
    ```
 
-   The last line must say `Sync: last success … ago`. The key is deleted from the disk after enrollment.
+   The last line first says `Sync: waiting for approval in the API`: this is normal for a new probe. **Nothing reaches the API before someone approves it there**, after checking the customer and the site. The results wait on the probe. Less than 10 minutes after the approval, the line must say `Sync: last success … ago`. The Tailscale key is deleted from the disk after enrollment.
 
 5. Erase the copies of the key left on the machine and on your workstation.
 
@@ -226,10 +226,11 @@ Always start with `sudo probe status`: problems are listed under `Status: degrad
 |---|---|
 | `probe not enrolled` | Deliver a Tailscale key (step 3) |
 | `enrollment key refused` or `no answer to the enrollment` | Key expired or already used, or Internet blocked. Create a new one |
-| `probe waiting for approval` | Approve it in the Tailscale console |
+| `probe waiting for approval in the Tailscale console` | Approve it in the Tailscale console |
 | `Tailscale identity revoked or expired` | Ask whether this is intended. Otherwise, new key |
 | `API unreachable`, `private network unreachable` | Check Internet access and `sync.host`, then ask whether the API is down |
-| `API unavailable, or customer and site not accepted yet` | Compare the slugs in `/etc/probe/config.toml` with those declared in the API. After a change of customer or site, someone must approve it in the API. Otherwise, the API is down |
+| `Sync: waiting for approval in the API` | Not a failure, and no alert. Have the probe, or its change of customer or site, approved in the API. If it lasts, compare the slugs in `/etc/probe/config.toml` with those declared in the API |
+| `API unavailable` | The API is down |
 | `API certificate refused` | Time of the machine, then escalate. **Never bypass it** |
 | `authentication refused`, `probe certificate refused`, `unusable credentials` | Probe blocked in the API, or machine without the right tag: ask whether this is intended. Once corrected, restart the service. If the configuration names a certificate or a token: expired, revoked, or incorrect file permissions |
 

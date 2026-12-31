@@ -80,7 +80,11 @@ func (s *Syncer) Run(ctx context.Context, sink Sink) {
 		}
 		wait = s.delay(f)
 		if f.cause != reported {
-			s.Log.Warn("sync failed, the data stays in the queue", "cause", f.cause, "detail", f.detail)
+			if f.state == health.Pending {
+				s.Log.Info("sync waiting, the data stays in the queue", "cause", f.cause)
+			} else {
+				s.Log.Warn("sync failed, the data stays in the queue", "cause", f.cause, "detail", f.detail)
+			}
 			reported = f.cause
 		}
 		sink.Report(health.Sync, f.state, f)

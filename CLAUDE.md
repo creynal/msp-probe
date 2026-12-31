@@ -76,7 +76,7 @@ Sources → observations → matching → SQLite transaction with the send queue
 - Network data is not trusted: bounded sizes, and never follow an SSDP URL, a redirect, an LDAP referral or an announced target.
 - Never disable TLS validation, including for LDAPS.
 - Service under a non-root account, with `CAP_NET_RAW` only. No application port listening, no advertised route, exit node, SSH, Serve or Funnel. Tailscale policy: `tag:probe` to `tag:ingest` on TCP 443 only. Never apply it automatically to a production tailnet.
-- The tsnet identity is specific to each probe, never cloned. Tailscale proves that a machine is a probe; the customer and site slugs, declared in its configuration, say where it is. The API creates no customer or site from a batch, and a person approves any change of slugs.
+- The tsnet identity is specific to each probe, never cloned. Tailscale proves that a machine is a probe; the customer and site slugs, declared in its configuration, say where it is. The API creates no customer or site from a batch, and a person approves each new probe and any change of slugs.
 - Secrets referenced from TOML without being written there, files in 0600. No secrets, packet bodies, or superfluous customer or personal data in logs, tests, exports or repositories. Never a signing key in the repository.
 
 ## Tests

@@ -68,6 +68,10 @@ func TestDownload(t *testing.T) {
 		case "/stalled":
 			send(1, 0)
 			<-r.Context().Done()
+		case "/trickle":
+			w.Write([]byte("0123456789"))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
 		case "/mute":
 			w.(http.Flusher).Flush()
 			<-r.Context().Done()
@@ -139,6 +143,7 @@ func TestDownload(t *testing.T) {
 			"/whole":    {600_000, EndContent, "", true, false},
 			"/slow":     {-1, EndDuration, "", true, false},
 			"/stalled":  {chunk, EndDuration, "", true, false},
+			"/trickle":  {10, EndDuration, "", true, false},
 			"/mute":     {0, EndDuration, CauseTimeout, false, false},
 			"/cut":      {-1, EndInterrupted, CauseInterrupted, true, false},
 			"/nothing":  {0, EndInterrupted, CauseInterrupted, false, false}, // no rate, rather than zero
@@ -161,6 +166,9 @@ func TestDownload(t *testing.T) {
 					t.Errorf("%+v, want %+v", d, want)
 				}
 				if d.Rate != nil {
+					if *d.Rate <= 0 {
+						t.Errorf("rate %v for %d bytes: zero is not a rate", *d.Rate, d.Bytes)
+					}
 					// The duration is rounded to the millisecond.
 					if formula := float64(d.Bytes) * 8 / (float64(d.DurationMS) / 1000) / 1e6; math.Abs(*d.Rate-formula) > formula/100+0.001 {
 						t.Errorf("rate %v, want %v", *d.Rate, formula)

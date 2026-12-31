@@ -946,3 +946,16 @@ Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed
 `make -j2 check`: passed, `-race` tests included. `make build-linux lab-build`: both targets compiled. The envelope of a batch sent by the real client matches the OpenAPI schema of the API project.
 
 **Limits**: `lab-p14.sh` (real tailnet, `WhoIs`) and `lab-p15.sh` (VM: QEMU is missing on this machine) changed but not run. The questions of `probe install` are tested with a simulated input and system, not in a real installation as root.
+
+## Contract of 2026-12-31: approval of new probes (2026-12-31)
+
+`docs/ingestion.md` compared with the copy of the API project, then aligned.
+
+- **A person approves each new probe.** The answer is a `503` with `Retry-After: 300`. The probe reports it as `pending`, cause `approval`: no problem in `probe status`, no code 4, no warning in the log. A `503` without `Retry-After` remains a failure.
+- **Two sentences of `docs/ingestion.md` are not in the copy of the API project yet**: a `503` has `Retry-After` only when it waits for a person, and the attempt after a `409` may come later than 30 s if other failures came just before. The code of the `409` did not change.
+- A very slow download was sent with `mbit_s` at `0`, after rounding: it now keeps its value.
+- **Not developed**: proposal 7 (event with a malformed envelope), still to be agreed.
+
+`make check`, run in parts: passed, `-race` tests included. The new tests failed before the change. A batch built with synthetic data was compared with the OpenAPI schema of the API project: its only difference, `storage.losses` at `null`, came from the test, not from the service.
+
+**Limits**: not tried with the real API or tailnet. Deliverables not rebuilt. A wrong slug raises no alert on the probe: it is seen in the waiting requests of the API.

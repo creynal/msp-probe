@@ -62,7 +62,7 @@ These values are written to `/etc/probe/config.toml` only. The upgrade keeps the
 
 `probe install` creates the `probe` account, puts the files in place and enables the service at boot. Running it again changes nothing if everything is already correct. It neither starts nor restarts the service.
 
-The enrollment key is then delivered as described in [tailnet.md](tailnet.md). **Never clone a machine on which the probe has already started**: two probes would have the same identity.
+The enrollment key is then delivered as described in [tailnet.md](tailnet.md). The API records nothing from a new probe before a person approves it in the API: until then, `probe status` says `waiting for approval in the API`, without a problem or code 4. **An RMM does not see a wrong slug as an error**: watch the waiting requests in the API, or the collector `sync` in `state` `pending` with the `cause` `approval`. **Never clone a machine on which the probe has already started**: two probes would have the same identity.
 
 ## Changing the configuration
 

@@ -105,7 +105,7 @@ Optional test, recorded in the `throughput_metrics` table and sent as a `through
 | Field | Meaning |
 |---|---|
 | `bytes`, `duration_ms` | Content received and duration of the transfer |
-| `mbit_s` | Absent if the throughput is unknown, never zero |
+| `mbit_s` | Absent if the throughput is unknown, never zero. Rounded to three decimals, unless that would give zero |
 | `end` | `content` (whole file), `max_bytes` or `max_duration` (limit reached, normal), `interrupted`. Absent if the transfer did not start |
 | `cause` | Causes of the HTTPS measurements, or those in the next table |
 | `cached` | An intermediate cache says it served the file (`Age`, `X-Cache`, `Cache-Status`, `Cf-Cache-Status`). `false` does not prove the absence of a cache |

@@ -20,7 +20,7 @@ const (
 	Unreachable State = "unreachable" // interface or server not available
 	Denied      State = "denied"      // missing right or refused account
 	Disabled    State = "disabled"    // not configured
-	Pending     State = "pending"     // configured, no result yet
+	Pending     State = "pending"     // configured, no result yet, or waiting for a person
 )
 
 // Collector names. A capture is named after its interface, a measurement
