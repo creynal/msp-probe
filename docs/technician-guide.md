@@ -2,7 +2,7 @@
 
 Install, check and troubleshoot a probe at a customer site. For details: [operations.md](operations.md) (RMM), [tailnet.md](tailnet.md) (private network), [README](../README.md) (all configuration keys).
 
-> **This version is not ready for production.** Pilot sites only. Never tried on ARM64 or Raspberry Pi, see [qualification.md](qualification.md#open-checks).
+> **This version is not ready for production.** Pilot sites only. Started only once on ARM64, never tried on a Raspberry Pi, see [qualification.md](qualification.md#open-checks).
 
 ## In short
 
@@ -34,15 +34,15 @@ If the site sends to the API, also prepare:
 On the machine, in a terminal:
 
 ```sh
-curl -fsSL https://github.com/creynal/msp-probe/releases/latest/download/install.sh | sudo bash
+sudo bash -c "$(curl -fsSL https://github.com/creynal/msp-probe/releases/latest/download/install.sh)"
 ```
 
 1. Answer the questions. `Enter` accepts the value in brackets. **Check the interface and the network**: they must be those of the customer.
 2. Paste the Tailscale key when asked. It is not shown.
 3. **Read the settings again before confirming**: with the slugs of another customer, the results would be recorded under that customer.
-4. After 5 to 10 minutes, run `sudo probe status`. `waiting for approval in the API` is normal for a new probe.
+4. After 5 to 10 minutes, run `sudo probe status`. `Waiting for approval in the API`, alone with the customer and the site, is normal for a new probe.
 
-To see the result without installing, or to install without sending anything: `| sudo bash -s -- --dry-run`, or `--mode local`. All the options are in [operations.md](operations.md#installation-script). If the script succeeds, go to [Check](#5-check-after-2-minutes).
+To see the result without installing, or to install without sending anything: add `probe-install --dry-run`, or `probe-install --mode local`, at the end of the command. All the options are in [operations.md](operations.md#installation-script). If the script succeeds, go to [Check](#5-check-after-2-minutes).
 
 ## Installing by hand
 
@@ -144,7 +144,7 @@ sudo probe diagnostics
    sudo probe status
    ```
 
-   The last line first says `Sync: waiting for approval in the API`: this is normal for a new probe. **Nothing reaches the API before someone approves it there**, after checking the customer and the site. The results wait on the probe. Less than 10 minutes after the approval, the line must say `Sync: last success … ago`. The Tailscale key is deleted from the disk after enrollment.
+   It first says only `Waiting for approval in the API: customer acme, site headquarters`: this is normal for a new probe. **Nothing reaches the API before someone approves it there**, after checking the customer and the site. The results wait on the probe. Less than 10 minutes after the approval, the last line must say `Sync: last success … ago`. The Tailscale key is deleted from the disk after enrollment.
 
 5. Erase the copies of the key left on the machine and on your workstation.
 
@@ -244,7 +244,7 @@ Always start with `sudo probe status`: problems are listed under `Status: degrad
 | `probe waiting for approval in the Tailscale console` | Approve it in the Tailscale console |
 | `Tailscale identity revoked or expired` | Ask whether this is intended. Otherwise, new key |
 | `API unreachable`, `private network unreachable` | Check Internet access and `sync.host`, then ask whether the API is down |
-| `Sync: waiting for approval in the API` | Not a failure, and no alert. Have the probe, or its change of customer or site, approved in the API. If it lasts, compare the slugs in `/etc/probe/config.toml` with those declared in the API |
+| `Waiting for approval in the API` | Not a failure, and no alert. Have the probe, or its change of customer or site, approved in the API. If it lasts, compare the slugs in `/etc/probe/config.toml` with those declared in the API |
 | `API unavailable` | The API is down |
 | `API certificate refused` | Time of the machine, then escalate. **Never bypass it** |
 | `authentication refused`, `probe certificate refused`, `unusable credentials` | Probe blocked in the API, or machine without the right tag: ask whether this is intended. Once corrected, restart the service. If the configuration names a certificate or a token: expired, revoked, or incorrect file permissions |

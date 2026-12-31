@@ -46,10 +46,10 @@ The log is in journald: `journalctl -u probe.service`.
 For a technician, in a terminal:
 
 ```sh
-curl -fsSL https://github.com/creynal/msp-probe/releases/latest/download/install.sh | sudo bash
+sudo bash -c "$(curl -fsSL https://github.com/creynal/msp-probe/releases/latest/download/install.sh)"
 ```
 
-With options: `| sudo bash -s -- --customer acme --site headquarters`. For the RMM, deliver `install.sh` and the verified archive:
+With options, after a word that serves as a name: `sudo bash -c "$(curl …)" probe-install --customer acme --site headquarters`. **Not `curl … | sudo bash`**: the answers may never reach the script, which refuses this form unless `--unattended` is given. For the RMM, deliver `install.sh` and the verified archive:
 
 ```sh
 PROBE_AUTH_KEY=<key> ./install.sh --unattended --archive probe-1.0.0.tar.gz \
@@ -116,7 +116,7 @@ These values are written to `/etc/probe/config.toml` only. The upgrade keeps the
 
 `probe install` creates the `probe` account, puts the files in place and enables the service at boot. Running it again changes nothing if everything is already correct. It neither starts nor restarts the service.
 
-The enrollment key is then delivered as described in [tailnet.md](tailnet.md). The API records nothing from a new probe before a person approves it in the API: until then, `probe status` says `waiting for approval in the API`, without a problem or code 4. **An RMM does not see a wrong slug as an error**: watch the waiting requests in the API, or the collector `sync` in `state` `pending` with the `cause` `approval`. **Never clone a machine on which the probe has already started**: two probes would have the same identity.
+The enrollment key is then delivered as described in [tailnet.md](tailnet.md). The API records nothing from a new probe before a person approves it in the API: until then, `probe status` only says `Waiting for approval in the API`, with the customer and the site, without code 4. If there is also a problem, the whole status is shown. **An RMM does not see a wrong slug as an error**: watch the waiting requests in the API, or the collector `sync` in `state` `pending` with the `cause` `approval`. **Never clone a machine on which the probe has already started**: two probes would have the same identity.
 
 ## Changing the configuration
 

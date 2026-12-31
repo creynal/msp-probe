@@ -260,3 +260,19 @@ func arpFrom(at time.Time, mac, ip string) inventory.Observation {
 	return inventory.Observation{Source: "arp", Kind: inventory.Presence, ObservedAt: at, Segment: "eth0", MAC: mac,
 		IPs: []netip.Addr{netip.MustParseAddr(ip)}}
 }
+
+// While a person must approve the probe, nothing else matters, except a
+// problem.
+func TestWaitingForApproval(t *testing.T) {
+	s := &status{Healthy: true, Sync: syncStatus{Enabled: true, waiting: true, customer: "acme", site: "headquarters"}}
+	if got, want := s.text(), "Waiting for approval in the API: customer acme, site headquarters\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	s.problem(problemDiskFull, "", "", "disk almost full")
+	s.Healthy = false
+	for _, want := range []string{"Status: degraded", "disk almost full", "Devices:", "Sync: waiting for approval in the API"} {
+		if !strings.Contains(s.text(), want) {
+			t.Errorf("missing %q in\n%s", want, s.text())
+		}
+	}
+}

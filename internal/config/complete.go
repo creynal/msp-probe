@@ -80,7 +80,7 @@ func fixed(v string) func(Detector, []string) string {
 
 // siteSettings are in the order of the questions.
 var siteSettings = []siteSetting{
-	{key: "mode", question: "Mode", expected: `"sync" to send the results to the API, or "local"`,
+	{key: "mode", question: "Mode, sync (send the results to the API) or local (send nothing)", expected: `"sync" to send the results to the API, or "local"`,
 		parse:  text(func(v string) bool { return v == ModeLocal || v == ModeSync }),
 		origin: fromDefault, propose: fixed(ModeSync)},
 	{key: "sync.host", question: "Full name of the API", expected: `a full name, without https:// or port, example: "ingest.example.ts.net"`,

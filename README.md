@@ -93,7 +93,7 @@ Limits: a site whose LAN uses public addresses, IPv4 or global IPv6, cannot decl
 
 ## Health
 
-`probe status` reads the database without changing it, whether or not the service is running, and names no device. It returns code 0 if everything is healthy and 4 if a problem is reported.
+`probe status` reads the database without changing it, whether or not the service is running, and names no device. It returns code 0 if everything is healthy and 4 if a problem is reported. While the probe waits for its approval in the API, and without a problem, it only shows this, with the customer and the site; `--json` does not change.
 
 - **Service**: `run` records a heartbeat every minute. After 3 min of silence, the service is considered interrupted.
 - **Collectors**: `healthy`, `partial`, `unreachable`, `denied`, `disabled` (not configured) or `pending` (no result yet). The last two have no `since` date in the JSON.

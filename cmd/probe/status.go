@@ -30,6 +30,8 @@ const statusUsage = `Usage: probe status [--json] [--config <file>]
 
 Shows the health of the service, the coverage and the age of the data,
 read-only. Exit code 0 if everything is healthy, 4 if a problem is reported.
+A probe without a problem that waits for its approval in the API only shows
+this, with its customer and site. --json always gives everything.
 Default configuration: ` + defaultConfigPath + `
 `
 
@@ -87,6 +89,8 @@ type syncStatus struct {
 	Last    *time.Time    `json:"last_success"`
 	Queue   outbox.Counts `json:"queue"`
 	waiting bool          // for a person, see the cause of the collector
+
+	customer, site string // to be approved
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
@@ -272,6 +276,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	if s.Sync.Enabled = cfg.Mode == config.ModeSync; s.Sync.Enabled {
 		add(health.Sync, true)
 		c := s.Collectors[len(s.Collectors)-1]
+		s.Sync.customer, s.Sync.site = cfg.Sync.Customer, cfg.Sync.Site
 		s.Sync.Last, s.Sync.waiting = c.LastSuccess, c.State == health.Pending && c.Cause == health.CauseApproval
 	}
 }
@@ -370,6 +375,10 @@ func label(collector string) string {
 func (s *status) text() string {
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	if s.Healthy && s.Sync.waiting {
+		line("Waiting for approval in the API: customer %s, site %s", s.Sync.customer, s.Sync.site)
+		return b.String()
+	}
 	if s.Healthy {
 		line("Status: healthy")
 	} else {

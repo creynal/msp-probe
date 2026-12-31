@@ -18,8 +18,8 @@ usage() {
 	cat <<TEXT
 Installs, configures or upgrades the network probe, version $version.
 
-  curl -fsSL $releases/latest/download/install.sh | sudo bash
-  curl -fsSL $releases/latest/download/install.sh | sudo bash -s -- [options]
+  sudo bash -c "\$(curl -fsSL $releases/latest/download/install.sh)"
+  sudo bash -c "\$(curl -fsSL $releases/latest/download/install.sh)" probe-install [options]
   install.sh --unattended [options]          for the RMM
 
 Each setting comes from the command line, or else from the TOML file, or else
@@ -96,8 +96,11 @@ main() {
 		command -v "$tool" >/dev/null || refuse "$tool is missing"
 	done
 	if [[ -z $unattended ]]; then
-		# With "curl | bash", the standard input is the script.
-		if [[ -t 0 ]]; then input=/dev/stdin; elif { : </dev/tty; } 2>/dev/null; then input=/dev/tty; else refuse "no terminal to ask questions, use --unattended"; fi
+		# With "curl | bash", the standard input is the script. Through sudo, the
+		# answers typed in the terminal may then never arrive.
+		if [[ -t 0 ]]; then input=/dev/stdin
+		elif [[ -n ${SUDO_COMMAND:-} ]]; then refuse "sudo cannot ask questions behind a pipe. Use: sudo bash -c \"\$(curl -fsSL $releases/download/v$version/install.sh)\", or --unattended"
+		elif { : </dev/tty; } 2>/dev/null; then input=/dev/tty; else refuse "no terminal to ask questions, use --unattended"; fi
 	fi
 	exec 8>"$root/run/probe-install.lock" && flock -n 8 || refuse "another installation is in progress"
 	if [[ ! -e $bin ]] && (($(df -Pk "$root/var/lib" | awk 'NR == 2 {print $4}') < 1048576)); then

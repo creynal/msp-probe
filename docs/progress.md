@@ -966,7 +966,7 @@ Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed
 
 ## Installation script (2026-12-31)
 
-`deploy/install.sh` installs, configures or upgrades with a single command, in a terminal (`curl | sudo bash`) or through the RMM (`--unattended`). Choices of the maintainer: GitHub releases of this repository, made public, plus the storage of the RMM; one single-use Tailscale key per probe; without a key, `--unattended` refuses before any change.
+`deploy/install.sh` installs, configures or upgrades with a single command, in a terminal or through the RMM (`--unattended`). Choices of the maintainer: GitHub releases of this repository, made public, plus the storage of the RMM; one single-use Tailscale key per probe; without a key, `--unattended` refuses before any change.
 
 - **The logic is in `probe install`**, the script only prepares the machine: reading TOML in bash would be fragile. Command line, then file, then default. Until now, an option that contradicted the file was refused.
 - Interface and network proposed from the default route. None in case of doubt or VPN.
@@ -983,3 +983,21 @@ Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed
 | Git history searched for keys, tailnet names, email and network addresses before publication | Only synthetic values found |
 
 **Limits**: never installed on a real machine with this script, nor downloaded from GitHub: no release exists. `lab-p15.sh` has new checks, not run, because QEMU is missing on this machine. ARM64 not run.
+
+## Questions behind a pipe and sudo (2026-12-31)
+
+First trial of `0.1.0-rc1` on a real machine, Ubuntu ARM64 at AWS: with `curl | sudo bash`, the first question never received its answer. Nothing was installed. The earlier test used a pseudo-terminal, but not `sudo`. The cause inside `sudo` is presumed, not established.
+
+- The command becomes `sudo bash -c "$(curl …)"`, which leaves the terminal free. The script refuses the former form, unless `--unattended` is given.
+- The question on the mode lists both values, and the first question explains `Enter`.
+
+Tests of `deploy`, `internal/config` and installation: passed.
+**Then installed on the same machine** with `sudo bash -c "$(curl …)"` and the published `0.1.0-rc1`, in `sync` mode: download, questions, detection of the interface and of the network, account, unit, key delivered, service started, heartbeat recorded, `Status: healthy`. This is the first run on a real ARM64 processor.
+
+**Limits**: status read 15 s after the start, before the enrollment and the first send. No frame received at that time. Reboot, second run, upgrade and rollback not tried on ARM64. The corrected script itself is not published yet.
+
+## Short status while waiting for approval (2026-12-31)
+
+At the request of the maintainer, `probe status` only shows `Waiting for approval in the API: customer …, site …` as long as a person has not approved the probe. The whole status returns with the approval, or as soon as there is a problem, so as not to hide it. `--json`, the diagnostics and the exit codes do not change. The approval in the Tailscale console is not concerned: it remains a problem, with code 4.
+
+Vet for both targets, all the tests of `cmd/probe`, `deploy`, `internal/config` and `internal/service`: passed. With `-race`: only the tests related to these changes, passed.

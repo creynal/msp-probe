@@ -128,11 +128,13 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	request := config.Request{Given: given, Detect: detected}
 	if interactive() && !*unattended {
 		lines := bufio.NewReader(input)
+		intro := "Enter accepts the value in brackets.\n"
 		request.Ask = func(question string) (string, error) {
 			if systemErr != nil && !*dryRun {
 				return "", systemErr // before the questions, not after
 			}
-			fmt.Fprint(stderr, question)
+			fmt.Fprint(stderr, intro+question)
+			intro = ""
 			return lines.ReadString('\n')
 		}
 	}

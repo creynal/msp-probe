@@ -118,7 +118,8 @@ func TestObserveSynchronizes(t *testing.T) {
 		// Waiting for a person in the API is not a problem of the probe.
 		cfg.Sync.Site = "not-approved-yet"
 		serve(nil, api.Dial, func(s *status) {
-			if strings.Contains(s.text(), "  - sync") || s.Sync.Last != nil || s.Sync.Queue.Pending < 9 || !strings.Contains(s.text(), "Sync: waiting for approval in the API, ") {
+			if strings.Contains(s.text(), "  - sync") || s.Sync.Last != nil || s.Sync.Queue.Pending < 9 || !strings.Contains(s.text(), "Sync: waiting for approval in the API, ") ||
+				s.Sync.customer != ingesttest.Customer || s.Sync.site != "not-approved-yet" {
 				t.Errorf("before the approval:\n%s", s.text())
 			}
 		})

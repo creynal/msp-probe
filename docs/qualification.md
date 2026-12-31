@@ -58,7 +58,7 @@ Processor breakdown at 100 frames/s: program wake-ups on each frame (40%, simula
 - **Rollback**: successful to a version with an older database, by restoring the backup.
 - **Memory of the installed service**, `sync` mode without a reachable private network: 38 MB.
 
-**ARM64: never run.** The binary is built and checked, its behavior is not.
+**ARM64: started once**, on a virtual machine at AWS with Ubuntu (2026-12-31): installed by `install.sh`, service running, healthy status after 15 s. Capture of real frames, endurance, reboot and upgrade are not verified. Never run on a Raspberry Pi.
 
 ## Security
 
@@ -86,7 +86,7 @@ The ability of the API to handle the load is validated in its own project.
 | Check | What it takes |
 |---|---|
 | 24 h on Raspberry Pi 4 with 1,000 devices, tsnet connected then without tsnet | A Raspberry Pi 4 |
-| Running on a real ARM64 processor | The same |
+| ARM64: real frames, reboot, upgrade and rollback (installation and start done) | The same, or a virtual machine for all but the frames |
 | Real power cut and SD card wear | The same |
 | Real capture and real transport in the same service | A test enrollment key, and `sudo` or a VM connected to the tailnet |
 | Ubuntu and Raspberry Pi OS: installation, upgrade, rollback | Two disposable VMs or machines |
@@ -96,5 +96,5 @@ The ability of the API to handle the load is validated in its own project.
 | Effect of active checks on the EDR | The security team |
 | Ingestion contract | The API team, see [ingestion.md](ingestion.md) |
 | Probe recognized by its Tailscale identity, without a certificate or token | `lab-p14.sh` again, in the test tailnet |
-| `install.sh` on a real machine: download from a public release, systemd, enrollment | A published release and a disposable VM |
+| `install.sh`: enrollment up to the first send, second run, upgrade (download, installation and start done) | A published release and a disposable VM |
 | Signature of the archive | The MSP's release tooling |

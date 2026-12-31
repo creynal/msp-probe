@@ -225,18 +225,32 @@ func TestInstallScriptArchitecture(t *testing.T) {
 }
 
 // TestInstallScriptPiped answers in a terminal while the script itself comes
-// from the standard input, as with "curl | sudo bash".
+// from the standard input or from an argument.
 func TestInstallScriptPiped(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("script"); err != nil {
 		t.Skip("script (util-linux) missing")
 	}
-	m := newMachine(t)
-	cmd := exec.Command("script", "-qec", "cat '"+m.script+"' | bash -s -- --customer acme", os.DevNull)
-	cmd.Env = m.env
-	cmd.Stdin = strings.NewReader("typed\n")
-	out, err := cmd.CombinedOutput()
-	if calls := m.log(); err != nil || !strings.Contains(calls, "answer typed") || !strings.Contains(calls, "rmm restart") {
-		t.Errorf("%v\n%s%s", err, out, calls)
+	for _, tt := range []struct {
+		command, sudo string
+		accepted      bool
+	}{
+		{"cat '%s' | bash -s -- --customer acme", "", true},
+		{`bash -c "$(cat '%s')" probe-install --customer acme`, "/bin/bash", true},
+		// Seen on a real machine: the question never receives its answer.
+		{"cat '%s' | bash -s -- --customer acme", "/bin/bash", false},
+	} {
+		m := newMachine(t)
+		cmd := exec.Command("script", "-qec", fmt.Sprintf(tt.command, m.script), os.DevNull)
+		cmd.Env = append(m.env, "SUDO_COMMAND="+tt.sudo)
+		cmd.Stdin = strings.NewReader("typed\n")
+		out, err := cmd.CombinedOutput()
+		calls := m.log()
+		if tt.accepted && (err != nil || !strings.Contains(calls, "answer typed") || !strings.Contains(calls, "rmm restart")) {
+			t.Errorf("%s: %v\n%s%s", tt.command, err, out, calls)
+		}
+		if !tt.accepted && (cmd.ProcessState.ExitCode() != 2 || !strings.Contains(string(out), "sudo bash -c") || calls != "") {
+			t.Errorf("%s through sudo: %v\n%s%s", tt.command, err, out, calls)
+		}
 	}
 }
