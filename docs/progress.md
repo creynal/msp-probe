@@ -960,4 +960,6 @@ Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed
 
 **Tried with the real API and tailnet** (AMD64, commit `a212d01`): a test probe went from `local` to `sync` mode and kept its `probe_uuid`, inventory and queue. Without a key, it reported `not_enrolled`; then `approval`, until the machine was approved in the Tailscale console. The first batch that reached the API was accepted, the queue was emptied and the enrollment key deleted.
 
+**Outage of the real API** (service stopped, connection refused, about 16 min seen from the probe): reported as `unreachable`, a single warning in the log, events kept. The probe resumed by itself, without a restart, and emptied its queue: no event rejected, no loss counted. What the API recorded was not compared. A longer outage and a machine that is switched off were not tried.
+
 **Limits**: the `503` waiting for a person was not seen with the real API, because the probe had been approved there before its first batch: only the tests cover it. The ARM64 deliverable was built, not run. A wrong slug raises no alert on the probe: it is seen in the waiting requests of the API.
