@@ -958,4 +958,6 @@ Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed
 
 `make check`, run in parts: passed, `-race` tests included. The new tests failed before the change. A batch built with synthetic data was compared with the OpenAPI schema of the API project: its only difference, `storage.losses` at `null`, came from the test, not from the service.
 
-**Limits**: not tried with the real API or tailnet. Deliverables not rebuilt. A wrong slug raises no alert on the probe: it is seen in the waiting requests of the API.
+**Tried with the real API and tailnet** (AMD64, commit `a212d01`): a test probe went from `local` to `sync` mode and kept its `probe_uuid`, inventory and queue. Without a key, it reported `not_enrolled`; then `approval`, until the machine was approved in the Tailscale console. The first batch that reached the API was accepted, the queue was emptied and the enrollment key deleted.
+
+**Limits**: the `503` waiting for a person was not seen with the real API, because the probe had been approved there before its first batch: only the tests cover it. The ARM64 deliverable was built, not run. A wrong slug raises no alert on the probe: it is seen in the waiting requests of the API.
