@@ -40,7 +40,8 @@ sudo bash -c "$(curl -fsSL https://github.com/creynal/msp-probe/releases/latest/
 1. Answer the questions. `Enter` accepts the value in brackets. **Check the interface and the network**: they must be those of the customer.
 2. Paste the Tailscale key when asked. It is not shown.
 3. **Read the settings again before confirming**: with the slugs of another customer, the results would be recorded under that customer.
-4. After 5 to 10 minutes, run `sudo probe status`. `Waiting for approval in the API`, alone with the customer and the site, is normal for a new probe.
+4. **Approve the device in the [Tailscale console](https://login.tailscale.com/admin/machines)**, as the script and `probe status` remind you. Not needed with a pre-approved key.
+5. After 5 to 10 minutes, run `sudo probe status`. `Waiting for approval in the API`, alone with the customer and the site, is normal for a new probe.
 
 To see the result without installing, or to install without sending anything: add `probe-install --dry-run`, or `probe-install --mode local`, at the end of the command. All the options are in [operations.md](operations.md#installation-script). If the script succeeds, go to [Check](#5-check-after-2-minutes).
 

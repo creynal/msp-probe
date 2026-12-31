@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creynal/msp-probe/internal/config"
 	"github.com/creynal/msp-probe/internal/health"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/store"
+	"github.com/creynal/msp-probe/internal/tailnet"
 )
 
 func TestStatusLinks(t *testing.T) {
@@ -273,6 +275,50 @@ func TestWaitingForApproval(t *testing.T) {
 	for _, want := range []string{"Status: degraded", "disk almost full", "Devices:", "Sync: waiting for approval in the API"} {
 		if !strings.Contains(s.text(), want) {
 			t.Errorf("missing %q in\n%s", want, s.text())
+		}
+	}
+}
+
+// The reminder is for a device that a person may still have to approve.
+func TestTailnetReminder(t *testing.T) {
+	now := time.Now()
+	for _, tt := range []struct {
+		name          string
+		mode          string
+		key, enrolled bool
+		sync          health.Collector
+		want          bool
+	}{
+		{"just installed", config.ModeSync, true, false, health.Collector{}, true},
+		{"waiting in the console", config.ModeSync, true, false, health.Collector{State: health.Denied, Cause: health.CauseApproval}, true},
+		{"approval withdrawn", config.ModeSync, false, true, health.Collector{State: health.Denied, Cause: health.CauseApproval}, true},
+		{"key refused", config.ModeSync, true, false, health.Collector{State: health.Denied, Cause: health.CauseCredentials}, false},
+		{"no key", config.ModeSync, false, false, health.Collector{}, false},
+		{"enrolled", config.ModeSync, false, true, health.Collector{}, false},
+		{"waiting in the API", config.ModeSync, false, true, health.Collector{State: health.Pending, Cause: health.CauseApproval}, false},
+		{"local", config.ModeLocal, true, false, health.Collector{}, false},
+	} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "tsnet"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for name, present := range map[string]bool{tailnet.KeyFile: tt.key, "tsnet/enrolled": tt.enrolled} {
+			if present {
+				if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		known := map[string]health.Collector{}
+		if tt.sync.State != "" {
+			tt.sync.Name, tt.sync.Since = health.Sync, now
+			known[health.Sync] = tt.sync
+		}
+		s := &status{GeneratedAt: now, Running: true, Service: &health.Service{StartedAt: now.Add(-time.Minute), Heartbeat: now}}
+		s.judgeCollectors(config.Config{Mode: tt.mode, Storage: config.Storage{StateDir: dir}}, known)
+		s.Healthy = len(s.Problems) == 0
+		if got := strings.HasSuffix(s.text(), "\n"+tailnetReminder); got != tt.want {
+			t.Errorf("%s: reminder %v, want %v in\n%s", tt.name, got, tt.want, s.text())
 		}
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"io"
 	"maps"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/retention"
 	"github.com/creynal/msp-probe/internal/store"
+	"github.com/creynal/msp-probe/internal/tailnet"
 )
 
 const statusUsage = `Usage: probe status [--json] [--config <file>]
@@ -91,6 +94,7 @@ type syncStatus struct {
 	waiting bool          // for a person, see the cause of the collector
 
 	customer, site string // to be approved
+	tailnet        bool   // the device may wait for its approval in the tailnet
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
@@ -278,6 +282,10 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 		c := s.Collectors[len(s.Collectors)-1]
 		s.Sync.customer, s.Sync.site = cfg.Sync.Customer, cfg.Sync.Site
 		s.Sync.Last, s.Sync.waiting = c.LastSuccess, c.State == health.Pending && c.Cause == health.CauseApproval
+		// Before the first attempt, a key not used yet announces an enrolment.
+		_, err := os.Stat(filepath.Join(cfg.Storage.StateDir, tailnet.KeyFile))
+		s.Sync.tailnet = c.State == health.Denied && c.Cause == health.CauseApproval ||
+			c.State == health.Pending && err == nil && !tailnet.Enrolled(cfg.Storage.StateDir)
 	}
 }
 
@@ -501,8 +509,15 @@ func (s *status) text() string {
 	default:
 		line("Sync: last success %s ago, %d events pending", age(s.GeneratedAt, *s.Sync.Last), q.Pending)
 	}
+	if s.Sync.tailnet {
+		b.WriteString("\n" + tailnetReminder)
+	}
 	return b.String()
 }
+
+const tailnetReminder = `Do not forget to approve the device in the tailnet!
+https://login.tailscale.com/admin/machines
+`
 
 func age(now, then time.Time) string {
 	d := now.Sub(then).Truncate(time.Second)

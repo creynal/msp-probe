@@ -153,8 +153,8 @@ main() {
 		say "starting the service"
 		"$rmm" restart </dev/null 8>&- || exit 3
 	fi
-	"$bin" status
-	say "done. The state of the probe: sudo probe status"
+	say "done. To see this state again: sudo probe status"
+	"$bin" status # last: it may end with a reminder for the technician
 	exit 0
 }
 

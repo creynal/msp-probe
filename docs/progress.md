@@ -1001,3 +1001,9 @@ Tests of `deploy`, `internal/config` and installation: passed.
 At the request of the maintainer, `probe status` only shows `Waiting for approval in the API: customer …, site …` as long as a person has not approved the probe. The whole status returns with the approval, or as soon as there is a problem, so as not to hide it. `--json`, the diagnostics and the exit codes do not change. The approval in the Tailscale console is not concerned: it remains a problem, with code 4.
 
 Vet for both targets, all the tests of `cmd/probe`, `deploy`, `internal/config` and `internal/service`: passed. With `-race`: only the tests related to these changes, passed.
+
+## Reminder of the approval in the tailnet (2026-12-31)
+
+`probe status` ends with `Do not forget to approve the device in the tailnet!` and the address of the console, if Tailscale waits for this approval, or if an enrollment key was not used yet. `install.sh` shows the status last, hence the reminder too. Nothing in `local` mode, once enrolled, or if the key was refused. `--json` and the exit codes do not change.
+
+Vet for both targets, all the tests of `cmd/probe` and `deploy`: passed. The new test failed before the change. With `-race`: only the tests related to this change, passed. **Limit**: whether the key is pre-approved is unknown before the first attempt: the reminder may then be unnecessary.
