@@ -3,7 +3,8 @@
 #
 #   scripts/release.sh <version, for example 1.0.0>
 #
-# Produces dist/release/probe-<version>.tar.gz and its SHA-256 checksum. The
+# Produces dist/release/probe-<version>.tar.gz, its SHA-256 checksum and
+# install.sh, which only installs this archive. The
 # binaries are built from a clean clone of the last commit: nothing local or
 # uncommitted can slip in. Two runs on the same commit, with the same Go
 # version, give a bit-for-bit identical archive.
@@ -68,5 +69,9 @@ chmod -R u=rwX,go=rX "$out"
 tar -C "$work" --sort=name --mtime="$date" --owner=0 --group=0 --numeric-owner --format=gnu -c "$name" | gzip -9n >"$work/$name.tar.gz"
 mkdir -p "$root/dist/release"
 (cd "$work" && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256" && mv "$name.tar.gz" "$name.tar.gz.sha256" "$root/dist/release/")
+sum=$(cut -d' ' -f1 "$root/dist/release/$name.tar.gz.sha256")
+sed "s/@VERSION@/$version/; s/@SHA256@/$sum/" deploy/install.sh >"$work/install.sh"
+if grep -q '@VERSION@\|@SHA256@' "$work/install.sh"; then echo "install.sh: version not written." >&2; exit 1; fi
+install -m 0755 "$work/install.sh" "$root/dist/release/install.sh"
 cd "$root/dist/release"
 cat "$name.tar.gz.sha256"

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,45 +37,133 @@ func TestInstallPlace(t *testing.T) {
 			Owner:  func(string, fs.FileInfo) (int, int) { return 0, 0 },
 		}, nil
 	}
+	savedDetect, savedSecret := detected, readSecret
+	t.Cleanup(func() { detected, readSecret = savedDetect, savedSecret })
+	detected = config.Detector{
+		Interface: func() string { return "eth0" },
+		Segments:  func([]string) []string { return []string{"192.168.1.0/24"} },
+	}
+	const key = "tskey-auth-synthetic"
+	readSecret = func() (string, error) { return key, nil }
+	t.Setenv(keyVariable, "")
+
 	installed := filepath.Join(root, service.ConfigFile)
+	keyFile := filepath.Join(root, service.StateDir, "enroll.key")
 	example := "../../examples/sync.toml"
 	try := func(terminal bool, typed string, want int, fragment string, args ...string) {
 		t.Helper()
 		input, interactive = strings.NewReader(typed), func() bool { return terminal }
 		var stdout, stderr bytes.Buffer
-		if code := run(append([]string{"install", "--config", example}, args...), &stdout, &stderr); code != want {
-			t.Errorf("%v: code %d, want %d: %s", args, code, want, &stderr)
+		code := run(append([]string{"install"}, args...), &stdout, &stderr)
+		all := stdout.String() + stderr.String()
+		if code != want || !strings.Contains(all, fragment) {
+			t.Errorf("%q: code %d, want %d and %q in\n%s", args, code, want, fragment, all)
 		}
-		if all := stdout.String() + stderr.String(); !strings.Contains(all, fragment) {
-			t.Errorf("%v: missing %q in\n%s", args, fragment, all)
+		if strings.Contains(all, "synthetic") {
+			t.Errorf("%q: key shown in\n%s", args, all)
 		}
 	}
-	check := func(want config.Sync) {
+	untouched := func() {
+		t.Helper()
+		for _, path := range []string{installed, keyFile, filepath.Join(root, service.Binary)} {
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s: installed in spite of the refusal: %v", path, err)
+			}
+		}
+	}
+	reset := func() {
+		for _, dir := range []string{service.ConfigDir, service.StateDir, service.Binary} {
+			os.RemoveAll(filepath.Join(root, dir))
+		}
+	}
+	check := func(want config.Sync, wantKey string) {
 		t.Helper()
 		cfg, err := config.Load(installed)
 		if err != nil || cfg.Sync != want {
 			t.Errorf("installed: %+v, %v", cfg.Sync, err)
 		}
-		os.Remove(installed)
+		if got, _ := os.ReadFile(keyFile); strings.TrimSpace(string(got)) != wantKey {
+			t.Errorf("key = %q, want %q", got, wantKey)
+		}
+		if info, err := os.Stat(keyFile); err == nil && info.Mode().Perm() != 0o600 {
+			t.Errorf("key mode = %v", info.Mode())
+		}
 	}
+	options := []string{"--api", "ingest.example.test", "--customer", "acme", "--site", "headquarters"}
+	with := func(more ...string) []string { return append(slices.Clone(options), more...) }
 
 	// The RMM has no terminal: nothing is asked, nothing is installed.
-	try(false, "ingest.example.test\nacme\nheadquarters\n", exitConfig, "sync.customer")
-	try(true, "ingest.example.test\n", exitConfig, "sync.customer") // interrupted
-	try(false, "", exitConfig, "sync.site", "--api", "ingest.example.test", "--customer", "acme", "--site", "Head Quarters")
-	if _, err := os.Stat(installed); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("installed in spite of the error: %v", err)
+	try(false, "ingest.example.test\nacme\nheadquarters\n", exitConfig, "sync.customer", "--config", example)
+	try(true, "ingest.example.test\n", exitConfig, "sync.customer", "--config", example) // interrupted
+	try(false, "", exitConfig, "sync.site", "--config", example, "--api", "ingest.example.test", "--customer", "acme", "--site", "Head Quarters")
+	try(false, "", exitUsage, "-customer: empty value", "--customer", "")
+	try(false, "", exitConfig, "not found", "--config", "missing.toml")
+	try(true, "", exitConfig, "sync.customer", "--unattended", "--api", "ingest.example.test") // even with a terminal
+	try(false, "", exitConfig, "enrollment key", with("--unattended")...)
+	try(true, "\n\nno\n", exitConfig, "cancelled", with("--config", example)...)
+	bad := filepath.Join(t.TempDir(), "bad")
+	if err := os.WriteFile(bad, []byte("tskey-client-synthetic"), 0o600); err != nil {
+		t.Fatal(err)
 	}
+	try(false, "", exitConfig, "tskey-auth-", with("--unattended", "--auth-key-file", bad)...)
+	untouched()
 
 	want := config.Sync{Host: "ingest.example.test", Customer: "acme", Site: "headquarters"}
-	try(false, "", exitOK, "customer acme, site headquarters, API ingest.example.test", "--api", "ingest.example.test", "--customer", "acme", "--site", "headquarters")
-	check(want)
-	try(true, "ingest.example.test\nacme\nheadquarters\n", exitOK, "Customer slug")
-	check(want)
-	try(true, "acme\n", exitOK, "Customer slug", "--api", "ingest.example.test", "--site", "headquarters")
-	check(want)
+	// As before, without the new option: the key may come later.
+	try(false, "", exitOK, "customer acme, site headquarters, API ingest.example.test", with("--config", example)...)
+	check(want, "")
+	// Later on, the installed configuration is the file.
+	t.Setenv(keyVariable, key)
+	try(false, "", exitOK, "enrollment key", "--unattended")
+	check(want, key)
+	t.Setenv(keyVariable, "")
+	try(false, "", exitOK, "site headquarters", "--unattended") // the key is already there
+	// Enrolled: the used key of a job run again is ignored.
+	if err := errors.Join(os.Remove(keyFile), os.Mkdir(filepath.Join(root, service.StateDir, "tsnet"), 0o700),
+		os.WriteFile(filepath.Join(root, service.StateDir, "tsnet/enrolled"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(keyVariable, key)
+	try(false, "", exitOK, "already enrolled", "--unattended")
+	check(want, "")
+	t.Setenv(keyVariable, "")
+	// The command line replaces the file.
+	try(false, "", exitOK, "customer other", "--unattended", "--customer", "other")
+	check(config.Sync{Host: want.Host, Customer: "other", Site: want.Site}, "")
+
+	reset()
+	good := filepath.Join(t.TempDir(), "good")
+	if err := os.WriteFile(good, []byte(key+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	try(false, "", exitOK, "Nothing was changed", with("--unattended", "--auth-key-file", good, "--dry-run")...)
+	untouched()
+	try(false, "", exitOK, "detected", with("--unattended", "--auth-key-file", good)...)
+	check(want, key)
+	reset()
+	try(false, "", exitOK, "local", "--unattended", "--mode", "local")
+	check(config.Sync{}, "")
+	reset()
+	try(true, "\ningest.example.test\nacme\nheadquarters\n\n\n\n\n\n", exitOK, "Customer slug")
+	check(want, key)
 
 	// Without the rights, it fails before the questions.
+	reset()
 	systemInstaller = func() (service.Installer, error) { return service.Installer{}, errors.New("must run as root") }
 	try(true, "x\n", exitFailure, "must run as root")
+}
+
+// The RMM often gives /dev/null as input: a device, but not a terminal.
+func TestNullIsNotATerminal(t *testing.T) {
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	saved := os.Stdin
+	defer func() { os.Stdin = saved }()
+	os.Stdin = null
+	if interactive() {
+		t.Error("/dev/null taken for a terminal")
+	}
 }

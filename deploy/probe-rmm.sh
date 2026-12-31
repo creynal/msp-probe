@@ -3,12 +3,14 @@
 #
 #   probe-rmm.sh upgrade <new binary> <expected sha256>
 #   probe-rmm.sh rollback
+#   probe-rmm.sh restart
 #
 # upgrade checks the binary, backs up the old state, replaces, restarts and
 # verifies. On failure, it returns to the previous version by itself.
 # rollback returns to the version before the last upgrade. The data collected
 # since then is kept if the old version can read it, otherwise it is set aside
-# in the backup.
+# in the backup. restart applies a new configuration and verifies in the same
+# way, without going back.
 #
 # Exit codes: 0 success, 1 failure with the old version running again,
 # 2 refused before any change, 3 manual action required.
@@ -88,7 +90,7 @@ upgrade)
 		start && exit 1
 		exit 3
 	fi
-	if "$work/probe" install --config "$config" && start; then
+	if "$work/probe" install --config "$config" </dev/null && start; then # asks nothing
 		ln -sfn "$backup" "$backups/last"
 		# Two backups are enough.
 		find "$backups" -mindepth 1 -maxdepth 1 -type d -name '2*Z' | sort | head -n -2 | xargs -r rm -rf --
@@ -108,5 +110,17 @@ rollback)
 	rm -f "$backups/last"
 	say "rollback succeeded: $("$bin" version | head -1)"
 	;;
-*) refuse "usage: upgrade <binary> <sha256> | rollback" ;;
+restart)
+	[[ $# -eq 1 ]] || refuse "usage: restart"
+	[[ -x $bin && -f $config && -f $unit ]] || refuse "probe not installed, use 'probe install'"
+	systemctl reset-failed probe.service 2>/dev/null
+	if systemctl restart probe.service && running; then
+		say "service running: $("$bin" version | head -1)"
+		exit 0
+	fi
+	say "the service does not work" >&2
+	journalctl -u probe.service -n 5 --no-pager -o cat >&2
+	exit 3
+	;;
+*) refuse "usage: upgrade <binary> <sha256> | rollback | restart" ;;
 esac

@@ -130,6 +130,15 @@ func (i Installer) Install(binary string, text []byte) (changes []string, err er
 	return changes, i.Run("systemctl", "enable", "--quiet", UnitName)
 }
 
+// Secret writes a file that only the service can read, once installed.
+func (i Installer) Secret(name string, data []byte) (changed bool, err error) {
+	uid, gid, err := i.Lookup(account)
+	if err != nil {
+		return false, err
+	}
+	return i.file(name, data, 0o600, uid, gid)
+}
+
 func (i Installer) path(p string) string { return filepath.Join(i.Root, p) }
 
 func (i Installer) dir(name string, mode fs.FileMode, uid, gid int) (changed bool, err error) {

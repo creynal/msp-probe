@@ -232,12 +232,27 @@ func readKey(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	key := strings.TrimSpace(string(text))
-	// An OAuth secret or an API key would open much more than an enrolment.
-	if !strings.HasPrefix(key, "tskey-auth-") || strings.ContainsAny(key, " \t\r\n?") {
-		return "", fmt.Errorf("%s: expected a \"tskey-auth-…\" key", path)
+	key, err := ParseKey(string(text))
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", path, err)
 	}
 	return key, nil
+}
+
+// ParseKey checks the form of an enrolment key and never quotes it. An OAuth
+// secret or an API key would open much more than an enrolment.
+func ParseKey(text string) (string, error) {
+	key := strings.TrimSpace(text)
+	if !strings.HasPrefix(key, "tskey-auth-") || strings.ContainsAny(key, " \t\r\n?") {
+		return "", errors.New("expected a \"tskey-auth-…\" key")
+	}
+	return key, nil
+}
+
+// Enrolled reports whether the node of this state directory was accepted once.
+func Enrolled(stateDir string) bool {
+	_, err := os.Stat(filepath.Join(stateDir, nodeDir, enrolledFile))
+	return err == nil
 }
 
 func (t *Transport) stop() {

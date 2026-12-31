@@ -63,7 +63,7 @@ trap 'exit 130' INT TERM HUP
 mkdir "$work/lab" "$work/old" "$work/seed"
 cp "$dist/probe-linux-$arch" "$work/lab/probe"
 cp "$dist/probe-linux-$other" "$work/lab/probe-foreign"
-cp "$deploy/probe-rmm.sh" "$root/test/vm/guest.sh" "$work/lab/"
+cp "$deploy/probe-rmm.sh" "$root/deploy/install.sh" "$root/test/vm/guest.sh" "$work/lab/"
 git -C "$root" archive "$old" | tar -x -C "$work/old"
 (cd "$work/old" && CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -buildvcs=false -trimpath -ldflags "-X main.version=old" -o "$work/lab/probe-old" ./cmd/probe)
 if [[ $phase == p1[789] ]]; then

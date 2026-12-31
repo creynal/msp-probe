@@ -2,7 +2,7 @@
 
 A standalone network inventory and link quality probe for MSPs, for 64-bit Debian and Ubuntu (AMD64 and ARM64, including Raspberry Pi). The development rules are in `CLAUDE.md`, at the root of the repository, and the history is in [docs/progress.md](docs/progress.md).
 
-**Status: P23, not ready for production.** Evidence, figures and open checks: [docs/qualification.md](docs/qualification.md). `probe run` listens to ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP and LLDP on the configured interfaces, keeps the local inventory and measures the quality of the designated links. Installation as a service and upgrades through the RMM are described in [docs/operations.md](docs/operations.md). For on-site technicians: [docs/technician-guide.md](docs/technician-guide.md). Results reach the API through an embedded Tailscale node, see [docs/tailnet.md](docs/tailnet.md). The contract proposed to the API is in [docs/ingestion.md](docs/ingestion.md).
+**Status: P23, not ready for production.** Evidence, figures and open checks: [docs/qualification.md](docs/qualification.md). `probe run` listens to ARP, DHCPv4, NDP, mDNS/DNS-SD, LLMNR, NetBIOS, SSDP and LLDP on the configured interfaces, keeps the local inventory and measures the quality of the designated links. Installation with a single command, as a service, and upgrades through the RMM are described in [docs/operations.md](docs/operations.md). For on-site technicians: [docs/technician-guide.md](docs/technician-guide.md). Results reach the API through an embedded Tailscale node, see [docs/tailnet.md](docs/tailnet.md). The contract proposed to the API is in [docs/ingestion.md](docs/ingestion.md).
 
 ## Development
 
@@ -45,7 +45,7 @@ probe status --config /etc/probe/config.toml             # --json for the RMM
 probe inventory --json --config /etc/probe/config.toml   # default path
 probe inventory --table  # readable summary, one line per device
 probe diagnostics                                        # rights, counters, visibility limits
-probe install --config site.toml                         # systemd service, as root
+probe install --config site.toml                         # systemd service, as root; --help for the options
 probe help
 ```
 

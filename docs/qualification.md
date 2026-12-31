@@ -96,4 +96,5 @@ The ability of the API to handle the load is validated in its own project.
 | Effect of active checks on the EDR | The security team |
 | Ingestion contract | The API team, see [ingestion.md](ingestion.md) |
 | Probe recognized by its Tailscale identity, without a certificate or token | `lab-p14.sh` again, in the test tailnet |
+| `install.sh` on a real machine: download from a public release, systemd, enrollment | A published release and a disposable VM |
 | Signature of the archive | The MSP's release tooling |

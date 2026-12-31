@@ -1,15 +1,15 @@
 # Installation and upgrade through the RMM
 
-64-bit Debian or Ubuntu with systemd. All commands run as root. The probe never downloads updates.
+64-bit Debian or Ubuntu with systemd. All commands run as root. The probe never downloads updates: only `install.sh`, run by a person or the RMM, downloads a release.
 
 ## Archive
 
-`scripts/release.sh <version>` produces `dist/release/probe-<version>.tar.gz` and its SHA-256 checksum, from the last commit. It refuses to run if uncommitted changes remain. Two runs on the same commit, with the same Go version, give a bit-for-bit identical archive.
+`scripts/release.sh <version>` produces `dist/release/probe-<version>.tar.gz` and its SHA-256 checksum, from the last commit. It also produces `install.sh`, delivered next to the archive and tied to it by its checksum. It refuses to run if uncommitted changes remain. Two runs on the same commit, with the same Go version, give a bit-for-bit identical archive.
 
 | Content | Use |
 |---|---|
 | `probe-linux-amd64`, `probe-linux-arm64` | Programs, without dependencies |
-| `deploy/probe-rmm.sh` | Upgrade and rollback |
+| `deploy/probe-rmm.sh` | Upgrade, rollback, verified restart |
 | `deploy/export-dhcp-windows.ps1` | Optional, see [windows-dhcp-import.md](windows-dhcp-import.md) |
 | `examples/`, `docs/`, `README.md` | Configurations and procedures |
 | `LICENSE` | License of the probe (AGPL) |
@@ -39,7 +39,61 @@ tar -xzf probe-1.0.0.tar.gz && cd probe-1.0.0 && sha256sum -c SHA256SUMS
 
 The log is in journald: `journalctl -u probe.service`.
 
-## First installation
+## Installation script
+
+`install.sh` checks the machine, obtains the archive, verifies its checksum, installs or upgrades, starts the service and waits for a heartbeat. Running it again changes nothing if everything is already in place.
+
+For a technician, in a terminal:
+
+```sh
+curl -fsSL https://github.com/creynal/msp-probe/releases/latest/download/install.sh | sudo bash
+```
+
+With options: `| sudo bash -s -- --customer acme --site headquarters`. For the RMM, deliver `install.sh` and the verified archive:
+
+```sh
+PROBE_AUTH_KEY=<key> ./install.sh --unattended --archive probe-1.0.0.tar.gz \
+  --config msp.toml --customer acme --site headquarters
+```
+
+**Each setting comes from the command line, or else from the TOML file, or else from its default.** Without `--config`, the file is the installed configuration, if any. If an option replaces a value of the file, the installed copy loses its comments.
+
+| Option | Default |
+|---|---|
+| `--api`, `--customer`, `--site` | None, required in `sync` mode |
+| `--auth-key-file`, or the `PROBE_AUTH_KEY` variable | None, required in `sync` mode for a probe not enrolled yet |
+| `--mode` | `sync` |
+| `--interface` | The one of the IPv4 default route. None if there is a doubt or if it is a VPN |
+| `--segment` | The private IPv4 networks of the interface |
+| `--exclude` | None |
+| `--max-megabytes` | 500 |
+| `--archive`, `--sha256` | Download from GitHub, published checksum |
+
+- `--unattended` asks nothing. Anything missing is refused before any change.
+- `--dry-run` shows the resulting configuration and the origin of each value.
+- **The key is not an option**, because the list of processes would show it. Create one single-use key per probe. For a probe already enrolled, the key is ignored: a job can be run again. To enroll a revoked probe again, see [tailnet.md](tailnet.md).
+- Other settings (SNMP, directory, links...) are only in the TOML file. ARP discovery remains disabled by default.
+- **Each script only installs its own version.** For another one: `releases/download/v1.0.0/install.sh`.
+
+| Code | Meaning |
+|---|---|
+| 0 | Succeeded, even if the probe still waits for its approval |
+| 1 | Upgrade failed, previous version in service |
+| 2 | Refused, nothing installed. In a terminal, an upgrade may already be done: only the new settings are then refused |
+| 3 | Action required on the machine |
+
+The checksum in the script detects a damaged archive, not a compromised GitHub account. The RMM therefore uses a copy verified as described in "Archive".
+
+### Publishing a release
+
+From a clean commit, after the tests. The release must not be a pre-release, or `latest` ignores it:
+
+```sh
+scripts/release.sh 1.0.0
+gh release create v1.0.0 --target "$(git rev-parse HEAD)" dist/release/probe-1.0.0.tar.gz dist/release/probe-1.0.0.tar.gz.sha256 dist/release/install.sh
+```
+
+## First installation without the script
 
 1. Deliver the binary for the right architecture and check its SHA-256 checksum.
 2. Prepare the configuration. `storage.state_dir` must remain `/var/lib/probe`.
@@ -52,7 +106,7 @@ systemctl start probe.service
 probe status
 ```
 
-For sync, the same file can serve every site: it only needs `mode = "sync"`, and the RMM gives the rest. In a terminal, `probe install` asks for what is missing. Without a terminal, it refuses and changes nothing.
+`probe install` takes the same settings as the script, with the same precedence. In a terminal, it asks for what is missing. Without a terminal, it takes the defaults, and refuses if a required value is missing.
 
 ```sh
 ./probe install --config site.toml --api ingest.example.ts.net --customer acme --site headquarters
@@ -92,6 +146,10 @@ A degraded state, for example an unreachable API, does not cancel the upgrade: c
 The checksum must come from a source separate from the binary. Signing is the job of the MSP's release tooling, and no signing key goes into this repository.
 
 **Probe already in `sync` mode without `customer` and `site`**: the upgrade is refused, code 2, because the new version requires them and the old one does not know them. Install the same configuration in `local` mode, without the `[sync]` section, restart, upgrade, then install the `sync` configuration. In `local` mode, what is already in the queue is kept.
+
+## Verified restart
+
+`probe-rmm.sh restart` restarts the service and waits for a heartbeat: code 0, or 3 if the service does not work.
 
 ## Rollback
 

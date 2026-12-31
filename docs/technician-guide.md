@@ -29,7 +29,22 @@ If the site sends to the API, also prepare:
 - [ ] A **single-use**, non-ephemeral `tskey-auth-…` Tailscale key, with the `tag:probe` tag.
 - [ ] Outgoing HTTPS to the Internet. UDP is useful but not mandatory.
 
-## Installing
+## Installing with the script
+
+On the machine, in a terminal:
+
+```sh
+curl -fsSL https://github.com/creynal/msp-probe/releases/latest/download/install.sh | sudo bash
+```
+
+1. Answer the questions. `Enter` accepts the value in brackets. **Check the interface and the network**: they must be those of the customer.
+2. Paste the Tailscale key when asked. It is not shown.
+3. **Read the settings again before confirming**: with the slugs of another customer, the results would be recorded under that customer.
+4. After 5 to 10 minutes, run `sudo probe status`. `waiting for approval in the API` is normal for a new probe.
+
+To see the result without installing, or to install without sending anything: `| sudo bash -s -- --dry-run`, or `--mode local`. All the options are in [operations.md](operations.md#installation-script). If the script succeeds, go to [Check](#5-check-after-2-minutes).
+
+## Installing by hand
 
 ### 1. Choose the program
 

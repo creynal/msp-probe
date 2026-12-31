@@ -9,8 +9,8 @@ interfaces = ["eth0"]
 segments = ["192.168.1.0/24"]
 
 [sync]
-# These three settings are required. If they stay commented out here, "probe
-# install" asks for them, or takes them from --api, --customer and --site.
+# These three settings are required. If they stay commented out here, the
+# installation asks for them, or takes them from --api, --customer and --site.
 #
 # Full name of the API, without https:// or port. The port is always 443.
 # host = "ingest.example.ts.net"

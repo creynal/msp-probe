@@ -257,7 +257,7 @@ func TestSync(t *testing.T) {
 	if _, err := Parse(text); err == nil || !strings.Contains(err.Error(), "sync.customer") {
 		t.Errorf("incomplete example: %v", err)
 	}
-	if text, err = Complete(text, Place{"ingest.example.ts.net", "acme", "headquarters"}, nil); err != nil {
+	if text, _, err = Complete(text, Request{Given: map[string]string{"sync.host": "ingest.example.ts.net", "sync.customer": "acme", "sync.site": "headquarters"}}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Parse(text)

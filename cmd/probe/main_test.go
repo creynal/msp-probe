@@ -47,7 +47,7 @@ func TestRun(t *testing.T) {
 		{"run unknown option", []string{"run", "--bogus"}, exitUsage, nil, []string{"bogus"}},
 		{"run invalid config", []string{"run", "--config", invalid}, exitConfig, nil, []string{"bogus"}},
 		{"install help", []string{"install", "--help"}, exitOK, []string{"Usage", "systemd"}, nil},
-		{"install without file", []string{"install"}, exitUsage, nil, []string{"--config"}},
+		{"install without anything", []string{"install", "--unattended"}, exitConfig, nil, []string{"sync.customer"}},
 		{"install invalid config", []string{"install", "--config", invalid}, exitConfig, nil, []string{"bogus"}},
 		{"diagnostics help", []string{"diagnostics", "--help"}, exitOK, []string{"Usage", "--json", defaultConfigPath}, nil},
 		{"diagnostics unknown option", []string{"diagnostics", "--bogus"}, exitUsage, nil, []string{"bogus"}},

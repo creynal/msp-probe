@@ -26,7 +26,7 @@ Use a tailnet reserved for the MSP, and another one for tests.
 ## Enrolling a probe
 
 1. In the console, create a **single-use**, non-ephemeral authentication key, with the `tag:probe` tag and a short expiration. An OAuth or API key is refused.
-2. Put it in `<state_dir>/enroll.key`, in mode 0600, readable and deletable by the service account.
+2. Give it to the [installation script](operations.md#installation-script). By hand: put it in `<state_dir>/enroll.key`, in mode 0600, readable and deletable by the service account.
 3. Start the probe. The first send takes place within 5 min. The key is deleted after success.
 
 The identity is then in `<state_dir>/tsnet`. Never copy it to another probe or into an image.

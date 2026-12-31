@@ -963,3 +963,23 @@ Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed
 **Outage of the real API** (service stopped, connection refused, about 16 min seen from the probe): reported as `unreachable`, a single warning in the log, events kept. The probe resumed by itself, without a restart, and emptied its queue: no event rejected, no loss counted. What the API recorded was not compared. A longer outage and a machine that is switched off were not tried.
 
 **Limits**: the `503` waiting for a person was not seen with the real API, because the probe had been approved there before its first batch: only the tests cover it. The ARM64 deliverable was built, not run. A wrong slug raises no alert on the probe: it is seen in the waiting requests of the API.
+
+## Installation script (2026-12-31)
+
+`deploy/install.sh` installs, configures or upgrades with a single command, in a terminal (`curl | sudo bash`) or through the RMM (`--unattended`). Choices of the maintainer: GitHub releases of this repository, made public, plus the storage of the RMM; one single-use Tailscale key per probe; without a key, `--unattended` refuses before any change.
+
+- **The logic is in `probe install`**, the script only prepares the machine: reading TOML in bash would be fragile. Command line, then file, then default. Until now, an option that contradicted the file was refused.
+- Interface and network proposed from the default route. None in case of doubt or VPN.
+- `/dev/null` was taken for a terminal by `probe install`. Corrected: with defaults to accept, an upgrade through the RMM would have been refused.
+- The script carries the version and the checksum of its archive, hence no `--version` option.
+- `probe-rmm.sh restart`: restart verified by a heartbeat.
+- `golang.org/x/term` (BSD license), already compiled in through Tailscale, becomes a direct dependency, to hide the typed key.
+
+| Check run | Result |
+|---|---|
+| `make -j2 -k check` | Passed, `-race` tests included |
+| `install.sh` in a temporary root with fake system tools, `curl \| bash` in a pseudo-terminal included | Passed |
+| Trial archive of `scripts/release.sh`, real AMD64 program, `--dry-run` only | Passed: questions, detection, precedence, refusal without a key |
+| Git history searched for keys, tailnet names, email and network addresses before publication | Only synthetic values found |
+
+**Limits**: never installed on a real machine with this script, nor downloaded from GitHub: no release exists. `lab-p15.sh` has new checks, not run, because QEMU is missing on this machine. ARM64 not run.

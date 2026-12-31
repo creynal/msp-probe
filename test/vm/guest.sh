@@ -108,6 +108,16 @@ second() {
 	check "service still running" equal "$(pid)" "$p"
 	check "no TCP port listening" bash -c "! ss -Hlnpt | grep 'pid=$p,'"
 	check "secrets absent from the log and the diagnostics" bash -c '! { journalctl -u probe.service -o cat; probe diagnostics; probe diagnostics --json; } | grep synthetic'
+	# Installation script, on a probe already installed.
+	mkdir -p release/probe-lab/deploy && cp probe "release/probe-lab/probe-linux-$(dpkg --print-architecture)" && cp probe-rmm.sh release/probe-lab/deploy/ && tar -C release -czf lab.tar.gz probe-lab
+	script() { ./install.sh --unattended --archive lab.tar.gz --sha256 "$(sum lab.tar.gz)" "$@"; }
+	p=$(pid)
+	check "script: nothing to change" script
+	check "script: service not disturbed" equal "$(pid)" "$p"
+	check "script: wrong slug refused" bash -c '! ./install.sh --unattended --archive lab.tar.gz --sha256 '"$(sum lab.tar.gz)"' --site "Head Office"'
+	check "script: new site and restart" script --site branch
+	check "script: site recorded" grep -E "^site = .branch.$" /etc/probe/config.toml
+	check "script: service restarted" bash -c "[[ $(pid) != 0 && $(pid) != $p ]]"
 	echo "INFO   memory of the service: $(($(field VmRSS) / 1024)) MB, peak $(($(field VmHWM) / 1024)) MB"
 }
 
