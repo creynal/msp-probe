@@ -35,6 +35,8 @@ const (
 type Batch struct {
 	SchemaVersion int       `json:"schema_version"`
 	ProbeUUID     uuid.UUID `json:"probe_uuid"`
+	Customer      string    `json:"customer"` // slugs of the configuration, set when sending
+	Site          string    `json:"site"`
 	Stream        uuid.UUID `json:"stream"`
 	SentAt        time.Time `json:"sent_at"`
 	Events        []Event   `json:"events"`

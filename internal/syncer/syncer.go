@@ -141,6 +141,7 @@ func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 		}); err != nil || len(b.Events) == 0 {
 			return sent, err
 		}
+		b.Customer, b.Site = s.Access.Customer, s.Access.Site
 		response, err := client.send(ctx, b)
 		if f, ok := errors.AsType[*failure](err); ok && f.kind == tooLarge && len(b.Events) > 1 {
 			limit = len(b.Events) / 2

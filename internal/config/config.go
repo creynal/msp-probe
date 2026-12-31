@@ -73,10 +73,14 @@ type Config struct {
 	Sync         Sync         `toml:"sync"`
 }
 
-// Sync designates the private API and the files that hold the secrets.
+// Sync designates the private API and the place of the probe. Without a
+// certificate or a token, the API recognizes a probe by its identity in the
+// private network.
 type Sync struct {
-	Host       string `toml:"host"`        // the port and the path are fixed
-	ClientCert string `toml:"client_cert"` // with client_key, or else token_file
+	Host       string `toml:"host"` // the port and the path are fixed
+	Customer   string `toml:"customer"`
+	Site       string `toml:"site"`
+	ClientCert string `toml:"client_cert"` // optional, with client_key, or else token_file
 	ClientKey  string `toml:"client_key"`
 	TokenFile  string `toml:"token_file"`
 	CAFile     string `toml:"ca_file"` // absent: authorities of the system
@@ -193,27 +197,36 @@ func (t *Target) UnmarshalText(text []byte) error {
 
 // Load reads and validates a configuration file.
 func Load(path string) (Config, error) {
+	data, err := ReadFile(path)
+	if err != nil {
+		return Config{}, err
+	}
+	return Parse(data)
+}
+
+// ReadFile reads a document of reasonable size, without checking it.
+func ReadFile(path string) ([]byte, error) {
 	// Checked before opening: opening a FIFO would block.
 	info, err := os.Stat(path)
 	if err != nil {
-		return Config{}, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return Config{}, errors.New("not a regular file")
+		return nil, errors.New("not a regular file")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return Config{}, err
+		return nil, err
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxFileSize+1))
 	if err != nil {
-		return Config{}, err
+		return nil, err
 	}
 	if len(data) > maxFileSize {
-		return Config{}, fmt.Errorf("file too large, at most %d bytes", maxFileSize)
+		return nil, fmt.Errorf("file too large, at most %d bytes", maxFileSize)
 	}
-	return Parse(data)
+	return data, nil
 }
 
 // Parse decodes and validates a TOML document. Unknown keys are errors.
@@ -420,14 +433,17 @@ func (s Sync) validate() (errs []error) {
 	if !fullName(s.Host) {
 		fail("sync.host: expected a full name, without https:// or port, example: \"ingest.example.ts.net\"")
 	}
+	for _, v := range []struct{ key, slug string }{{"customer", s.Customer}, {"site", s.Site}} {
+		if !validSlug(v.slug) {
+			fail("sync.%s: expected a slug of at most 63 lowercase letters, digits and hyphens, example: \"acme\"", v.key)
+		}
+	}
 	certificate := s.ClientCert != "" || s.ClientKey != ""
 	switch {
 	case certificate && s.TokenFile != "":
 		fail("sync: client_cert and token_file are mutually exclusive")
 	case certificate && (s.ClientCert == "" || s.ClientKey == ""):
 		fail("sync: client_cert and client_key go together")
-	case !certificate && s.TokenFile == "":
-		fail("sync: client_cert and client_key, or token_file, are required")
 	}
 	for _, f := range []struct{ key, path string }{
 		{"client_cert", s.ClientCert}, {"client_key", s.ClientKey}, {"token_file", s.TokenFile}, {"ca_file", s.CAFile},

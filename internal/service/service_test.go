@@ -54,6 +54,15 @@ func newSystem(t *testing.T) *system {
 	return s
 }
 
+func (s *system) install(binary, configPath string) ([]string, error) {
+	s.t.Helper()
+	text, err := os.ReadFile(configPath)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return s.Install(binary, text)
+}
+
 func (s *system) source(name, text string) string {
 	s.t.Helper()
 	path := filepath.Join(s.t.TempDir(), name)
@@ -83,7 +92,7 @@ func (s *system) want(name string, mode fs.FileMode, uid, gid int, content strin
 func TestInstall(t *testing.T) {
 	s := newSystem(t)
 	binary, cfg := s.source("new-probe", "v1"), s.source("site.toml", local)
-	changes, err := s.Install(binary, cfg)
+	changes, err := s.install(binary, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +110,7 @@ func TestInstall(t *testing.T) {
 
 	// Again, from the installed files: nothing changes.
 	s.commands = nil
-	changes, err = s.Install(s.path(Binary), s.path(ConfigFile))
+	changes, err = s.install(s.path(Binary), s.path(ConfigFile))
 	if err != nil || len(changes) != 0 || len(s.commands) != 1 {
 		t.Errorf("second time: %q, %q, %v", changes, s.commands, err)
 	}
@@ -110,7 +119,7 @@ func TestInstall(t *testing.T) {
 	if err := os.Chmod(s.path(ConfigFile), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	changes, err = s.Install(s.source("p", "v2"), s.path(ConfigFile))
+	changes, err = s.install(s.source("p", "v2"), s.path(ConfigFile))
 	if want := []string{ConfigFile, Binary}; err != nil || !slices.Equal(changes, want) {
 		t.Errorf("upgrade: %q, %v", changes, err)
 	}
@@ -124,7 +133,7 @@ func TestInstall(t *testing.T) {
 func TestInstallSecrets(t *testing.T) {
 	s := newSystem(t)
 	cfg := s.source("c", strings.Replace(local, "local", "sync", 1)+
-		"[sync]\nhost = \"ingest.example.test\"\nclient_cert = \"/etc/probe/client.pem\"\nclient_key = \"/etc/probe/client.key\"\nca_file = \"/srv/ca.pem\"\n")
+		"[sync]\nhost = \"ingest.example.test\"\ncustomer = \"acme\"\nsite = \"headquarters\"\nclient_cert = \"/etc/probe/client.pem\"\nclient_key = \"/etc/probe/client.key\"\nca_file = \"/srv/ca.pem\"\n")
 	if err := os.Mkdir(s.path(ConfigDir), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +142,7 @@ func TestInstallSecrets(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Install(s.source("p", "v1"), cfg); err != nil {
+	if _, err := s.install(s.source("p", "v1"), cfg); err != nil {
 		t.Fatal(err)
 	}
 	s.want(ConfigDir+"/client.key", 0o600, 990, 991, "x")
@@ -143,7 +152,7 @@ func TestInstallSecrets(t *testing.T) {
 	if err := errors.Join(os.Remove(s.path(ConfigDir+"/client.key")), os.Symlink("/etc/shadow", s.path(ConfigDir+"/client.key"))); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Install(s.source("p", "v1"), cfg); err == nil {
+	if _, err := s.install(s.source("p", "v1"), cfg); err == nil {
 		t.Error("a link was accepted")
 	}
 }
@@ -179,7 +188,7 @@ community_file = "/etc/probe/snmp-community"
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.Install(s.source("p", "v1"), cfg); err != nil {
+	if _, err := s.install(s.source("p", "v1"), cfg); err != nil {
 		t.Fatal(err)
 	}
 	s.want(ConfigDir+"/ad-password", 0o600, 990, 991, "x")
@@ -195,7 +204,7 @@ func TestInstallRefusesBeforeChanging(t *testing.T) {
 		"invalid": "mode = \"local\"\n", "other state": local + "[storage]\nstate_dir = \"/srv/probe\"\n",
 	} {
 		s := newSystem(t)
-		changes, err := s.Install(s.source("p", "v1"), s.source("c", text))
+		changes, err := s.install(s.source("p", "v1"), s.source("c", text))
 		if _, statErr := os.Stat(s.path(ConfigDir)); err == nil || len(changes)+len(s.commands) != 0 || statErr == nil {
 			t.Errorf("%s: %q, %q, %v", name, changes, s.commands, err)
 		}

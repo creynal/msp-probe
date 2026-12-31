@@ -923,3 +923,26 @@ In `status --json` and `diagnostics --json`, a `disabled` or `pending` collector
 | P08, P09 and P11 labs, run as root in the same kind of VM | 55 checks, all passed |
 
 **Limits**: `lab-p14.sh` (real tailnet), `lan-passive.sh` and ARM64 not run.
+
+## Contract: access, slugs and reception rules (2026-12-30)
+
+Choices of the maintainer, recorded in `docs/ingestion.md`. The API is developed by another team, in a separate repository.
+
+- **Access by Tailscale identity**, without a certificate or token: the API is reachable only in the tailnet. A token renewed every 24 h was ruled out: a probe offline for longer would be locked out, for little gain, since the token would sit next to the Tailscale identity.
+- **Customer and site declared by the probe**, as slugs asked for at installation and kept in its configuration. This replaces the rule "the API deduces the customer from the authentication". Unknown slugs wait, a change of slugs is approved by a person, a site may have several probes.
+- Unknown JSON fields accepted and reported, former streams without effect on the current state, one batch at a time per probe.
+
+**Limit**: documentation only. The probe does not send the slugs yet and still requires a certificate or token. No test run.
+
+## Probe: customer and site slugs, access without credentials (2026-12-30)
+
+- `sync.customer` and `sync.site`: required in `sync` mode, sent in each batch.
+- Certificate and token are now optional: the API recognizes the probe by its Tailscale identity.
+- `probe install` asks for the full name of the API and the two slugs if the file lacks them, or takes them from `--api`, `--customer` and `--site`. They are written to the installed configuration only. Without a terminal, an incomplete configuration is refused.
+- A `503` now also mentions the customer and the site in `probe status`. The code `http_503` does not change.
+- Reference receiver: refuses missing or unknown slugs, can identify the probe by its connection. `lab-p14.sh` uses `WhoIs`, `lab-p15.sh` checks the new options.
+- **Incompatible configuration**: a probe already in `sync` mode goes through `local` mode to be upgraded, see `docs/operations.md`.
+
+`make -j2 check`: passed, `-race` tests included. `make build-linux lab-build`: both targets compiled. The envelope of a batch sent by the real client matches the OpenAPI schema of the API project.
+
+**Limits**: `lab-p14.sh` (real tailnet, `WhoIs`) and `lab-p15.sh` (VM: QEMU is missing on this machine) changed but not run. The questions of `probe install` are tested with a simulated input and system, not in a real installation as root.

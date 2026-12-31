@@ -95,6 +95,8 @@ interfaces = ["eth0"]
 segments = ["192.168.0.0/22"]
 [sync]
 host = "ingest.example.ts.net"
+customer = "acme"
+site = "headquarters"
 token_file = %q
 `, filepath.Join(dir, "state"), token))
 	if err != nil {

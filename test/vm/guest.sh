@@ -95,10 +95,12 @@ second() {
 
 	# Sync requested but impossible: the sandbox accepts the node.
 	sed 's/mode = "local"/mode = "sync"/' config.toml >sync.toml
-	printf '[sync]\nhost = "ingest.example.ts.net"\ntoken_file = "/etc/probe/token"\n' >>sync.toml
+	printf '[sync]\ntoken_file = "/etc/probe/token"\n' >>sync.toml
 	echo synthetic-token-for-lab >/etc/probe/token
 	install -o probe -g probe -m 0600 /dev/stdin /var/lib/probe/enroll.key <<<tskey-auth-synthetic
-	check "switch to sync mode" bash -c './probe install --config sync.toml && systemctl restart probe.service'
+	check "incomplete sync refused without a terminal" bash -c '! ./probe install --config sync.toml </dev/null'
+	check "switch to sync mode" bash -c './probe install --config sync.toml --api ingest.example.ts.net --customer acme --site headquarters && systemctl restart probe.service'
+	check "customer and site kept" bash -c 'probe check-config --config /etc/probe/config.toml && grep -x "customer = \"acme\"" /etc/probe/config.toml && grep -x "site = \"headquarters\"" /etc/probe/config.toml'
 	check "token permissions corrected" equal "$(stat -c '%a %U' /etc/probe/token)" "600 probe"
 	check "service running" up
 	local p; p=$(pid)
@@ -127,7 +129,7 @@ disk() {
 	truncate -s 400M /root/state.img && mkfs.ext4 -q -m 0 /root/state.img
 	mkdir -p /var/lib/probe && echo '/root/state.img /var/lib/probe ext4 loop 0 0' >>/etc/fstab && mount /var/lib/probe && rmdir /var/lib/probe/lost+found
 	sed 's/mode = "local"/mode = "sync"/' config.toml >sync.toml
-	printf '[sync]\nhost = "ingest.example.ts.net"\ntoken_file = "/etc/probe/token"\n[[links]]\nname = "box"\npath = "lan"\nprotocol = "icmp"\ntarget = "10.0.2.2"\nevery = "5s"\n' >>sync.toml
+	printf '[sync]\nhost = "ingest.example.ts.net"\ncustomer = "acme"\nsite = "headquarters"\ntoken_file = "/etc/probe/token"\n[[links]]\nname = "box"\npath = "lan"\nprotocol = "icmp"\ntarget = "10.0.2.2"\nevery = "5s"\n' >>sync.toml
 	check "installation" ./probe install --config sync.toml
 	install -o probe -g probe -m 0600 /dev/stdin /etc/probe/token <<<synthetic-token-for-lab
 	check "service started" systemctl start probe.service

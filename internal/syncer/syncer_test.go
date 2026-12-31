@@ -93,7 +93,7 @@ func simulate(t *testing.T, clients bool, fn func(f *fixture)) {
 		}
 		defer s.Close()
 		f := &fixture{t: t, s: s, api: ingesttest.NewServer(t, s.Probe().UUID, clients)}
-		access := Access{Host: ingesttest.Host, CAFile: f.api.File("ca.pem"), TokenFile: f.api.File("token")}
+		access := Access{Host: ingesttest.Host, Customer: ingesttest.Customer, Site: ingesttest.Site, CAFile: f.api.File("ca.pem"), TokenFile: f.api.File("token")}
 		if clients {
 			f.api.Issue(t, "probe", "probe")
 			access.TokenFile, access.ClientCert, access.ClientKey = "", f.api.File("probe.pem"), f.api.File("probe.key")
@@ -247,8 +247,8 @@ func TestFailures(t *testing.T) {
 		{"429 immediate", ingesttest.Status(429, "Retry-After", "0"), report{health.Unreachable, "http_429: HTTP 429 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"503 with a date", func(w http.ResponseWriter, r *http.Request, next http.HandlerFunc) {
 			ingesttest.Status(503, "Retry-After", time.Now().Add(20*time.Minute).UTC().Format(http.TimeFormat))(w, r, next)
-		}, report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 19 * time.Minute, 25 * time.Minute},
-		{"503 unreadable", ingesttest.Status(503, "Retry-After", "soon"), report{health.Unreachable, "http_503: HTTP 503 response from the API"}, 30 * time.Second, 40 * time.Second},
+		}, report{health.Unreachable, "http_503: API unavailable, or customer and site not accepted yet (503)"}, 19 * time.Minute, 25 * time.Minute},
+		{"503 unreadable", ingesttest.Status(503, "Retry-After", "soon"), report{health.Unreachable, "http_503: API unavailable, or customer and site not accepted yet (503)"}, 30 * time.Second, 40 * time.Second},
 		{"500", ingesttest.Status(500), report{health.Unreachable, "http_500: HTTP 500 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"204", ingesttest.Status(204), report{health.Partial, "http_204: HTTP 204 response from the API"}, 30 * time.Second, 40 * time.Second},
 		{"redirect", ingesttest.Status(307, "Location", "https://"+ingesttest.Host+"/elsewhere"), report{health.Partial, "redirect: redirect refused"}, 30 * time.Second, 40 * time.Second},
@@ -373,6 +373,58 @@ func TestRefusedCredentials(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Without a certificate or a token, the API recognizes a probe by its
+// connection in the private network.
+func TestNetworkIdentity(t *testing.T) {
+	t.Parallel()
+	simulate(t, false, func(f *fixture) {
+		f.stop()
+		f.syncer.Access.TokenFile = ""
+		f.api.Identify(func(*http.Request) bool { return true })
+		f.fill(1, 10)
+		f.start()
+		f.wait(sendEvery)
+		f.want(0, 0, healthy)
+		requests := f.api.Requests()
+		if len(requests) != 1 || requests[0].Batch.Customer != ingesttest.Customer || requests[0].Batch.Site != ingesttest.Site {
+			t.Errorf("requests = %+v", requests)
+		}
+
+		// Blocked: no insistence, and nothing is lost.
+		f.stop()
+		f.api.Identify(func(*http.Request) bool { return false })
+		f.fill(1, 10)
+		f.start()
+		f.wait(5 * time.Hour)
+		f.want(1, 0, report{health.Denied, "credentials: authentication refused by the API (403)"})
+		if n := len(f.api.Requests()); n != 1 {
+			t.Errorf("%d attempts while blocked, want 1", n)
+		}
+	})
+}
+
+// A site that the API does not know loses nothing: the data waits until
+// someone corrects either side.
+func TestUnknownSite(t *testing.T) {
+	t.Parallel()
+	simulate(t, false, func(f *fixture) {
+		f.stop()
+		f.syncer.Access.Site = "headquarter"
+		f.fill(3, 10)
+		f.start()
+		f.wait(time.Hour)
+		f.want(3, 0, report{health.Unreachable, "http_503: API unavailable, or customer and site not accepted yet (503)"})
+		if n := len(f.api.Requests()); n < 8 || n > 13 { // every 5 min, plus up to a quarter
+			t.Errorf("%d attempts in an hour", n)
+		}
+		f.stop()
+		f.syncer.Access.Site = ingesttest.Site
+		f.start()
+		f.wait(sendEvery)
+		f.want(0, 0, healthy)
+	})
 }
 
 // slowClose leaves time for the server to react to the end of the TLS session.
@@ -599,6 +651,9 @@ func TestCredentialFiles(t *testing.T) {
 		} else if strings.Contains(err.Error(), "secret-court") || strings.Contains(err.Error(), ingesttest.Token) {
 			t.Errorf("%s: the error quotes the secret: %v", name, err)
 		}
+	}
+	if c, err := (Access{}).load(); err != nil || c.token != "" || c.certificate != nil {
+		t.Errorf("no credentials: %v", err)
 	}
 	if c, err := (Access{TokenFile: valid}).load(); err != nil || c.token != ingesttest.Token {
 		t.Errorf("token = %q, %v", c.token, err)

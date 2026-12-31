@@ -92,7 +92,10 @@ func TestParseRejects(t *testing.T) {
 		return fmt.Sprintf("%s\n[[links]]\nname = %q\npath = %q\nprotocol = %q\ntarget = %q\n%s\n", minimal, name, path, protocol, target, more)
 	}
 	transmission := func(host, more string) string {
-		return fmt.Sprintf("%s\n[sync]\nhost = %q\n%s\n", strings.Replace(minimal, "local", "sync", 1), host, more)
+		return fmt.Sprintf("%s\n[sync]\nhost = %q\ncustomer = \"acme\"\nsite = \"headquarters\"\n%s\n", strings.Replace(minimal, "local", "sync", 1), host, more)
+	}
+	place := func(customer, site string) string {
+		return fmt.Sprintf("%s\n[sync]\nhost = \"ingest.example.test\"\ncustomer = %q\nsite = %q\n", strings.Replace(minimal, "local", "sync", 1), customer, site)
 	}
 	tests := []struct{ name, doc, want string }{
 		{"empty file", "", "mode"},
@@ -102,7 +105,14 @@ func TestParseRejects(t *testing.T) {
 		{"unsupported mode", strings.Replace(minimal, "local", "cloud", 1), "cloud"},
 		{"sync without section", strings.Replace(minimal, "local", "sync", 1), "sync.host"},
 		{"sync in local mode", minimal + "[sync]\nhost = \"ingest.example.test\"\n", "sync: section"},
-		{"sync without credentials", transmission("ingest.example.test", ""), "are required"},
+		{"sync without customer", place("", "headquarters"), "sync.customer"},
+		{"sync without site", place("acme", ""), "sync.site"},
+		{"sync customer in capitals", place("Acme", "headquarters"), "sync.customer"},
+		{"sync customer with an accent", place("société", "headquarters"), "sync.customer"},
+		{"sync site with a space", place("acme", "head quarters"), "sync.site"},
+		{"sync site with two hyphens", place("acme", "head--quarters"), "sync.site"},
+		{"sync site with a final hyphen", place("acme", "headquarters-"), "sync.site"},
+		{"sync site too long", place("acme", strings.Repeat("a", 64)), "sync.site"},
 		{"sync with both credentials", transmission("ingest.example.test", "client_cert = \"/c\"\nclient_key = \"/k\"\ntoken_file = \"/t\""), "mutually exclusive"},
 		{"sync without key", transmission("ingest.example.test", "client_cert = \"/c\""), "client_key"},
 		{"sync relative path", transmission("ingest.example.test", "token_file = \"token\""), "sync.token_file"},
@@ -239,11 +249,23 @@ func TestLinkSecretsAreNotQuoted(t *testing.T) {
 }
 
 func TestSync(t *testing.T) {
-	cfg, err := Load("../../examples/sync.toml")
+	// The example leaves to the installation what differs between sites.
+	text, err := ReadFile("../../examples/sync.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Sync{Host: "ingest.example.ts.net", ClientCert: "/etc/probe/client.pem", ClientKey: "/etc/probe/client.key"}
+	if _, err := Parse(text); err == nil || !strings.Contains(err.Error(), "sync.customer") {
+		t.Errorf("incomplete example: %v", err)
+	}
+	if text, err = Complete(text, Place{"ingest.example.ts.net", "acme", "headquarters"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No certificate nor token: the private network identifies the probe.
+	want := Sync{Host: "ingest.example.ts.net", Customer: "acme", Site: "headquarters"}
 	if cfg.Mode != ModeSync || cfg.Sync != want {
 		t.Errorf("sync = %+v", cfg.Sync)
 	}
@@ -420,7 +442,7 @@ func TestThroughput(t *testing.T) {
 		}
 	}
 	replaced := func(old, new string) string { return minimal + strings.Replace(section, old, new, 1) }
-	synchronized := strings.Replace(minimal, `"local"`, `"sync"`, 1) + "[sync]\nhost = \"files.test\"\ntoken_file = \"/t\"\n"
+	synchronized := strings.Replace(minimal, `"local"`, `"sync"`, 1) + "[sync]\nhost = \"files.test\"\ncustomer = \"a\"\nsite = \"b\"\n"
 	for _, tt := range []struct{ document, want string }{
 		{replaced(`"a"`, `"A b"`), "name"},
 		{minimal + section + section, "duplicate"},

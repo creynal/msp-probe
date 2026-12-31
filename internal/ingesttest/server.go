@@ -32,6 +32,12 @@ const Host = "ingest.example.test"
 // Token is accepted unless the server requires client certificates.
 const Token = "synthetic-token-for-tests"
 
+// Customer and Site are the only slugs that the server knows.
+const (
+	Customer = "acme"
+	Site     = "headquarters"
+)
+
 const maxBody = 2 << 20
 
 // T is the part of testing.TB used here, so that a laboratory can also run
@@ -60,6 +66,7 @@ type Server struct {
 	authority *x509.Certificate
 	key       *ecdsa.PrivateKey
 	clients   bool
+	identify  func(*http.Request) bool // guarded by mu
 }
 
 // Request is what the server saw, whatever it answered.
@@ -144,6 +151,14 @@ func Serve(t T, probe uuid.UUID, clients bool, host string, listener net.Listene
 		<-done
 	})
 	return s
+}
+
+// Identify recognizes the probe by its connection instead of Token: fn tells
+// whether it comes from one. No credentials are then expected.
+func (s *Server) Identify(fn func(r *http.Request) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.identify = fn
 }
 
 // File returns the path of ca.pem, token, or of an issued certificate:
@@ -278,6 +293,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(code)
 			return
 		}
+		if batch.Customer != Customer || batch.Site != Site {
+			w.Header().Set("Retry-After", "300")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		s.mu.Lock()
 		response, err := s.Receive(batch)
 		s.mu.Unlock()
@@ -308,7 +328,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // read applies the request rules of the contract.
 func (s *Server) read(r *http.Request) (b outbox.Batch, code int) {
 	h := r.Header
-	if !s.clients && h.Get("Authorization") != "Bearer "+Token {
+	s.mu.Lock()
+	identify := s.identify
+	s.mu.Unlock()
+	if identify != nil {
+		if h.Get("Authorization") != "" || !identify(r) {
+			return b, http.StatusForbidden
+		}
+	} else if !s.clients && h.Get("Authorization") != "Bearer "+Token {
 		return b, http.StatusUnauthorized
 	}
 	if r.Method != http.MethodPost || r.URL.String() != "/v1/probe/batches" || r.Host != s.host ||
@@ -326,7 +353,7 @@ func (s *Server) read(r *http.Request) (b outbox.Batch, code int) {
 	if len(text) > maxBody {
 		return b, http.StatusRequestEntityTooLarge
 	}
-	if Strict(text, &b) != nil {
+	if Strict(text, &b) != nil || b.Customer == "" || b.Site == "" {
 		return b, http.StatusBadRequest
 	}
 	return b, http.StatusOK

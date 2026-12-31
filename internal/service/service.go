@@ -41,9 +41,9 @@ type Installer struct {
 
 // Install puts a binary, its configuration, the account, the directories and
 // the unit in place. It returns what changed. It does not start the service.
-func (i Installer) Install(binary, configPath string) (changes []string, err error) {
+func (i Installer) Install(binary string, text []byte) (changes []string, err error) {
 	// Everything is checked before the first change.
-	cfg, err := config.Load(configPath)
+	cfg, err := config.Parse(text)
 	if err != nil {
 		return nil, fmt.Errorf("invalid configuration: %w", err)
 	}
@@ -51,10 +51,6 @@ func (i Installer) Install(binary, configPath string) (changes []string, err err
 		return nil, fmt.Errorf("storage.state_dir: the systemd service uses %s", StateDir)
 	}
 	program, err := os.ReadFile(binary)
-	if err != nil {
-		return nil, err
-	}
-	text, err := os.ReadFile(configPath)
 	if err != nil {
 		return nil, err
 	}

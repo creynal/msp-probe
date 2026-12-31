@@ -21,6 +21,7 @@ Use a tailnet reserved for the MSP, and another one for tests.
 1. Apply by hand the policy proposed in [tailscale-policy.hujson](tailscale-policy.hujson), after review. **Remove the permissive general rule** created by default: it would cancel the isolation.
 2. Check that MagicDNS is active. The full name of the API (`machine.tailnet-name.ts.net`) is the value of `sync.host`.
 3. Give the API a certificate valid for this name.
+4. The API recognizes the probes by their Tailscale identity: it must see the real connection, see the [contract](ingestion.md#access-and-identity).
 
 ## Enrolling a probe
 
@@ -43,7 +44,7 @@ Once corrected, the probe retries by itself, after about one hour at the latest,
 
 ## Revoking a probe
 
-Delete the machine in the Tailscale console, then revoke its certificate or token on the API side. The data not yet sent remains on the probe.
+Block the probe in the API, then delete the machine in the Tailscale console. Also revoke its certificate or token, if it has one. The data not yet sent remains on the probe.
 
 ## Validating in a test tailnet
 

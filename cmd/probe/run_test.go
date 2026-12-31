@@ -88,7 +88,7 @@ func TestObserveSynchronizes(t *testing.T) {
 		}
 		cfg := config.Config{Mode: config.ModeSync, Storage: config.Storage{StateDir: state, MaxMegabytes: 500},
 			Inventory: config.Inventory{Interfaces: []string{"eth0"}, RecentAfter: config.Duration{Duration: 15 * time.Minute}},
-			Sync:      config.Sync{Host: ingesttest.Host, TokenFile: api.File("token"), CAFile: api.File("ca.pem")}}
+			Sync:      config.Sync{Host: ingesttest.Host, Customer: ingesttest.Customer, Site: ingesttest.Site, TokenFile: api.File("token"), CAFile: api.File("ca.pem")}}
 		serve := func(frames []sighting, dial syncer.Dialer, check func(*status)) {
 			t.Helper()
 			ctx, cancel := context.WithCancel(t.Context())

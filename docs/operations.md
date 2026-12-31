@@ -31,7 +31,7 @@ tar -xzf probe-1.0.0.tar.gz && cd probe-1.0.0 && sha256sum -c SHA256SUMS
 |---|---|---|
 | `/usr/local/bin/probe` | Program | root, 0755 |
 | `/etc/probe/config.toml` | Configuration, without secrets | root:probe, 0640 |
-| `/etc/probe/` | Certificate, key or token of the probe | key and token: probe, 0600 |
+| `/etc/probe/` | Optional certificate, key or token of the probe | key and token: probe, 0600 |
 | `/etc/probe/dhcp-windows.csv` | Optional: [exported leases](windows-dhcp-import.md) | root:probe, 0640 |
 | `/var/lib/probe/` | Database, identity of the probe and of the private network | probe, 0700 |
 | `/etc/systemd/system/probe.service` | Unit, replaced on each installation | root, 0644 |
@@ -51,6 +51,14 @@ The log is in journald: `journalctl -u probe.service`.
 systemctl start probe.service
 probe status
 ```
+
+For sync, the same file can serve every site: it only needs `mode = "sync"`, and the RMM gives the rest. In a terminal, `probe install` asks for what is missing. Without a terminal, it refuses and changes nothing.
+
+```sh
+./probe install --config site.toml --api ingest.example.ts.net --customer acme --site headquarters
+```
+
+These values are written to `/etc/probe/config.toml` only. The upgrade keeps them.
 
 `probe install` creates the `probe` account, puts the files in place and enables the service at boot. Running it again changes nothing if everything is already correct. It neither starts nor restarts the service.
 
@@ -82,6 +90,8 @@ It checks the checksum, architecture, configuration and disk space before stoppi
 A degraded state, for example an unreachable API, does not cancel the upgrade: check `probe status` afterwards.
 
 The checksum must come from a source separate from the binary. Signing is the job of the MSP's release tooling, and no signing key goes into this repository.
+
+**Probe already in `sync` mode without `customer` and `site`**: the upgrade is refused, code 2, because the new version requires them and the old one does not know them. Install the same configuration in `local` mode, without the `[sync]` section, restart, upgrade, then install the `sync` configuration. In `local` mode, what is already in the queue is kept.
 
 ## Rollback
 

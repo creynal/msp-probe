@@ -25,7 +25,7 @@ It needs no access to the box, the switch or the workstations. It has neither a 
 If the site sends to the API, also prepare:
 
 - [ ] The full name of the API, for example `ingest.example.ts.net`.
-- [ ] The certificate and key **specific to this probe**, or its token.
+- [ ] The **slugs of the customer and of the site**, exactly as declared in the API, for example `acme` and `headquarters`.
 - [ ] A **single-use**, non-ephemeral `tskey-auth-…` Tailscale key, with the `tag:probe` tag.
 - [ ] Outgoing HTTPS to the Internet. UDP is useful but not mandatory.
 
@@ -97,37 +97,32 @@ sudo probe diagnostics
 
 ## Enabling sync
 
-1. Deliver the credentials of the probe. Never send them by email or chat, and never put them in a ticket.
+1. In `site.toml`, replace `mode = "local"` with `mode = "sync"`.
+
+2. Install this configuration and answer the three questions: full name of the API, customer, site.
 
    ```sh
-   sudo install -m 0600 client.key /etc/probe/client.key
-   sudo install -m 0644 client.pem /etc/probe/client.pem
+   sudo probe install --config site.toml
    ```
 
-2. In `site.toml`, replace `mode = "local"` with `mode = "sync"` and add at the end:
+   **Read the last line again**: `Sync: customer acme, site headquarters, API ingest.example.ts.net`. With the slugs of another customer, the results would be recorded under that customer. To correct, run the command again with a corrected `site.toml` or new answers, then restart the service. If results were already sent, someone must also approve the change in the API.
+
+   The answers are in `/etc/probe/config.toml`, not in `site.toml`. To avoid the questions next time, add them to `site.toml`:
 
    ```toml
    [sync]
    host = "ingest.example.ts.net"
-   client_cert = "/etc/probe/client.pem"
-   client_key = "/etc/probe/client.key"
+   customer = "acme"
+   site = "headquarters"
    ```
 
-   With a token: `token_file = "/etc/probe/token"` instead of the last two lines.
-
-3. Install this configuration, which also corrects the permissions of the files:
-
-   ```sh
-   probe check-config --config site.toml && sudo probe install --config site.toml
-   ```
-
-4. Deliver the Tailscale key: run the command, paste the key, `Enter`, then `Ctrl+D`. This way it does not stay in the shell history.
+3. Deliver the Tailscale key: run the command, paste the key, `Enter`, then `Ctrl+D`. This way it does not stay in the shell history. Never send the key by email or chat, and never put it in a ticket.
 
    ```sh
    sudo install -o probe -g probe -m 0600 /dev/stdin /var/lib/probe/enroll.key
    ```
 
-5. Restart, then check after 5 to 10 minutes:
+4. Restart, then check after 5 to 10 minutes:
 
    ```sh
    sudo systemctl restart probe.service
@@ -136,7 +131,7 @@ sudo probe diagnostics
 
    The last line must say `Sync: last success … ago`. The key is deleted from the disk after enrollment.
 
-6. Erase the copies of the secrets left on the machine and on your workstation.
+5. Erase the copies of the key left on the machine and on your workstation.
 
 ## Measuring links
 
@@ -229,13 +224,14 @@ Always start with `sudo probe status`: problems are listed under `Status: degrad
 
 | Message | What to do |
 |---|---|
-| `probe not enrolled` | Deliver a Tailscale key (step 4) |
+| `probe not enrolled` | Deliver a Tailscale key (step 3) |
 | `enrollment key refused` or `no answer to the enrollment` | Key expired or already used, or Internet blocked. Create a new one |
 | `probe waiting for approval` | Approve it in the Tailscale console |
 | `Tailscale identity revoked or expired` | Ask whether this is intended. Otherwise, new key |
 | `API unreachable`, `private network unreachable` | Check Internet access and `sync.host`, then ask whether the API is down |
+| `API unavailable, or customer and site not accepted yet` | Compare the slugs in `/etc/probe/config.toml` with those declared in the API. After a change of customer or site, someone must approve it in the API. Otherwise, the API is down |
 | `API certificate refused` | Time of the machine, then escalate. **Never bypass it** |
-| `authentication refused`, `probe certificate refused`, `unusable credentials` | Credential expired, revoked, or incorrect file permissions. Run `probe install` again, otherwise ask for a new one |
+| `authentication refused`, `probe certificate refused`, `unusable credentials` | Probe blocked in the API, or machine without the right tag: ask whether this is intended. Once corrected, restart the service. If the configuration names a certificate or a token: expired, revoked, or incorrect file permissions |
 
 Nothing is lost during a failure: the results wait on the probe. It retries by itself, after about one hour at the latest, or within 5 min after a restart.
 
@@ -271,7 +267,7 @@ These outputs contain neither secrets nor device names, but the diagnostics ment
 
 ## Removing a probe
 
-1. Have the machine deleted in Tailscale and its certificate or token revoked on the API side.
+1. Have the probe blocked in the API, then its machine deleted in Tailscale.
 2. Check that its data is no longer useful, then:
 
 ```sh

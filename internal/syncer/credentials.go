@@ -11,11 +11,13 @@ import (
 	"github.com/creynal/msp-probe/internal/secret"
 )
 
-// Access tells where the API is and where the secrets are, never what they
-// contain.
+// Access tells where the API is, which site this is and where the secrets
+// are, never what they contain.
 type Access struct {
 	Host       string
-	ClientCert string // with ClientKey, or else TokenFile
+	Customer   string
+	Site       string
+	ClientCert string // optional, with ClientKey, or else TokenFile
 	ClientKey  string
 	TokenFile  string
 	CAFile     string // empty: authorities of the system
@@ -55,7 +57,7 @@ func (a Access) load() (c credentials, err error) {
 			return c, fmt.Errorf("unusable probe certificate or key: %w", err)
 		}
 		c.certificate = &pair
-	} else {
+	} else if a.TokenFile != "" {
 		if c.token = strings.TrimSpace(string(read(a.TokenFile, true))); err != nil {
 			return c, err
 		}

@@ -1,8 +1,8 @@
 # Ingestion contract, version 1
 
-A proposal to be reviewed with the team that develops the API. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
+Revision of 2026-12-30. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
 
-A reference receiver and a fake HTTPS server, used by the tests, apply these rules: `internal/ingesttest`. The client is `internal/syncer`.
+The client is `internal/syncer`. A reference receiver and a fake HTTPS server are used by the tests: `internal/ingesttest`. The receiver knows a single site, refuses unknown JSON fields on purpose, to reveal a field missing from this document, and does not remember former streams. On these points, this document prevails.
 
 ## Request
 
@@ -10,13 +10,15 @@ A reference receiver and a fake HTTPS server, used by the tests, apply these rul
 
 - **Frequency**: every 5 min, with an offset specific to each probe. If events remain, the next batches follow at one-second intervals.
 - **Size**: at most 500 events and 1 MiB of data before compression. A single larger event forms its own batch. The API should accept 2 MiB uncompressed.
-- **Authentication**: client certificate specific to the probe, preferably, or `Authorization: Bearer <token>` with a token specific to the probe. Both must be individually revocable. To be chosen by the API team.
-- **Identity**: the API deduces the probe, the customer and the site from the **authentication**. `probe_uuid` is only a check: if it does not match, reject the request. No field designates a customer or a site.
+- **Access**: the Tailscale identity of the connection, without a certificate or token. See "Access and identity".
+- **Identity**: `probe_uuid` designates the probe, `customer` and `site` say where it is.
 
 | Batch field | Meaning |
 |---|---|
 | `schema_version` | `1` |
 | `probe_uuid` | Permanent UUID of the probe |
+| `customer` | Slug of the customer, for example `acme` |
+| `site` | Slug of the site, unique within the customer, for example `headquarters` |
 | `stream` | Scope of the `seq` numbers, see "Stream" |
 | `sent_at` | Time of sending, UTC |
 | `events` | Events, from the oldest to the most recent |
@@ -28,6 +30,34 @@ A reference receiver and a fake HTTPS server, used by the tests, apply these rul
 | `type` | See below |
 | `at` | Time of the probe, UTC. May be wrong or go back: do not use it for ordering |
 | `data` | Content, depending on the type |
+
+**Unknown JSON fields**, at any level, are accepted and reported in the log of the API, never rejected: a later version of the probe may add some. The same goes for unknown values of a type, state, cause or attribute. An optional value may be absent or `null`: both mean unknown.
+
+## Access and identity
+
+**Access.** The API asks its local Tailscale who owns the source address of the connection (`WhoIs`), and requires `tag:probe` as the only tag. This proves that the machine is one of the MSP's probes, not which one. A new Tailscale identity for a known probe changes nothing; it is only logged.
+
+- The API must see the real Tailscale connection and listen only on its Tailscale address. A proxy or a container network may replace the source address with its own.
+- HTTPS remains mandatory: the probe checks the certificate of the API.
+
+**Slugs.** Asked for at installation, kept in the configuration of the probe and sent in each batch. Lowercase ASCII letters, digits and single hyphens between them, 63 characters at most: `^[a-z0-9]+(-[a-z0-9]+)*$`. Customers and sites are declared in the API beforehand, **never created from a batch**. A site may have several probes.
+
+**Attachment.** The API remembers the slugs of the first batch it accepts for each `probe_uuid`, and reports each new probe. Slugs that were refused are not remembered: correcting a typing error requires no approval.
+
+| Situation, in the order of the checks | Answer |
+|---|---|
+| `WhoIs` unavailable | `503` |
+| Machine not identified, or without `tag:probe` as its only tag | `403` |
+| Unreadable batch, unsupported version, `probe_uuid` or slug missing or malformed | `400` |
+| Probe blocked by a person | `403` |
+| Unknown customer, or unknown site for this customer | `503` with `Retry-After: 300`, reported for correction |
+| Known probe with other slugs | `503` with `Retry-After: 300`, until a person approves the change |
+| New probe with known slugs | Attached, reported, processed |
+| Known probe, same slugs | Processed |
+
+A `503` records no event: the data waits on the probe.
+
+**Accepted limit**: the customer is declared by the probe, not proven. A new probe configured with the slugs of another existing customer is accepted, and a compromised probe can claim the `probe_uuid` and slugs of another one if it knows them. The report of new probes is therefore to be read by a person.
 
 ## Events
 
@@ -50,6 +80,8 @@ A device already known locally when sync is enabled arrives through the full inv
 {
   "schema_version": 1,
   "probe_uuid": "5f0c7f0a-3d56-4c53-9d0b-0d1f2a3b4c5d",
+  "customer": "acme",
+  "site": "headquarters",
   "stream": "0b7e4a52-8f0e-4d0e-a1f5-6a7b8c9d0e1f",
   "sent_at": "2026-01-02T08:05:03Z",
   "events": [
@@ -269,6 +301,8 @@ A device already known locally when sync is enabled arrives through the full inv
 {
   "schema_version": 1,
   "probe_uuid": "5f0c7f0a-3d56-4c53-9d0b-0d1f2a3b4c5d",
+  "customer": "acme",
+  "site": "headquarters",
   "stream": "0b7e4a52-8f0e-4d0e-a1f5-6a7b8c9d0e1f",
   "sent_at": "2026-01-02T08:10:03Z",
   "events": [
@@ -314,8 +348,10 @@ A device already known locally when sync is enabled arrives through the full inv
 1. **Deduplication**: an `id` already processed is acknowledged again, without any other effect. Keep the `id` values for at least 30 days.
 2. **Disorder**: for a device, ignore (but acknowledge) a state whose `seq` is lower than or equal to the last one applied or to that of its merge, or lower than page 1 of the last complete inventory. The same principle applies to `health`.
 3. **Merge**: `device` disappears in favor of `into`. Attach its history, because its UUID may already have been recorded.
-4. **Stream**: `seq` numbers are only comparable within one `stream`. When a new stream arrives, consider all known states as older. The probe changes stream when its database has been restored from a backup, then sends a full inventory.
-5. **Acknowledgment**: acknowledge an event only after recording it durably. The probe erases it immediately.
+4. **Stream**: `seq` numbers are only comparable within one `stream` of one probe. When a new stream arrives, consider all known states of this probe as older. The probe changes stream when its database has been restored from a backup, then sends a full inventory.
+5. **Former stream**: remember the streams already replaced. A late batch from one of them is acknowledged but no longer changes the current state (`device_changed`, `device_merged`, `snapshot_page`, `health`), and does not become the current stream again. Measurements and `device_new` are recorded normally.
+6. **One batch at a time per probe**: the probe gives up after one minute and sends again, while the API may still be processing the first request. Process the batches of one `probe_uuid` one after the other.
+7. **Acknowledgment**: acknowledge an event only after recording it durably. The probe erases it immediately.
 
 ## Response
 
@@ -330,7 +366,7 @@ A device already known locally when sync is enabled arrives through the full inv
 ```
 
 - An event that is not listed stays in the queue and will be sent again: partial acknowledgment is therefore allowed. The probe then waits for the next periodic send. A response that lists no event is treated as a failure.
-- `rejected` is final: the event is isolated on the probe, reported by `probe status` and never sent again. Accepted codes: `invalid`, `unsupported_type`, `too_large`. For a temporary problem, do not list the event.
+- `rejected` is final: the event is isolated on the probe, reported by `probe status` and never sent again. Accepted codes: `invalid`, `unsupported_type`, `too_large`. For a temporary problem, do not list the event. An unknown event type gives `unsupported_type`: **update the API before the probes**, otherwise these events are lost.
 - The probe refuses as a whole, without erasing anything, a response that lists an event that was not sent or the same one twice, or that contains an unknown code, or an unknown or repeated field. A response can therefore carry neither command, nor URL, nor configuration.
 - Maximum size: 128 KiB.
 
@@ -338,11 +374,11 @@ Errors concerning the whole request, without anything erased on the probe side:
 
 | Status | Meaning | Behavior of the probe |
 |---|---|---|
-| `400` | Unreadable batch, unsupported version or different `probe_uuid` | Fault reported, new attempt after one hour |
-| `401`, `403` | Authentication refused or revoked | Fault reported. New attempt after 6 h, on restart, or within 5 min if the credential files change |
+| `400` | Unreadable batch, unsupported version, `probe_uuid` or slug missing or malformed | Fault reported, new attempt after one hour |
+| `401`, `403` | Access refused, or probe blocked | Fault reported. New attempt after 6 h, on restart, or within 5 min if the credential files change, if there are any |
 | `409` | The stream contains `seq` numbers already used by other events | New stream, new attempt after 30 s, then full inventory |
 | `413` | Batch too large | Batches half the size. An event refused alone is isolated, like a `too_large` rejection, one per attempt |
-| `429`, `503` | Rate limiting or unavailability | `Retry-After` respected, between 30 s and one hour. If absent, as below |
+| `429`, `503` | Rate limiting, unavailability, or slugs waiting for a person | `Retry-After` respected, between 30 s and one hour. If absent, as below |
 | Other, including any redirect | Unexpected | New attempt after 30 s, delay doubled on each failure up to one hour |
 
 Each delay is randomly extended by up to a quarter, so that the probes do not all come back together. A request without a complete response is abandoned after one minute. A client certificate refused during the TLS negotiation is treated as a `401`, or as a simple disconnection if the connection closes before the probe reads the refusal. A `401` or `403` therefore gives a more reliable diagnosis.

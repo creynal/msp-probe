@@ -30,6 +30,8 @@ segments = ["192.168.1.0/24", "192.168.2.0/24"]
 discovery_segments = ["192.168.1.0/24"]
 [sync]
 host = "ingest.example.test"
+customer = "acme"
+site = "headquarters"
 token_file = %q
 `, state, token), 0o600); err != nil {
 		t.Fatal(err)

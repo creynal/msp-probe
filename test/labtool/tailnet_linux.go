@@ -9,9 +9,11 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -153,7 +155,16 @@ func checkTailnet(dir string) (err error) {
 	l.Cleanup(func() { s.Close() })
 	probe := s.Probe().UUID
 	server := ingesttest.Serve(l, probe, false, host, listener)
-	if err := l.transmit(s, a, server, host); !l.check("probe-a: enrollment and HTTPS ingestion", err) {
+	local, err := api.LocalClient()
+	if err != nil {
+		return err
+	}
+	// As the real API must do, see docs/ingestion.md.
+	server.Identify(func(r *http.Request) bool {
+		who, err := local.WhoIs(r.Context(), r.RemoteAddr)
+		return err == nil && who.Node != nil && slices.Equal(who.Node.Tags, []string{tailnet.Tag})
+	})
+	if err := l.transmit(s, a, server, host); !l.check("probe-a: enrollment and HTTPS ingestion, identified by the tailnet", err) {
 		return errors.New("cannot continue")
 	}
 	l.check("probe-b: enrollment and connection to the API", try(b, host+":443"))
@@ -250,7 +261,7 @@ func (l *lab) transmit(s *store.Store, p *tailnet.Transport, server *ingesttest.
 	shift := time.Duration((offset-now.UnixMilli()%period+period)%period-3000) * time.Millisecond
 	done := make(chan report, 1)
 	go (&syncer.Syncer{
-		Access: syncer.Access{Host: host, TokenFile: server.File("token"), CAFile: server.File("ca.pem")}, Probe: id, Dial: p.Dial,
+		Access: syncer.Access{Host: host, Customer: ingesttest.Customer, Site: ingesttest.Site, CAFile: server.File("ca.pem")}, Probe: id, Dial: p.Dial,
 		Update: s.Update, Now: func() time.Time { return time.Now().Add(shift) }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}).Run(ctx, firstReport(done))
 	select {

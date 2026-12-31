@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -56,8 +57,16 @@ const defaultConfigPath = "/etc/probe/config.toml"
 // version is set at link time with -ldflags "-X main.version=...".
 var version = "dev"
 
-// clock is replaced by tests.
-var clock = time.Now
+// Replaced by tests.
+var (
+	clock                     = time.Now
+	input           io.Reader = os.Stdin
+	systemInstaller           = service.System
+	interactive               = func() bool {
+		info, err := os.Stdin.Stat()
+		return err == nil && info.Mode()&fs.ModeCharDevice != 0
+	}
+)
 
 const usage = `Network inventory and quality probe.
 
@@ -84,11 +93,19 @@ const checkConfigUsage = `Usage: probe check-config --config <file>
 Validates the configuration strictly, without network access or changes.
 `
 
-const installUsage = `Usage: probe install --config <file>
+const installUsage = `Usage: probe install --config <file> [--api <name>] [--customer <slug>] [--site <slug>]
 
 Sets up the account, the directories, the configuration and the systemd
 unit, and copies this program to ` + service.Binary + `. Does nothing if
 everything is in place. Does not start or restart the service. Requires root.
+
+With mode = "sync", these settings may be missing from the [sync] section of
+the file. They are then taken from the options, or asked for in a terminal,
+and written to the installed configuration:
+
+  --api       Full name of the API in the private network (sync.host)
+  --customer  Slug of the customer (sync.customer)
+  --site      Slug of the site (sync.site)
 `
 
 const runUsage = `Usage: probe run [--config <file>]
@@ -176,28 +193,54 @@ func runCheckConfig(args []string, stdout, stderr io.Writer) int {
 func runInstall(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("install", flag.ContinueOnError)
 	path := flags.String("config", "", "")
+	var place config.Place
+	flags.StringVar(&place.Host, "api", "", "")
+	flags.StringVar(&place.Customer, "customer", "", "")
+	flags.StringVar(&place.Site, "site", "", "")
 	if code, done := parseFlags(flags, args, installUsage, stdout, stderr); done {
 		return code
 	}
 	if *path == "" {
 		return usageError(stderr, "install: --config <file> is required")
 	}
-	if _, err := config.Load(*path); err != nil {
-		return configError(stderr, *path, err)
-	}
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "probe: installation failed: %v\n", err)
 		return exitFailure
 	}
-	installer, err := service.System()
+	document, err := config.ReadFile(*path)
 	if err != nil {
-		return fail(err)
+		return configError(stderr, *path, err)
+	}
+	installer, systemErr := systemInstaller()
+	var ask func(string) (string, error)
+	if interactive() {
+		lines := bufio.NewReader(input)
+		ask = func(question string) (string, error) {
+			if systemErr != nil {
+				return "", systemErr // before the questions, not after
+			}
+			fmt.Fprint(stderr, question)
+			return lines.ReadString('\n')
+		}
+	}
+	document, err = config.Complete(document, place, ask)
+	if err != nil && systemErr != nil && errors.Is(err, systemErr) {
+		return fail(systemErr)
+	} else if err != nil {
+		return configError(stderr, *path, err)
+	}
+	cfg, err := config.Parse(document)
+	if err != nil {
+		return configError(stderr, *path, err)
+	}
+	if systemErr != nil {
+		return fail(systemErr)
 	}
 	binary, err := os.Executable()
 	if err != nil {
 		return fail(err)
 	}
-	changes, err := installer.Install(binary, *path)
+	changes, err := installer.Install(binary, document)
 	text := ""
 	for _, c := range changes {
 		text += "Installed: " + c + "\n"
@@ -210,6 +253,9 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		text = "Already installed, nothing changed.\n"
 	} else {
 		text += "To apply: systemctl restart " + service.UnitName + "\n"
+	}
+	if cfg.Mode == config.ModeSync {
+		text += fmt.Sprintf("Sync: customer %s, site %s, API %s\n", cfg.Sync.Customer, cfg.Sync.Site, cfg.Sync.Host)
 	}
 	return output(stdout, stderr, text)
 }
