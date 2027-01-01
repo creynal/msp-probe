@@ -119,6 +119,10 @@ second() {
 	check "script: site recorded" grep -E "^site = .branch.$" /etc/probe/config.toml
 	check "script: service restarted" bash -c "[[ $(pid) != 0 && $(pid) != $p ]]"
 	echo "INFO   memory of the service: $(($(field VmRSS) / 1024)) MB, peak $(($(field VmHWM) / 1024)) MB"
+
+	check "uninstallation refused without a confirmation" bash -c '! probe uninstall </dev/null && test -e /var/lib/probe/probe.db'
+	check "uninstallation" probe uninstall --yes
+	check "nothing left" bash -c '! ls -d /usr/local/bin/probe /etc/probe /var/lib/probe /var/backups/probe /etc/systemd/system/probe.service 2>/dev/null && ! id probe 2>/dev/null && ! pgrep -x probe'
 }
 
 # P16: the state is on a small separate disk, which others fill.

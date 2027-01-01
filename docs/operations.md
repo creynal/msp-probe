@@ -129,6 +129,8 @@ The enrollment key is then delivered as described in [tailnet.md](tailnet.md). T
 
 ## Changing the configuration
 
+`probe show-conf` shows the installed file, and `probe show-conf >new.toml` makes a copy of it to edit.
+
 ```sh
 probe check-config --config new.toml && probe install --config new.toml && systemctl restart probe.service
 ```
@@ -211,4 +213,11 @@ Account without privileges, `CAP_NET_RAW` as the only capability, read-only file
 
 ## Uninstallation
 
-`systemctl disable --now probe.service`, then delete the files listed in "Files" and the `probe` account. Also revoke the probe on the API side and in Tailscale.
+```sh
+sudo probe uninstall          # asks to type Y
+probe uninstall --yes         # for the RMM, without a question
+```
+
+It stops the service, then deletes the files listed in "Files", the customizations of the unit and the `probe` account. **Nothing can be recovered**: neither the identity of the probe nor the results not sent yet. Without a terminal and without `--yes`, it refuses. Codes: 0 removed or not installed, 1 not confirmed or incomplete, 2 usage.
+
+Then delete the machine in the Tailscale console and block the probe in the API: the probe cannot do it. A new installation has a new identity and needs a new key.

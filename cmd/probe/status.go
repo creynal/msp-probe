@@ -151,6 +151,8 @@ const (
 	consolePort = "8443"
 )
 
+func consoleURL(cfg config.Config) string { return "https://" + cfg.Sync.Host + ":" + consolePort }
+
 // firstContact waits for the first result of the transmission and tells the
 // technician what remains to be done, nothing else.
 func firstContact(cfg config.Config, read func() (*status, error)) (text string, code int, err error) {
@@ -172,7 +174,7 @@ func firstContact(cfg config.Config, read func() (*status, error)) (text string,
 			continue
 		}
 		name := nodeName(s.ProbeUUID)
-		approve := fmt.Sprintf("lease approve the probe %s in the MSP console : https://%s:%s\n", name, cfg.Sync.Host, consolePort)
+		approve := fmt.Sprintf("lease approve the probe %s in the MSP console : %s\n", name, consoleURL(cfg))
 		switch {
 		case c.State == health.Healthy || known:
 			return ok, exitOK, nil

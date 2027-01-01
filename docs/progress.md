@@ -1020,3 +1020,11 @@ Trial of `0.1.0-rc3` on AMD64 at AWS: installed, but the reminder asked to appro
 `make -j2 -k check`: passed, `-race` tests included, except the new test of `internal/syncer`, whose own variables were shared without protection. Corrected, then all of this package passed again with `-race`. The enrollment and its approval are tested with a local coordination server.
 
 **Limits**: not tried with the real Tailscale console, nor in a real installation. Labs not run again.
+
+## `probe uninstall` and `probe show-conf` (2027-01-01)
+
+Deletes the service, the program, the configuration, the state, the backups and the account, after the answer `Y`, or with `--yes` for the RMM. Nothing is deleted if the service does not stop. An account named `probe` that belongs to a person (identifier from 1000) is kept. The command reminds to remove the probe from both consoles.
+
+`probe show-conf` shows the configuration file unchanged, even if it is invalid, then with code 3.
+
+Vet for both targets, all the tests of `cmd/probe` and `internal/service`, also with `-race` for those of this change: passed. **Limits**: tried below a temporary root only, never on a real system. New checks in `lab-p15.sh`, not run.

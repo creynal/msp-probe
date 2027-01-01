@@ -169,6 +169,7 @@ target = "192.168.1.1"
 | Need | Command |
 |---|---|
 | State of the probe | `sudo probe status` |
+| Installed configuration | `sudo probe show-conf` |
 | Rights, interfaces, counters | `sudo probe diagnostics` |
 | List of devices | `sudo probe inventory --table` |
 | Full inventory | `sudo probe inventory --json` |
@@ -285,11 +286,6 @@ These outputs contain neither secrets nor device names, but the diagnostics ment
 
 ## Removing a probe
 
-1. Have the probe blocked in the API, then its machine deleted in Tailscale.
-2. Check that its data is no longer useful, then:
-
-```sh
-sudo systemctl disable --now probe.service
-sudo rm -rf /etc/systemd/system/probe.service /usr/local/bin/probe /etc/probe /var/lib/probe /var/backups/probe
-sudo systemctl daemon-reload && sudo userdel probe
-```
+1. Check that its data is no longer useful: everything is deleted, without any way back.
+2. Run `sudo probe uninstall`, and type `Y` to confirm.
+3. Delete the machine in the Tailscale console, then have the probe blocked in the MSP console.

@@ -210,3 +210,56 @@ func TestInstallRefusesBeforeChanging(t *testing.T) {
 		}
 	}
 }
+
+func TestUninstall(t *testing.T) {
+	s := newSystem(t)
+	if s.Installed() {
+		t.Error("installed on an empty system")
+	}
+	if _, err := s.install(s.source("p", "v1"), s.source("c", local)); err != nil {
+		t.Fatal(err)
+	}
+	kept := s.path("/var/lib/other")
+	for _, dir := range []string{s.path(backupDir + "/last"), s.path(unitFile + ".d"), kept, s.path(StateDir + "/tsnet")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A link is removed, not what it leads to.
+	if err := errors.Join(os.WriteFile(kept+"/file", nil, 0o600), os.Symlink(kept, s.path(ConfigDir+"/link"))); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Installed() {
+		t.Error("installation not seen")
+	}
+
+	// A service that does not stop keeps everything.
+	run := s.Run
+	s.Run = func(name string, args ...string) error { return errors.New("no") }
+	if removed, err := s.Uninstall(); err == nil || len(removed) != 0 {
+		t.Errorf("service still running: %q, %v", removed, err)
+	}
+	s.want(Binary, 0o755, 0, 0, "v1")
+
+	s.Run, s.commands = run, nil
+	removed, err := s.Uninstall()
+	if want := []string{unitFile, unitFile + ".d", Binary, ConfigDir, StateDir, backupDir, "account probe"}; err != nil || !slices.Equal(removed, want) {
+		t.Errorf("removed = %q, %v", removed, err)
+	}
+	if want := []string{"systemctl disable --now probe.service", "systemctl daemon-reload", "userdel probe"}; !slices.Equal(s.commands, want) {
+		t.Errorf("commands = %q", s.commands)
+	}
+	if s.Installed() {
+		t.Error("something is left")
+	}
+	if _, err := os.Stat(kept + "/file"); err != nil {
+		t.Errorf("outside the probe: %v", err)
+	}
+
+	// The account of a person is never deleted.
+	s.Lookup = func(string) (int, int, error) { return 1000, 1000, nil }
+	s.commands = nil
+	if removed, err := s.Uninstall(); err != nil || len(removed) != 0 || slices.Contains(s.commands, "userdel probe") {
+		t.Errorf("account of a person: %q, %q, %v", removed, s.commands, err)
+	}
+}

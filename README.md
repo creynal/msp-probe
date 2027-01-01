@@ -46,6 +46,8 @@ probe inventory --json --config /etc/probe/config.toml   # default path
 probe inventory --table  # readable summary, one line per device
 probe diagnostics                                        # rights, counters, visibility limits
 probe install --config site.toml                         # systemd service, as root; --help for the options
+probe show-conf                                          # the installed configuration, as root
+probe uninstall                                          # deletes the service and all its data, as root
 probe help
 ```
 

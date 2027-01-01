@@ -65,7 +65,9 @@ Usage: probe <command> [options]
 Commands:
   version       Show the version, revision, OS and architecture
   check-config  Validate a configuration file
+  show-conf     Show the configuration file
   install       Install the systemd service (root)
+  uninstall     Delete the service and all its data (root)
   run           Observe the network in the foreground until SIGTERM
   status        Show health and coverage
   inventory     Show the local inventory
@@ -124,6 +126,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheckConfig(rest, stdout, stderr)
 	case command == "install":
 		return runInstall(rest, stdout, stderr)
+	case command == "show-conf":
+		return runShowConf(rest, stdout, stderr)
+	case command == "uninstall":
+		return runUninstall(rest, stdout, stderr)
 	case command == "diagnostics":
 		return runDiagnostics(rest, stdout, stderr)
 	case command == "run":
