@@ -21,6 +21,9 @@ func described(t *testing.T, list ...Observation) Device {
 		if err := o.Validate(); err != nil {
 			t.Fatal(err)
 		}
+		if o.MAC != "" {
+			d.Interfaces = append(d.Interfaces, Interface{MAC: o.MAC})
+		}
 		for _, a := range o.Attributes {
 			facts[a.Name] = append(facts[a.Name], Evidence{Value: a.Value, Source: o.Source, Confidence: a.Confidence,
 				Rule: a.Rule, ObservedAt: o.ObservedAt, first: o.ObservedAt})
@@ -58,6 +61,12 @@ func TestClassification(t *testing.T) {
 	}{
 		{name: "presence only", kind: TypeUnknown, facts: []Observation{seen(1, macA)}},
 		{name: "windows may be a server", kind: TypeUnknown, os: "Windows", facts: []Observation{class("MSFT 5.0")}},
+		{name: "windows options", kind: TypeUnknown, os: "Windows",
+			facts: []Observation{class("MSFT 5.0"), options("1,3,6,15,31,33,43,44,46,47,119,121,249,252")}},
+		{name: "older windows options", kind: TypeUnknown, os: "Windows",
+			facts: []Observation{class("MSFT 5.0"), options("1,15,3,6,44,46,47,31,33,249,43")}},
+		{name: "router imitating windows", kind: TypeUnknown,
+			facts: []Observation{class("MSFT 5.0"), options("1,3,6,12,15,28,33,42,121,249")}},
 		{name: "windows variant", kind: TypeUnknown, facts: []Observation{class("MSFT 5.0 XBOX")}},
 		{name: "android may be a television", kind: TypeUnknown, os: "Android", facts: []Observation{class("android-dhcp-14")}},
 		{name: "malformed android", kind: TypeUnknown, facts: []Observation{class("android-dhcp-x")}},
@@ -144,6 +153,26 @@ func TestClassification(t *testing.T) {
 			facts: []Observation{named("dreame_vacuum_r2209")}},
 		{name: "blink sync module", kind: TypeIoT, vendor: "Blink", model: "Sync Module", by: "name-blink-sync-module", confidence: Low,
 			facts: []Observation{named("blink-sync-module")}},
+		{name: "blink camera", kind: TypeIoT, vendor: "Blink", by: "name-blink-dhcp", confidence: Low,
+			facts: []Observation{named("Blink DHCP")}},
+		{name: "computer named blink", kind: TypeUnknown, facts: []Observation{named("Blink")}},
+		{name: "reolink", kind: TypeCamera, vendor: "Reolink", by: "name-reolink", confidence: Low,
+			facts: []Observation{named("Reolink")}},
+		{name: "computer that views the cameras", kind: TypeUnknown, facts: []Observation{named("Reolink-PC")}},
+		{name: "mammotion rtk station", kind: TypeIoT, vendor: "Mammotion", by: "name-mammotion-rtk", confidence: Low,
+			facts: []Observation{named("RTKBEU001122334")}},
+		{name: "other rtk name", kind: TypeUnknown, facts: []Observation{named("RTKBASE01")}},
+		{name: "archer may be a router or an access point", kind: TypeUnknown, vendor: "TP-Link", model: "Archer AX50",
+			facts: []Observation{named("Archer_AX50"), class("MSFT 5.0"), options("1,3,6,12,15,28,33,42,121,249")}},
+		{name: "computer named archer", kind: TypeUnknown, facts: []Observation{named("Archer_PC1")}},
+		{name: "simplelink", kind: TypeIoT, by: "name-simplelink", confidence: Low,
+			facts: []Observation{named("00112200000A-mysimplelink")}},
+		{name: "simplelink with another mac", kind: TypeUnknown, facts: []Observation{named("00112200000B-mysimplelink")}},
+		{name: "esp", kind: TypeIoT, by: "name-esp", confidence: Low, facts: []Observation{named("ESP_00000A")}},
+		{name: "esp with another mac", kind: TypeUnknown, facts: []Observation{named("ESP_00000B")}},
+		{name: "washing machine", kind: TypeIoT, by: "name-wifi-washmachine", confidence: Low,
+			facts: []Observation{named("WIFIWASHMACHINE-000a")}},
+		{name: "washing machine with another mac", kind: TypeUnknown, facts: []Observation{named("WIFIWASHMACHINE-000b")}},
 		{name: "legrand gateway", kind: TypeIoT, vendor: "Legrand", by: "name-legrand-gateway", confidence: Low,
 			facts: []Observation{named("Legrand Gateway"), service("_hap._tcp", props{"ci": "2"})}},
 		{name: "legrand gateway without homekit", kind: TypeUnknown, facts: []Observation{named("Legrand Gateway")}},

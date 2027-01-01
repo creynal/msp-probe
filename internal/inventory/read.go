@@ -249,7 +249,7 @@ func (d *Device) describe(facts map[string][]Evidence) {
 	for attribute, list := range facts {
 		consolidate(attribute, list)
 	}
-	for attribute, list := range deduce(d.Attributes, d.Roles, d.Services) {
+	for attribute, list := range deduce(d.Attributes, d.Roles, d.Services, d.Interfaces) {
 		consolidate(attribute, append(list, facts[attribute]...))
 	}
 	d.Type = summarizeType(d.Attributes[AttrType])

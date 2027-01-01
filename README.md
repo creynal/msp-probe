@@ -335,7 +335,7 @@ The rules are applied on reading: a new version (`rules_version`) also reclassif
 
 | Clue | Conclusion | Confidence |
 |---|---|---|
-| DHCP class `MSFT 5.0` | Windows OS, without version or type | medium |
+| DHCP class `MSFT 5.0`, unless the requested options are known and lack 44, 46 or 47 | Windows OS, without version or type | medium |
 | DHCP class `android-dhcp-N` | Android N OS, without type | medium |
 | DHCP class `Cisco Systems, Inc. IP Phone …` | IP phone, vendor, model | medium |
 | Roles `dhcp_server` and `ipv6_router` together | Router. A firewall behaves the same | low |
@@ -368,8 +368,13 @@ The rules are applied on reading: a new version (`rules_version`) also reclassif
 | Name `deco-<model>`, with a `udhcp` DHCP client | TP-Link access point and model | low |
 | Name `NOVA-<12 hexadecimal digits>` | Tenda access point | low |
 | Name `dreame_vacuum_<model>`, `blink-sync-module`, or `Legrand Gateway` with HomeKit | IoT, vendor, model if known | low |
+| Name `Blink DHCP` | IoT, vendor Blink | low |
+| Name `Reolink` | Camera or its recorder, vendor Reolink | low |
+| Name `RTKB<2 letters><9 digits>` | IoT, vendor Mammotion (RTK station of a robot mower) | low |
+| Name `Archer_<model>` | Vendor TP-Link and model, without type: router or access point | low |
+| Name `<MAC>-mysimplelink`, `ESP_<end of the MAC>` or `WIFIWASHMACHINE-<end of the MAC>`, with the MAC address of the device itself | IoT, without vendor | low |
 
-A name is used to deduce a type only if it is given by the manufacturer, like those in the table, and always with low confidence: anyone can choose the same one. "Apple clue" means Apple's DHCP option list, except the Mac variant, or an `_apple-mobdev2` or `_rdlink` service. A Deco used as a router is classified as an access point if nothing else reveals it. The MAC address prefix is never used.
+A name is used to deduce a type only if it is given by the manufacturer, like those in the table, and always with low confidence: anyone can choose the same one. "Apple clue" means Apple's DHCP option list, except the Mac variant, or an `_apple-mobdev2` or `_rdlink` service. A Deco used as a router is classified as an access point if nothing else reveals it. The MAC address prefix is never used: a name that contains the end of the address is only compared with that of the device.
 
 Random names in the form of a UUID, which Apple uses for some services, are ignored.
 

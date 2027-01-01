@@ -1055,3 +1055,16 @@ The maintainer wants to choose when each link is measured, and to send less to t
 `make -j2 -k check`: passed, `-race` tests included. Both targets compiled. `TestQuota` now uses unstable links: with stable ones, the queue no longer fills the database.
 
 **Limits**: not yet run on a real probe, labs not run again. The API team must accept a `link_window` that arrives an hour after the previous one. An older program refuses the migrated database: a rollback requires the backup.
+
+## Names given by the manufacturer and false Windows (2027-01-01)
+
+On the test probe, 25 devices out of 57 had no type, and a TP-Link Archer router was given the Windows OS.
+
+- `MSFT 5.0` is no longer enough when the requested options are known: without 44, 46 and 47, which Windows always requests, the OS stays unknown.
+- New names: `Blink DHCP`, `Reolink`, Mammotion RTK station, `Archer_<model>` (without type: router or access point).
+- Default names of Wi-Fi modules (`mysimplelink`, `ESP_`, `WIFIWASHMACHINE-`) count only if they contain the end of the MAC address of the device itself. The prefix is still not used.
+- `RulesVersion` becomes 9. Names such as `wlan0`, `Client` or `Hub` remain without a rule.
+
+`make -j4 -k check`: passed, `-race` tests included. The replays change only by `rules_version`. Inventory of the test probe read again with the new rules, read-only: 8 more devices have a type, Archer corrected, no other known device changed.
+
+**Limits**: each rule rests on one or two devices of a single site. The maintainer confirmed the Reolink and Mammotion devices, not the others. The running test probe was not updated. ARM64 analyzed by `go vet`, not built.

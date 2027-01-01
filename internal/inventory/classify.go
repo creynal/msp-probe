@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 8
+const RulesVersion = 9
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -64,9 +64,9 @@ func (d deductions) add(fact Evidence, attribute, value string, c Confidence, ru
 
 // deduce applies the rules to raw facts. A rule that cannot tell between
 // several types stays silent: a wrong type is worse than an unknown one.
-func deduce(attributes map[string]Value, roles []Evidence, services []SeenService) deductions {
+func deduce(attributes map[string]Value, roles []Evidence, services []SeenService, interfaces []Interface) deductions {
 	d := make(deductions)
-	d.fromVendorClass(attributes[AttrDHCPVendorClass].Evidence)
+	d.fromVendorClass(attributes[AttrDHCPVendorClass].Evidence, attributes[AttrDHCPParameters].Value)
 	d.fromParameters(attributes[AttrDHCPParameters].Evidence)
 	d.fromBrowser(attributes[AttrNetBIOSServer].Evidence)
 	d.fromLLDP(attributes[AttrLLDPCapabilities].Evidence, attributes[AttrLLDPDescription].Value)
@@ -86,7 +86,7 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 	d.fromOmada(attributes[AttrLLDPDescription].Evidence)
 	name := attributes[AttrName]
 	for _, e := range append([]Evidence{name.Evidence}, name.Conflicts...) {
-		d.fromName(e, attributes, services)
+		d.fromName(e, attributes, services, interfaces)
 	}
 	for _, s := range services {
 		d.fromService(s)
@@ -99,11 +99,21 @@ var (
 	appleModel   = regexp.MustCompile(`^([A-Za-z]+)\d{1,3},\d{1,3}$`)
 )
 
-func (d deductions) fromVendorClass(e Evidence) {
+// windowsOptions tells whether a list of requested options may come from
+// Windows, which always asks for the NetBIOS ones. An unknown list may.
+func windowsOptions(list string) bool {
+	options := strings.Split(list, ",")
+	return list == "" || slices.Contains(options, "44") && slices.Contains(options, "46") && slices.Contains(options, "47")
+}
+
+func (d deductions) fromVendorClass(e Evidence, options string) {
 	class := e.Value
 	if class == "MSFT 5.0" {
-		// Every Windows version sends it, servers included.
-		d.add(e, AttrOS, "Windows", Medium, "dhcp-class-windows")
+		// Every Windows version sends it, servers included. So do some
+		// routers, which request other options.
+		if windowsOptions(options) {
+			d.add(e, AttrOS, "Windows", Medium, "dhcp-class-windows")
+		}
 	} else if m := androidClass.FindStringSubmatch(class); m != nil {
 		// Phones, tablets, televisions and terminals all run Android.
 		d.add(e, AttrOS, "Android", Medium, "dhcp-class-android")
@@ -433,9 +443,10 @@ var randomName = regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{
 
 // productNames are set by the manufacturer. Anyone can choose the same name,
 // hence the low confidence, and a word that people also use needs a second
-// clue: the DHCP client class or a service.
+// clue: the DHCP client class, a service or the end of the MAC address of the
+// device.
 var productNames = []struct {
-	name                *regexp.Regexp // its group, if any, is the model
+	name                *regexp.Regexp // its group, if any, is the model, or "mac"
 	class, service      string
 	kind, vendor, model string
 	rule                string
@@ -446,6 +457,15 @@ var productNames = []struct {
 	{regexp.MustCompile(`^dreame_vacuum_(\w+)$`), "", "", TypeIoT, "Dreame", "", "name-dreame-vacuum"},
 	{regexp.MustCompile(`^blink-sync-module$`), "", "", TypeIoT, "Blink", "Sync Module", "name-blink-sync-module"},
 	{regexp.MustCompile(`^Legrand Gateway$`), "", "_hap._tcp", TypeIoT, "Legrand", "", "name-legrand-gateway"},
+	{regexp.MustCompile(`^Blink DHCP$`), "", "", TypeIoT, "Blink", "", "name-blink-dhcp"},
+	{regexp.MustCompile(`^Reolink$`), "", "", TypeCamera, "Reolink", "", "name-reolink"},
+	{regexp.MustCompile(`^RTKB[A-Z]{2}\d{9}$`), "", "", TypeIoT, "Mammotion", "", "name-mammotion-rtk"},
+	// An Archer is a router that may only serve as an access point.
+	{regexp.MustCompile(`^Archer_((?:A|AX|BE|C)\d+\w*)$`), "", "", "", "TP-Link", "Archer ", "name-tplink-archer"},
+	// Default names of Wi-Fi modules: the maker of the device is unknown.
+	{regexp.MustCompile(`^(?P<mac>[0-9A-F]{12})-mysimplelink$`), "", "", TypeIoT, "", "", "name-simplelink"},
+	{regexp.MustCompile(`^ESP_(?P<mac>[0-9A-F]{6})$`), "", "", TypeIoT, "", "", "name-esp"},
+	{regexp.MustCompile(`^WIFIWASHMACHINE-(?P<mac>[0-9a-f]{4})$`), "", "", TypeIoT, "", "", "name-wifi-washmachine"},
 }
 
 // appleNames are the default names, with or without the one of the owner:
@@ -459,7 +479,14 @@ var appleNames = []struct {
 	{regexp.MustCompile(`(?i)(^|[- ])watch([- ]|$)`), TypeIoT, "", "name-apple-watch"},
 }
 
-func (d deductions) fromName(e Evidence, attributes map[string]Value, services []SeenService) {
+// ownMAC tells whether the digits end a MAC address of the device.
+func ownMAC(interfaces []Interface, digits string) bool {
+	return slices.ContainsFunc(interfaces, func(i Interface) bool {
+		return strings.HasSuffix(strings.ReplaceAll(i.MAC, ":", ""), strings.ToLower(digits))
+	})
+}
+
+func (d deductions) fromName(e Evidence, attributes map[string]Value, services []SeenService, interfaces []Interface) {
 	name, _, _ := strings.Cut(e.Value, ".") // DNS suffix
 	offers := func(types ...string) bool {
 		return slices.ContainsFunc(services, func(s SeenService) bool { return slices.Contains(types, s.Type) })
@@ -470,7 +497,11 @@ func (d deductions) fromName(e Evidence, attributes map[string]Value, services [
 			continue
 		}
 		model := p.model
-		if len(m) > 1 {
+		if p.name.SubexpIndex("mac") > 0 {
+			if !ownMAC(interfaces, m[1]) {
+				continue
+			}
+		} else if len(m) > 1 {
 			model += m[1]
 		}
 		d.add(e, AttrType, p.kind, Low, p.rule)
