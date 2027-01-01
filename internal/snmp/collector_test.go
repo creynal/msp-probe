@@ -185,6 +185,10 @@ func newSite(t *testing.T, names ...string) *site {
 			err = x.s.Update(ctx, func(tx *sql.Tx) error { list, err = inventory.Locations(ctx, tx); return err })
 			return list, err
 		},
+		Last: func(ctx context.Context) (last map[string]measure.Sample, err error) {
+			err = x.s.Update(ctx, func(tx *sql.Tx) error { last, err = measure.LatestAnswers(ctx, tx); return err })
+			return last, err
+		},
 		query: func(_ context.Context, target Target, _ credentials) (*reading, error) {
 			x.mu.Lock()
 			x.reads[target.Name]++
@@ -245,6 +249,9 @@ func (x *site) Sample(s measure.Sample) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.samples = append(x.samples, s)
+	if err := x.s.Update(x.t.Context(), func(tx *sql.Tx) error { return measure.SaveSamples(x.t.Context(), tx, []measure.Sample{s}) }); err != nil {
+		x.t.Error(err)
+	}
 }
 func (x *site) Report(name string, state health.State, err error) {
 	x.mu.Lock()
@@ -721,5 +728,72 @@ func TestProfileIdentity(t *testing.T) {
 	d := device{Target: Target{Address: netip.MustParseAddrPort("192.168.1.2:161")}}
 	if s := d.sample(r.at, r, ""); s.UPS != r.ups || s.Printer != nil {
 		t.Errorf("sample %+v", s)
+	}
+}
+
+func TestRestartedSince(t *testing.T) {
+	at := time.Unix(1e9, 0)
+	tests := []struct {
+		name   string
+		before int64  // seconds
+		after  uint32 // hundredths
+		gap    time.Duration
+		want   bool
+	}{
+		{"restarted", 148566, 8650600, 4 * time.Minute, true},
+		{"restarted, date set back", 148566, 8650600, -48 * time.Hour, true},
+		{"the probe alone restarted", 94846, 9487800, 33 * time.Second, false},
+		{"the probe alone restarted, date set forward", 1000, 110000, 48 * time.Hour, false},
+		{"497 days", 42949572, 20000, 5 * time.Minute, false},
+		{"497 days or a restart", 42949572, 5000, 5 * time.Minute, false},
+	}
+	for _, test := range tests {
+		if got := restartedSince(measure.Sample{At: at, Uptime: test.before}, &reading{at: at.Add(test.gap), uptime: test.after}); got != test.want {
+			t.Errorf("%s: got %v", test.name, got)
+		}
+	}
+}
+
+// A device that restarts while the probe is stopped, e.g. by the same power
+// cut. The last reading before the stop had no answer.
+func TestRestartBetweenTwoRuns(t *testing.T) {
+	for name, test := range map[string]struct {
+		later   time.Duration // start of the device, after the first one
+		address string
+		want    bool
+	}{
+		"device restarted":    {24*time.Hour + 5*time.Minute, "192.168.1.2:161", true},
+		"probe alone":         {0, "192.168.1.2:161", false},
+		"other device by now": {24*time.Hour + 5*time.Minute, "192.168.1.3:161", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				origin := time.Now()
+				x := newSite(t, "sw")
+				defer x.s.Close()
+				run := func(d time.Duration) {
+					ctx, cancel := context.WithCancel(t.Context())
+					done := make(chan struct{})
+					go func() { x.Run(ctx, x); close(done) }()
+					x.wait(d)
+					cancel()
+					<-done
+				}
+				x.answer = func(string) (*reading, error) { return working(origin), nil }
+				run(6 * time.Minute)
+				x.take(func(string) (*reading, error) {
+					return nil, failure{health.Unreachable, health.CauseTimeout, "no answer", false}
+				})
+				run(time.Minute)
+				x.take(func(string) (*reading, error) { return working(origin.Add(test.later)), nil })
+				x.Targets[0].Address = netip.MustParseAddrPort(test.address)
+				run(6 * time.Minute)
+				list, _ := x.take(nil)
+				if len(list) != 2 || list[0].Restarted != test.want || list[0].ElapsedMS != 0 || list[0].Interfaces[0].InOctets != nil ||
+					list[1].Restarted || list[1].ElapsedMS != 300000 {
+					t.Errorf("samples %+v", list)
+				}
+			})
+		})
 	}
 }

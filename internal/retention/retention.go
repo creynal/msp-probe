@@ -20,6 +20,8 @@ const (
 	// keepDetails is the age after which pending measures lose precision, and
 	// local copies are erased, when space is short.
 	keepDetails = 24 * time.Hour
+	// keepStops is the number of pending clean stops never given up.
+	keepStops = 100
 
 	// Shares of the database limit, in percent.
 	highShare     = 75

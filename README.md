@@ -267,7 +267,7 @@ An event waiting to be sent never expires.
 
 1. local copies of measurements older than 24 h;
 2. the precision of pending measurements older than 24 h, grouped by hour;
-3. superseded device states, and health states older than 24 h;
+3. superseded device states, and health states older than 24 h, except the last 100 clean stops;
 4. pending measurements, from the oldest to the most recent;
 5. pending device states, then replaced by a full inventory.
 

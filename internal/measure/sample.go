@@ -85,7 +85,17 @@ func SaveSamples(ctx context.Context, tx *sql.Tx, list []Sample) error {
 
 // LatestSamples returns the last sample saved for each target name.
 func LatestSamples(ctx context.Context, tx *sql.Tx) (map[string]Sample, error) {
-	rows, err := tx.QueryContext(ctx, "SELECT data FROM snmp_metrics WHERE id IN (SELECT max(id) FROM snmp_metrics GROUP BY target)")
+	return samples(ctx, tx, "SELECT data FROM snmp_metrics WHERE id IN (SELECT max(id) FROM snmp_metrics GROUP BY target)")
+}
+
+// LatestAnswers returns, for each target name, the last sample saved that
+// has an answer.
+func LatestAnswers(ctx context.Context, tx *sql.Tx) (map[string]Sample, error) {
+	return samples(ctx, tx, "SELECT data FROM snmp_metrics WHERE id IN (SELECT max(id) FROM snmp_metrics WHERE data ->> 'answered' GROUP BY target)")
+}
+
+func samples(ctx context.Context, tx *sql.Tx, query string) (map[string]Sample, error) {
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

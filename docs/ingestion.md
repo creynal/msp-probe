@@ -220,6 +220,7 @@ A device already known locally when sync is enabled arrives through the full inv
         "service": {
           "version": "0.1.0",
           "started_at": "2026-01-02T07:00:00Z",
+          "machine_uptime_at_start_s": 18,
           "heartbeat_at": "2026-01-02T08:05:02Z",
           "stopped_at": null,
           "frames": 12891,
@@ -243,6 +244,12 @@ A device already known locally when sync is enabled arrives through the full inv
   ]
 }
 ```
+
+### Stops of the service
+
+- `stopped_at` is saved on each clean stop: service, upgrade or machine. It is sent **after the next start**, before the first `health` of the new run: process the whole batch, in `seq` order, before concluding.
+- A new `started_at` without `stopped_at` for the previous run means a **probable** abrupt stop. Compare `started_at` by difference: the date may go back. If the probe cannot write to its disk, a clean stop is not saved.
+- `machine_uptime_at_start_s`: optional, integer. Seconds elapsed between the start of the machine and that of the service. Absent or null if unknown, never zero by default.
 
 ### State of the collectors
 

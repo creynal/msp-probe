@@ -194,6 +194,7 @@ func runService(args []string, stdout, stderr io.Writer) int {
 // observe runs the collectors until ctx ends, then closes the database.
 // Only the transmission uses dial, by default through the private network.
 func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func(string) (capture.Handle, error), dial syncer.Dialer) (err error) {
+	uptime := health.MachineUptime() // first: a migration may take long
 	s, err := store.Open(ctx, cfg.Storage.StateDir, clock)
 	if err != nil {
 		return err
@@ -205,7 +206,7 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 	}
 	listener := collect.Listener{
 		Interfaces: cfg.Inventory.Interfaces, RecentAfter: cfg.Inventory.RecentAfter.Duration,
-		Open: open, Now: clock, Log: log, Version: version,
+		Open: open, Now: clock, Log: log, Version: version, MachineUptime: uptime,
 		Write: func(ctx context.Context, batch collect.Batch) error {
 			return keeper.Save(ctx, func(tx *sql.Tx, storage health.Storage) error { return save(ctx, tx, cfg, batch, storage) })
 		},
@@ -259,6 +260,13 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 			Targets: targets(cfg), Known: known, RecentAfter: cfg.Inventory.RecentAfter.Duration, Now: clock, Log: log,
 			Excluded: excluded,
 			Host:     hostCards(),
+			Last: func(ctx context.Context) (last map[string]measure.Sample, err error) {
+				err = s.Update(ctx, func(tx *sql.Tx) error {
+					last, err = measure.LatestAnswers(ctx, tx)
+					return err
+				})
+				return last, err
+			},
 			Local: func(t snmp.Target) bool {
 				return slices.ContainsFunc(cfg.Inventory.Segments, func(p config.Prefix) bool { return p.Contains(t.Address.Addr()) })
 			},

@@ -24,6 +24,8 @@ const (
 	// HeartbeatEvery is the longest silence of a running service.
 	HeartbeatEvery = time.Minute
 	stopWithin     = 10 * time.Second
+	// stopAloneWithin is added to it when the last results cannot be saved.
+	stopAloneWithin = 5 * time.Second
 
 	queueSize = 1024
 	maxFacts  = 10000
@@ -36,8 +38,11 @@ type Listener struct {
 	Open        func(name string) (capture.Handle, error)
 	Write       func(ctx context.Context, batch Batch) error
 	Version     string
-	Now         func() time.Time
-	Log         *slog.Logger
+	// MachineUptime is that of the machine when the service started, in
+	// seconds. Nil if unknown.
+	MachineUptime *int64
+	Now           func() time.Time
+	Log           *slog.Logger
 	// Tasks are optional active collectors. They must return once their
 	// context ends; emit never blocks.
 	Tasks []func(ctx context.Context, sink Sink)
@@ -221,7 +226,7 @@ func (s *session) record(ctx context.Context) error {
 			err := flush(last, true)
 			s.summary()
 			if err != nil {
-				return fmt.Errorf("last observations not saved: %w", err)
+				return errors.Join(fmt.Errorf("last observations not saved: %w", err), s.saveStop(ctx))
 			}
 			return nil
 		case <-ticker.C:
@@ -250,10 +255,7 @@ func (s *session) save(ctx context.Context, list []inventory.Observation, stoppe
 	now := s.Now().UTC()
 	links, samples, downloads, measuredDone := s.measured() // first: a later one marks the state as changed
 	collectors, listened, done := s.snapshot()
-	service := health.Service{
-		Version: s.Version, StartedAt: s.started, Heartbeat: now,
-		Frames: s.frames.Load(), Rejected: s.rejected.Load(), Lost: s.lost(),
-	}
+	service := s.service(now)
 	if stopped {
 		service.StoppedAt = &now
 	}
@@ -264,6 +266,28 @@ func (s *session) save(ctx context.Context, list []inventory.Observation, stoppe
 	done()
 	measuredDone()
 	return nil
+}
+
+// saveStop tries again without the results, which may be the problem:
+// without it, the stop would be taken for a crash.
+func (s *session) saveStop(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopAloneWithin)
+	defer cancel()
+	now := s.Now().UTC()
+	service := s.service(now)
+	service.StoppedAt = &now
+	collectors, _, _ := s.snapshot()
+	if err := s.Write(ctx, Batch{Health: health.Snapshot{Service: service, Collectors: collectors}}); err != nil {
+		return fmt.Errorf("stop not saved: %w", err)
+	}
+	return nil
+}
+
+func (s *session) service(now time.Time) health.Service {
+	return health.Service{
+		Version: s.Version, StartedAt: s.started, MachineUptime: s.MachineUptime, Heartbeat: now,
+		Frames: s.frames.Load(), Rejected: s.rejected.Load(), Lost: s.lost(),
+	}
 }
 
 func (s *session) lost() uint64 {

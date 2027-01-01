@@ -272,3 +272,29 @@ func TestPurgeFailureKeepsSaving(t *testing.T) {
 		t.Errorf("err = %v, %d calls", err, calls)
 	}
 }
+
+// The API takes a stop that it never hears of for a crash. A service that
+// fails at each start stops cleanly every ten seconds: only the latest count.
+func TestStopsAreNotSacrificed(t *testing.T) {
+	f := newFixture(t)
+	old := start.Add(-2 * keepDetails).UnixMilli()
+	for i := range keepStops + 10 {
+		f.exec("INSERT INTO outbox (uuid, type, at, data) VALUES (?, 'health', ?, ?)", fmt.Sprintf("stop-%d", i), old, `{"service":{"stopped_at":"2026-01-01T08:00:00Z"}}`)
+		f.exec("INSERT INTO outbox (uuid, type, at, data) VALUES (?, 'health', ?, ?)", fmt.Sprintf("running-%d", i), old, `{"service":{"stopped_at":null}}`)
+	}
+	f.k.MaxBytes = auxiliary + 4.4e6
+	f.exec("CREATE TABLE filler (v BLOB)")
+	f.exec("INSERT INTO filler VALUES (zeroblob(3400000))")
+	if err := f.k.Save(t.Context(), func(*sql.Tx, health.Storage) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var stops, others int
+	var oldest string
+	f.update(func(tx *sql.Tx) error {
+		return errors.Join(tx.QueryRow("SELECT count(*), coalesce((SELECT uuid FROM outbox WHERE uuid LIKE 'stop-%' ORDER BY seq LIMIT 1), '') FROM outbox WHERE uuid LIKE 'stop-%'").Scan(&stops, &oldest),
+			tx.QueryRow("SELECT count(*) FROM outbox WHERE uuid LIKE 'running-%'").Scan(&others))
+	})
+	if stops != keepStops || oldest != "stop-10" || others != 0 {
+		t.Errorf("%d stops from %s and %d other states left", stops, oldest, others)
+	}
+}

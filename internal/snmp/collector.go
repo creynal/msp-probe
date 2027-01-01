@@ -45,6 +45,9 @@ type Collector struct {
 	Host        []string // addresses of the cards of this machine
 	Now         func() time.Time
 	Log         *slog.Logger
+	// Last gives the last answer of each target saved by a previous run.
+	// Optional.
+	Last func(ctx context.Context) (map[string]measure.Sample, error)
 
 	queryTables func(ctx context.Context, t Target, c credentials, ports []port) (*tables, error)
 
@@ -61,9 +64,10 @@ type device struct {
 	due      time.Time
 	busy     bool
 	previous *reading
-	answered bool        // at least once
-	silent   int         // failures in a row before that
-	accepted credentials // the last ones that worked, digest only
+	last     *measure.Sample // from a previous run, only tells a restart
+	answered bool            // at least once
+	silent   int             // failures in a row before that
+	accepted credentials     // the last ones that worked, digest only
 	refused  credentials
 	refusal  time.Time
 	mac      string
@@ -86,7 +90,7 @@ type mention struct {
 // Run reads the devices until ctx ends.
 func (c *Collector) Run(ctx context.Context, sink collect.Sink) {
 	c = &Collector{Targets: c.Targets, Known: c.Known, Local: c.Local, RecentAfter: c.RecentAfter, Excluded: c.Excluded, Host: c.Host,
-		Now: c.Now, Log: c.Log, query: c.query, queryTables: c.queryTables, switches: make(map[string][]string)}
+		Now: c.Now, Log: c.Log, Last: c.Last, query: c.query, queryTables: c.queryTables, switches: make(map[string][]string)}
 	if c.queryTables == nil {
 		c.queryTables = func(ctx context.Context, t Target, secrets credentials, ports []port) (*tables, error) {
 			return t.readTables(ctx, secrets, ports)
@@ -101,6 +105,7 @@ func (c *Collector) Run(ctx context.Context, sink collect.Sink) {
 	for i, t := range c.Targets {
 		devices[i] = &device{Target: t, due: c.Now().Add(startDelay + time.Duration(i)*startGap)}
 	}
+	c.recall(ctx, devices)
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	done := make(chan *device, parallel)
@@ -139,6 +144,26 @@ func (c *Collector) Run(ctx context.Context, sink collect.Sink) {
 			d.busy = false
 			running--
 		case <-timer.C:
+		}
+	}
+}
+
+// recall finds what the devices answered before this run.
+func (c *Collector) recall(ctx context.Context, devices []*device) {
+	if c.Last == nil {
+		return
+	}
+	last, err := c.Last(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			c.Log.Warn("previous SNMP answers unavailable", "cause", err)
+		}
+		return
+	}
+	for _, d := range devices {
+		// The name may have been given to another device since.
+		if s, ok := last[d.Name]; ok && s.Address == d.Address.Addr().String() {
+			d.last = &s
 		}
 	}
 }
@@ -419,6 +444,8 @@ func (d *device) sample(at time.Time, r *reading, cause string) measure.Sample {
 		for _, q := range p.ports {
 			before[q.index] = q
 		}
+	} else if d.last != nil {
+		s.Restarted = restartedSince(*d.last, r)
 	}
 	for _, p := range r.ports {
 		q, known := before[p.index]
@@ -459,6 +486,16 @@ func since(p, r *reading) (elapsed time.Duration, restarted bool) {
 		return 0, true
 	}
 	return max(uptime-time.Duration(p.uptime)*tick, 0), false
+}
+
+// restartedSince compares with an answer to a previous run. Only the date
+// links them, and it may be wrong after a power cut: an uptime that went back
+// is enough, unless the 497 days may have passed.
+func restartedSince(last measure.Sample, r *reading) bool {
+	before, uptime := time.Duration(last.Uptime)*time.Second, time.Duration(r.uptime)*tick
+	gap := max(r.at.Round(0).Sub(last.At), 0)
+	tolerance := max(10*time.Second, gap/50)
+	return uptime < before && uptime+wholeTurn > before+gap+tolerance
 }
 
 // difference is what a counter gained, or nil if that is uncertain.

@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"github.com/creynal/msp-probe/internal/outbox"
 	"io"
 	"log/slog"
 	"net"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -115,6 +119,26 @@ func TestObserveSynchronizes(t *testing.T) {
 				t.Errorf("without transport:\n%s", s.text())
 			}
 		})
+		// The stop waits in the queue, and tells how long the machine had run.
+		if s, err = store.Open(t.Context(), state, clock); err != nil {
+			t.Fatal(err)
+		}
+		var last outbox.Health
+		if err := s.Update(t.Context(), func(tx *sql.Tx) error {
+			b, err := outbox.Next(t.Context(), tx, s.Probe().UUID, clock(), outbox.MaxEvents)
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal(b.Events[len(b.Events)-1].Data, &last)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if last.Service.StoppedAt == nil || (last.Service.MachineUptime == nil) != (runtime.GOOS != "linux") {
+			t.Errorf("last event: %+v", last.Service)
+		}
 		// Waiting for a person in the API is not a problem of the probe.
 		cfg.Sync.Site = "not-approved-yet"
 		serve(nil, api.Dial, func(s *status) {

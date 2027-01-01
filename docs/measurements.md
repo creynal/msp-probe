@@ -75,7 +75,7 @@ Recorded in the `snmp_metrics` table and sent as `snmp_sample` events. One sampl
 |---|---|
 | `answered` | The device answered. Otherwise `cause`: `timeout`, `refused` (nothing listens on the port), `credentials` (account refused), `permission` (insufficient read access), `file` (unusable secret file), `protocol` (unreadable answer or error), `limit`, `local` |
 | `uptime_s` | Announced uptime. Restarts from zero after 497 days, without this being a restart |
-| `restarted` | The device, or its SNMP agent, has restarted since the previous read |
+| `restarted` | The device, or its SNMP agent, has restarted since the previous read. After a start of the probe, the last saved answer is used: `true` only if `uptime_s` went back and the 497 days cannot explain it |
 | `elapsed_ms` | Duration covered by the counters, according to the clock of the device. Absent on the first read and after a restart |
 | `interfaces` | Interfaces that are up, and those that have just changed state. Loopback excluded |
 | `truncated` | More than 512 interfaces read, or 256 to send |

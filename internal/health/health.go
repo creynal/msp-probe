@@ -50,13 +50,17 @@ type Collector struct {
 
 // Service describes the current or last run.
 type Service struct {
-	Version   string     `json:"version"`
-	StartedAt time.Time  `json:"started_at"`
-	Heartbeat time.Time  `json:"heartbeat_at"`
-	StoppedAt *time.Time `json:"stopped_at"` // absent after a crash
-	Frames    uint64     `json:"frames"`
-	Rejected  uint64     `json:"rejected"`
-	Lost      uint64     `json:"lost"`
+	Version   string    `json:"version"`
+	StartedAt time.Time `json:"started_at"`
+	// MachineUptime, in seconds when the service started, tells a crash of
+	// the service from a restart of the machine. Only sent: nil if unknown,
+	// and when read from the database.
+	MachineUptime *int64     `json:"machine_uptime_at_start_s,omitempty"`
+	Heartbeat     time.Time  `json:"heartbeat_at"`
+	StoppedAt     *time.Time `json:"stopped_at"` // absent after a crash
+	Frames        uint64     `json:"frames"`
+	Rejected      uint64     `json:"rejected"`
+	Lost          uint64     `json:"lost"`
 }
 
 // Listened is a period during which a segment was heard without a long gap.

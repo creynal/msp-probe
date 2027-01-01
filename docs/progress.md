@@ -1028,3 +1028,16 @@ Deletes the service, the program, the configuration, the state, the backups and 
 `probe show-conf` shows the configuration file unchanged, even if it is invalid, then with code 3.
 
 Vet for both targets, all the tests of `cmd/probe` and `internal/service`, also with `-race` for those of this change: passed. **Limits**: tried below a temporary root only, never on a real system. New checks in `lab-p15.sh`, not run.
+
+## Abrupt stops and SNMP restarts (2027-01-01)
+
+The API wants to report abrupt stops. Found on a real probe after a real power cut. Contract change accepted by the API team.
+
+- `restarted` was always `false` on the first SNMP read of a run: the previous one was only in memory. The last saved answer is now read again, for `restarted` only.
+- The last 100 clean stops are no longer sacrificed when space is short. Bounded, because a service that fails at each start stops every 10 s.
+- If the last write fails, the stop is tried again without the results, for 5 s.
+- New optional field `service.machine_uptime_at_start_s`. Measured at the start rather than at each heartbeat: it tells a restart of the machine without using the date.
+
+`make -j2 -k check`: passed, `-race` tests included. The tests of the stops failed before the change, that of `restarted` too, in a copy. Both targets compiled.
+
+**Limits**: not installed on a real probe, labs not run. A device that restarted and already runs longer than before the stop of the probe is not reported. A stop is still not saved if the disk refuses any write, or if a collector does not end within the 30 s of systemd.

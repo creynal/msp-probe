@@ -269,3 +269,32 @@ func TestResultsAreSavedOnce(t *testing.T) {
 		want(1+maxSamples, 1+maxDownloads)
 	})
 }
+
+// What cannot be saved at the end must not take the stop with it.
+func TestStopIsSavedAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHandle()
+		l := newLab(t, only(h), "eth0")
+		write := l.Write
+		l.Write = func(ctx context.Context, b Batch) error {
+			if len(b.Observations) > 0 {
+				<-ctx.Done() // a slow card
+				return ctx.Err()
+			}
+			return write(ctx, b)
+		}
+		l.start()
+		h.frames <- arp(1)
+		synctest.Wait()
+		begin := time.Now()
+		if err := l.stop(); err == nil {
+			t.Error("lost observations not reported")
+		}
+		if d := time.Since(begin); d > stopWithin+stopAloneWithin {
+			t.Errorf("stopped after %s", d)
+		}
+		if len(l.health) == 0 || l.lastHealth().Service.StoppedAt == nil || len(l.lastHealth().Collectors) != 1 {
+			t.Errorf("health = %+v", l.health)
+		}
+	})
+}

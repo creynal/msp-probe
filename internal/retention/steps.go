@@ -136,7 +136,9 @@ func sacrifices() []step {
 		// Only the latest state counts for the API.
 		erase("outbox", "seq", of(outbox.TypeDeviceChanged)+" AND at < ?1 AND seq NOT IN (SELECT max(seq) FROM outbox "+
 			of(outbox.TypeDeviceChanged)+" GROUP BY data ->> 'uuid')", health.LossDeviceState, true, keepDetails),
-		erase("outbox", "seq", of(outbox.TypeHealth)+" AND at < ?1", health.LossHealth, true, keepDetails),
+		// The API takes a stop that it never hears of for a crash.
+		erase("outbox", "seq", of(outbox.TypeHealth)+" AND at < ?1 AND seq NOT IN (SELECT seq FROM outbox "+
+			of(outbox.TypeHealth)+" AND data ->> '$.service.stopped_at' IS NOT NULL ORDER BY seq DESC LIMIT "+itoa(keepStops)+")", health.LossHealth, true, keepDetails),
 		erase("outbox", "seq", of(outbox.TypeSample)+" AND at < ?1", health.LossSample, true, keepDetails),
 		erase("outbox", "seq", of(outbox.TypeThroughput)+" AND at < ?1", health.LossThroughput, true, keepDetails),
 		{true, oldestWindows},
