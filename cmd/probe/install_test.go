@@ -100,7 +100,7 @@ func TestInstallPlace(t *testing.T) {
 	try(false, "", exitConfig, "not found", "--config", "missing.toml")
 	try(true, "", exitConfig, "sync.customer", "--unattended", "--api", "ingest.example.test") // even with a terminal
 	try(false, "", exitConfig, "enrollment key", with("--unattended")...)
-	try(true, "\n\nno\n", exitConfig, "cancelled", with("--config", example)...)
+	try(true, "\nno\n", exitConfig, "cancelled", with("--config", example)...)
 	bad := filepath.Join(t.TempDir(), "bad")
 	if err := os.WriteFile(bad, []byte("tskey-client-synthetic"), 0o600); err != nil {
 		t.Fatal(err)
@@ -144,8 +144,16 @@ func TestInstallPlace(t *testing.T) {
 	try(false, "", exitOK, "local", "--unattended", "--mode", "local")
 	check(config.Sync{}, "")
 	reset()
-	try(true, "\ningest.example.test\nacme\nheadquarters\n\n\n\n\n\n", exitOK, "Customer slug")
+	try(true, "\ningest.example.test\nacme\nheadquarters\n\n\n\n\n", exitOK, keyHint)
 	check(want, key)
+	// A key that waits may have been refused: it can be replaced, or kept.
+	const other = "tskey-auth-synthetic-2"
+	readSecret = func() (string, error) { return other, nil }
+	try(true, "\n", exitOK, "Enter keeps")
+	check(want, other)
+	readSecret = func() (string, error) { return "", nil }
+	try(true, "\n", exitOK, "Enter keeps")
+	check(want, other)
 
 	// Without the rights, it fails before the questions.
 	reset()

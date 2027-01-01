@@ -233,7 +233,7 @@ Optional and **disabled by default**, see [examples/throughput.toml](examples/th
 - **Installation**: `probe install` asks for `host`, `customer` and `site` if the file lacks them, or takes them from `--api`, `--customer` and `--site`. It writes them to the installed configuration only.
 - **Access**: the API recognizes a probe by its Tailscale identity. The certificate and the token are only for an API that asks for one.
 - **Secrets**: never in the TOML. Key and token files must be in mode 0600. systemd credentials are accepted. `check-config` checks the paths, not the files, which are read again on each send: a renewal requires no restart.
-- **Pace**: every 5 min, at a moment specific to each probe. During a failure, attempts are spaced out up to about one hour. Details are in [docs/ingestion.md](docs/ingestion.md).
+- **Pace**: every 5 min, at a moment specific to each probe, except right after the enrollment. During a failure, attempts are spaced out up to about one hour. Details are in [docs/ingestion.md](docs/ingestion.md).
 - **Shutdown**: the last health state stays in the queue and is sent on the next start.
 
 ## Local state

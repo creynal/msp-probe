@@ -283,3 +283,41 @@ func TestRefusedEnrolment(t *testing.T) {
 	_, err = enrol(testKey, 0o600)
 	wantFailure(t, err, health.Denied, health.CauseCredentials, "tag")
 }
+
+// TestEnrol shows the device in the console without waiting for a request,
+// and tells quickly that a person must approve it.
+func TestEnrol(t *testing.T) {
+	control := startControl(t)
+	control.RequireMachineAuth = true
+	dir := t.TempDir()
+	p := newTransport(t, control, dir)
+	if KeyWaiting(dir) {
+		t.Error("key waiting in an empty directory")
+	}
+	putKey(t, dir, testKey, 0o600)
+	if !KeyWaiting(dir) {
+		t.Error("key not seen")
+	}
+	start := time.Now()
+	wantFailure(t, p.Enroll(t.Context()), health.Denied, health.CauseApproval, "approval in the Tailscale console")
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("told after %s", d)
+	}
+	nodes := control.AllNodes()
+	if len(nodes) != 1 || !KeyWaiting(dir) {
+		t.Fatalf("%d devices registered, key waiting: %v", len(nodes), KeyWaiting(dir))
+	}
+	node := nodes[0].Clone()
+	node.MachineAuthorized = true
+	control.UpdateNode(node)
+	var err error
+	for range 20 {
+		if err = p.Enroll(t.Context()); err == nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if err != nil || !Enrolled(dir) || KeyWaiting(dir) {
+		t.Errorf("after the approval: %v, enrolled: %v, key waiting: %v", err, Enrolled(dir), KeyWaiting(dir))
+	}
+}

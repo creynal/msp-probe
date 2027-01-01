@@ -19,6 +19,9 @@ const (
 	sendEvery  = 5 * time.Minute
 	batchPause = time.Second // between the batches of a series
 
+	firstSend     = 15 * time.Second // after an enrolment: the queue has its first events
+	approvalRetry = 45 * time.Second // a technician is waiting in front of the console
+
 	minBackoff     = 30 * time.Second
 	maxBackoff     = time.Hour
 	malformedRetry = time.Hour     // only an update of either side can help
@@ -40,6 +43,11 @@ type Syncer struct {
 	Now    func() time.Time
 	Log    *slog.Logger
 
+	// Enroll joins the private network before the first request. It is only
+	// set for a probe that is not enrolled yet, which does not wait for its
+	// slot: a person must approve it.
+	Enroll func(ctx context.Context) error
+
 	failures     int // in a row
 	refused      *failure
 	refusedWith  [sha256.Size]byte
@@ -50,16 +58,29 @@ type Syncer struct {
 // run, with the same identifiers.
 func (s *Syncer) Run(ctx context.Context, sink Sink) {
 	reported := ""
-	wait := s.untilSlot()
+	wait, enroll := s.untilSlot(), s.Enroll
+	if enroll != nil {
+		wait = 0
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		sent, err := s.series(ctx)
+		var sent bool
+		var err error
+		if enroll == nil {
+			sent, err = s.series(ctx)
+		} else if err = enroll(ctx); err != nil {
+			err = (&client{}).unreachable(err)
+		}
 		if ctx.Err() != nil {
 			return
+		}
+		if err == nil && enroll != nil {
+			s.failures, enroll, wait = 0, nil, firstSend
+			continue
 		}
 		if err == nil {
 			s.failures = 0
@@ -110,6 +131,8 @@ func (s *Syncer) delay(f *failure) time.Duration {
 		return spread(malformedRetry)
 	case f.retryAfter > 0:
 		return spread(f.retryAfter)
+	case f.code == health.CauseApproval: // in the private network: nothing is asked to the API
+		return spread(approvalRetry)
 	}
 	s.failures++
 	d := maxBackoff

@@ -27,7 +27,7 @@ Use a tailnet reserved for the MSP, and another one for tests.
 
 1. In the console, create a **single-use**, non-ephemeral authentication key, with the `tag:probe` tag and a short expiration. An OAuth or API key is refused.
 2. Give it to the [installation script](operations.md#installation-script). By hand: put it in `<state_dir>/enroll.key`, in mode 0600, readable and deletable by the service account.
-3. Start the probe. The first send takes place within 5 min. The key is deleted after success.
+3. Start the probe. With a waiting key, it connects at once and appears in the console under the name `probe-` and the first 8 characters of its identifier. The key is deleted after success.
 
 The identity is then in `<state_dir>/tsnet`. Never copy it to another probe or into an image.
 
@@ -36,7 +36,7 @@ The identity is then in `<state_dir>/tsnet`. Never copy it to another probe or i
 | Probe not enrolled | Deliver a key |
 | Enrollment key unusable or refused | Check mode 0600, then create a new key |
 | Identity revoked or expired | Intended: nothing to do. Otherwise, deliver a new key |
-| Waiting for approval | Approve the machine, or create a pre-approved key |
+| Waiting for approval | Approve the machine, or create a pre-approved key. The probe checks about once a minute |
 | Identity without `tag:probe` as its only tag | Delete the machine, correct the key |
 | API absent from the private network, or not allowed | Check `sync.host`, the API machine and the policy |
 

@@ -137,7 +137,7 @@ func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
 			return nil, failure(health.Partial, health.CauseLocal, "cannot start the private transport", err)
 		}
 	}
-	status, err := t.server.Up(ctx)
+	status, err := t.wait(ctx)
 	if err != nil {
 		return nil, t.explain(err, key != "", enrolled)
 	}
@@ -158,6 +158,46 @@ func (t *Transport) up(ctx context.Context) (*ipnstate.Status, error) {
 		}
 	}
 	return status, nil
+}
+
+// wait returns when the node is connected, or as soon as a person must approve
+// it: tsnet would say nothing before the deadline.
+func (t *Transport) wait(ctx context.Context) (*ipnstate.Status, error) {
+	client, err := t.server.LocalClient()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	go func() {
+		defer close(done)
+		for seen := 0; seen < 2; { // not a passing state
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+			}
+			if s, err := client.StatusWithoutPeers(ctx); err == nil && s.BackendState == ipn.NeedsMachineAuth.String() {
+				seen++
+			} else {
+				seen = 0
+			}
+		}
+		cancel()
+	}()
+	return t.server.Up(ctx)
+}
+
+// Enroll registers the node with the waiting key, without any request to the
+// API: the device appears at once in the console.
+func (t *Transport) Enroll(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, upFor)
+	defer cancel()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, err := t.up(ctx)
+	return err
 }
 
 func (t *Transport) start(ctx context.Context, dir, key string) error {
@@ -247,6 +287,12 @@ func ParseKey(text string) (string, error) {
 		return "", errors.New("expected a \"tskey-auth-…\" key")
 	}
 	return key, nil
+}
+
+// KeyWaiting reports whether an enrolment key was delivered and not used yet.
+func KeyWaiting(stateDir string) bool {
+	_, err := os.Lstat(filepath.Join(stateDir, KeyFile))
+	return err == nil
 }
 
 // Enrolled reports whether the node of this state directory was accepted once.

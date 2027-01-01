@@ -35,6 +35,8 @@ var (
 	readSecret                = readHidden
 )
 
+const keyHint = "Get a Tailscale Auth Key from your Tailscale console (Settings/Keys)\n"
+
 const installUsage = `Usage: probe install [--config <file>] [options]
 
 Sets up the account, the directories, the configuration and the systemd
@@ -138,6 +140,12 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 			return lines.ReadString('\n')
 		}
 	}
+	// Before the questions, so that the technician has the time to create it.
+	stateDir := filepath.Join(root, service.StateDir)
+	if installed, err := config.Parse(document); request.Ask != nil && (systemErr == nil || *dryRun) && *keyPath == "" && os.Getenv(keyVariable) == "" &&
+		given["mode"] != config.ModeLocal && !(err == nil && installed.Mode == config.ModeLocal && given["mode"] == "") && !tailnet.Enrolled(stateDir) {
+		fmt.Fprint(stderr, keyHint+"\n")
+	}
 	document, settings, err := config.Complete(document, request)
 	if err != nil && systemErr != nil && errors.Is(err, systemErr) {
 		return fail(systemErr)
@@ -161,15 +169,15 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 		}
 		_, waitingErr := os.Lstat(filepath.Join(root, keyFile))
 		switch {
-		case tailnet.Enrolled(filepath.Join(root, service.StateDir)):
+		case tailnet.Enrolled(stateDir):
 			if key != "" {
 				key, keyNote = "", "Probe already enrolled: the enrollment key is ignored.\n"
 			}
-		case key != "" || waitingErr == nil:
+		case key != "" || waitingErr == nil && request.Ask == nil:
 		case errors.Is(waitingErr, fs.ErrPermission): // dry run without the rights
 			keyNote = "Enrollment: unknown without root.\n"
 		case request.Ask != nil:
-			if key, err = askKey(stderr); err != nil {
+			if key, err = askKey(stderr, waitingErr == nil); err != nil {
 				return refuse("enrollment key: %v", err)
 			}
 		case *unattended:
@@ -251,13 +259,22 @@ func givenKey(path string) (string, error) {
 	return tailnet.ParseKey(text)
 }
 
-func askKey(stderr io.Writer) (string, error) {
+// askKey returns "" to keep a key delivered before, which may also have been
+// refused since.
+func askKey(stderr io.Writer, waiting bool) (string, error) {
+	question := "Tailscale enrollment key, single-use (not shown): "
+	if waiting {
+		question = "Tailscale enrollment key, single-use (not shown). Enter keeps the one already delivered: "
+	}
 	for range 3 {
-		fmt.Fprint(stderr, "Tailscale enrollment key, single-use (not shown): ")
+		fmt.Fprint(stderr, question)
 		text, err := readSecret()
 		fmt.Fprintln(stderr)
 		if err != nil {
 			return "", err
+		}
+		if waiting && strings.TrimSpace(text) == "" {
+			return "", nil
 		}
 		key, err := tailnet.ParseKey(text)
 		if err == nil {

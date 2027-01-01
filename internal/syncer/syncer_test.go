@@ -671,3 +671,41 @@ func TestCredentialFiles(t *testing.T) {
 		t.Errorf("systemd credential: %v", err)
 	}
 }
+
+// TestFirstContact does not wait for the slot while the probe must enrol.
+func TestFirstContact(t *testing.T) {
+	simulate(t, false, func(f *fixture) {
+		f.stop()
+		var calls atomic.Int32
+		var approved atomic.Bool
+		f.syncer.Enroll = func(context.Context) error {
+			if calls.Add(1); approved.Load() {
+				return nil
+			}
+			return &TransportError{State: health.Denied, Code: health.CauseApproval, Cause: "waiting in the console"}
+		}
+		f.fill(1, 1)
+		f.start()
+		f.wait(time.Second)
+		f.want(1, 0, report{health.Denied, "approval: waiting in the console"})
+		if n := calls.Load(); n != 1 {
+			t.Errorf("%d attempts at once", n)
+		}
+		// A person is at work: no growing delay.
+		f.wait(20 * time.Minute)
+		if n := calls.Load(); n < 20 || n > 45 {
+			t.Errorf("%d attempts in 20 min", n)
+		}
+		approved.Store(true)
+		f.wait(time.Minute + firstSend + 2*time.Second)
+		f.want(0, 0, healthy)
+		// Then the normal pace, without enrolling again.
+		before := calls.Load()
+		f.fill(1, 1)
+		f.wait(sendEvery + 2*time.Second)
+		f.want(0, 0, healthy)
+		if calls.Load() != before {
+			t.Error("enrolled again")
+		}
+	})
+}

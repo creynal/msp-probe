@@ -1007,3 +1007,16 @@ Vet for both targets, all the tests of `cmd/probe`, `deploy`, `internal/config` 
 `probe status` ends with `Do not forget to approve the device in the tailnet!` and the address of the console, if Tailscale waits for this approval, or if an enrollment key was not used yet. `install.sh` shows the status last, hence the reminder too. Nothing in `local` mode, once enrolled, or if the key was refused. `--json` and the exit codes do not change.
 
 Vet for both targets, all the tests of `cmd/probe` and `deploy`: passed. The new test failed before the change. With `-race`: only the tests related to this change, passed. **Limit**: whether the key is pre-approved is unknown before the first attempt: the reminder may then be unnecessary.
+
+## First connection at once, approvals at the end of the installation (2027-01-01)
+
+Trial of `0.1.0-rc3` on AMD64 at AWS: installed, but the reminder asked to approve a device that Tailscale did not know yet, since the first send could wait 5 minutes. Choices of the maintainer:
+
+- With a waiting key, the service enrolls as soon as it starts, without any request to the API. First send about 15 s after the enrollment. While Tailscale waits for the approval, one attempt about every minute. An enrolled probe keeps its slot.
+- `install.sh` ends with `Installation OK` and the approvals to give, instead of the whole status (`probe status --first-contact`). The MSP console is at the address of the API, port 8443. A refused key gives code 3.
+- The former reminder is removed from `probe status`. The disk space is no longer asked for, the option and the key of the file remain. A hint about the Tailscale key precedes the questions.
+- In a terminal, a key already delivered but not used can be replaced: it may have been refused.
+
+`make -j2 -k check`: passed, `-race` tests included, except the new test of `internal/syncer`, whose own variables were shared without protection. Corrected, then all of this package passed again with `-race`. The enrollment and its approval are tested with a local coordination server.
+
+**Limits**: not tried with the real Tailscale console, nor in a real installation. Labs not run again.

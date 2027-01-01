@@ -26,7 +26,7 @@ const fakeProbe = `#!/bin/bash
 echo "probe $*" >>"$PROBE_ROOT/log"
 case $1 in
 version) echo "probe %[1]s" ;;
-status) exit 4 ;;
+status) echo "Installation OK"; [[ ! -e $PROBE_ROOT/refused ]] || exit 4 ;;
 install)
 	[[ ${PROBE_AUTH_KEY:-} != tskey-auth-synthetic ]] || echo "key received" >>"$PROBE_ROOT/log"
 	[[ " $* " != *" refused "* ]] || exit 3
@@ -173,12 +173,15 @@ func TestInstallScript(t *testing.T) {
 	}
 
 	calls := m.run(0, "not synchronized", []string{"PROBE_AUTH_KEY=tskey-auth-synthetic", "FAKE_CLOCK=no"}, "--unattended", "--customer=acme", "--site", "head office")
-	contains(calls, "releases/download/v1.2.3/probe-1.2.3.tar.gz", "probe install --unattended --customer acme --site head office\n", "key received", "rmm restart", "probe status")
+	contains(calls, "releases/download/v1.2.3/probe-1.2.3.tar.gz", "probe install --unattended --customer acme --site head office\n", "key received", "rmm restart", "probe status --first-contact")
 	// Run again: nothing to do, the service is not disturbed.
 	if calls := m.run(0, "already up to date", nil, "--unattended"); strings.Contains(calls, "rmm") {
 		t.Errorf("run again: %s", calls)
 	}
 	contains(m.run(0, "starting", nil, "--unattended", "--customer", "other"), "rmm restart")
+	m.write("refused", "")
+	m.run(3, "", nil, "--unattended")
+	os.Remove(filepath.Join(m.root, "refused"))
 	m.write("rmm-fails", "3")
 	m.run(3, "starting", nil, "--unattended", "--customer", "third")
 
@@ -216,7 +219,7 @@ func TestInstallScriptArchitecture(t *testing.T) {
 	t.Parallel()
 	for machine, arch := range map[string]string{"Linux x86_64": "amd64", "Linux aarch64": "arm64"} {
 		m := newMachine(t)
-		m.run(0, "done", []string{"FAKE_MACHINE=" + machine}, "--unattended")
+		m.run(0, "Installation OK", []string{"FAKE_MACHINE=" + machine}, "--unattended")
 		got, err := os.ReadFile(filepath.Join(m.root, "usr/local/bin/probe"))
 		if err != nil || !strings.Contains(string(got), "# build 1.2.3 "+arch+"\n") {
 			t.Errorf("%s: %v, installed %.40q, want %s", machine, err, got, arch)

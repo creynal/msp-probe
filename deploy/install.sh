@@ -150,11 +150,12 @@ main() {
 	if [[ $(fingerprint) == "$before" ]] && systemctl is-active --quiet probe.service; then
 		say "already up to date"
 	else
-		say "starting the service"
+		say "starting the service, then waiting for its first connection (up to 2 min)"
 		"$rmm" restart </dev/null 8>&- || exit 3
 	fi
-	say "done. To see this state again: sudo probe status"
-	"$bin" status # last: it may end with a reminder for the technician
+	# Nothing after it: what a person must approve is the last thing shown.
+	echo
+	"$bin" status --first-contact || exit 3
 	exit 0
 }
 

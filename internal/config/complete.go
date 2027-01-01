@@ -48,6 +48,7 @@ type siteSetting struct {
 	key, question, expected string
 	parse                   func(string) (any, bool) // string, int64 or []any, as TOML decodes them
 	optional                bool                     // Parse has a default
+	silent                  bool                     // never asked
 	origin                  string                   // of the proposed value
 	propose                 func(d Detector, interfaces []string) string
 	correct                 func(string) string // proposes a valid value instead of a wrong answer
@@ -143,12 +144,12 @@ var siteSettings = []siteSetting{
 			return list(func(v string) bool { var t Target; return t.UnmarshalText([]byte(v)) == nil })(v)
 		},
 		optional: true, origin: fromDefault, propose: fixed("none")},
-	{key: "storage.max_megabytes", question: "Disk space of the probe, in megabytes", expected: fmt.Sprintf("a number from %d to %d", minMegabytes, maxMegabytes),
+	{key: "storage.max_megabytes", expected: fmt.Sprintf("a number from %d to %d", minMegabytes, maxMegabytes),
 		parse: func(v string) (any, bool) {
 			n, err := strconv.ParseInt(v, 10, 64)
 			return n, err == nil && n >= minMegabytes && n <= maxMegabytes
 		},
-		optional: true, origin: fromDefault, propose: fixed(strconv.Itoa(defaultMegabytes))},
+		optional: true, silent: true, origin: fromDefault, propose: fixed(strconv.Itoa(defaultMegabytes))},
 }
 
 var accents = strings.NewReplacer("à", "a", "â", "a", "ä", "a", "ç", "c", "é", "e", "è", "e", "ê", "e", "ë", "e",
@@ -239,7 +240,7 @@ func Complete(data []byte, r Request) ([]byte, []Setting, error) {
 		case "inventory.interfaces":
 			interfaces = splitList(display(value))
 		}
-		if source == fromFile || s.optional && source == fromDefault && r.Ask == nil {
+		if source == fromFile || s.optional && source == fromDefault && (r.Ask == nil || s.silent) {
 			continue
 		}
 		table[name] = value
@@ -282,7 +283,7 @@ func (s siteSetting) find(r Request, interfaces []string) (value any, source str
 	if s.propose != nil {
 		proposed = s.propose(r.Detect, interfaces)
 	}
-	for prefix := ""; r.Ask != nil; {
+	for prefix := ""; r.Ask != nil && !s.silent; {
 		question := fmt.Sprintf("%s%s (%s): ", prefix, s.question, s.expected)
 		if proposed != "" {
 			question = fmt.Sprintf("%s%s [%s]: ", prefix, s.question, proposed)

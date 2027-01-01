@@ -8,7 +8,7 @@ The client is `internal/syncer`. A reference receiver and a fake HTTPS server ar
 
 `POST /v1/probe/batches` over HTTPS, `Content-Type: application/json`, `Content-Encoding: gzip`, one batch per request, port 443. TLS 1.2 at minimum. Only through the private network, see [tailnet.md](tailnet.md).
 
-- **Frequency**: every 5 min, with an offset specific to each probe. If events remain, the next batches follow at one-second intervals.
+- **Frequency**: every 5 min, with an offset specific to each probe. Exception: the first request follows the enrollment by about 15 s, so that a person can approve the probe at once. If events remain, the next batches follow at one-second intervals.
 - **Size**: at most 500 events and 1 MiB of data before compression. A single larger event forms its own batch. The API should accept 2 MiB uncompressed.
 - **Access**: the Tailscale identity of the connection, without a certificate or token. See "Access and identity".
 - **Identity**: `probe_uuid` designates the probe, `customer` and `site` say where it is.

@@ -277,17 +277,23 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { downloader.Run(ctx, sink) })
 	}
 	if cfg.Mode == config.ModeSync {
+		var enroll func(context.Context) error
 		if dial == nil {
-			id := s.Probe().UUID.String()
-			transport := &tailnet.Transport{StateDir: cfg.Storage.StateDir, Hostname: "probe-" + id[:8], Log: log}
+			transport := &tailnet.Transport{StateDir: cfg.Storage.StateDir, Hostname: nodeName(s.Probe().UUID.String()), Log: log}
 			defer transport.Close()
 			dial = transport.Dial
+			if dir := cfg.Storage.StateDir; tailnet.KeyWaiting(dir) && !tailnet.Enrolled(dir) {
+				enroll = transport.Enroll
+			}
 		}
-		transmission := syncer.Syncer{Access: syncer.Access(cfg.Sync), Probe: s.Probe().UUID, Dial: dial, Update: s.Update, Now: clock, Log: log}
+		transmission := syncer.Syncer{Access: syncer.Access(cfg.Sync), Probe: s.Probe().UUID, Dial: dial, Enroll: enroll, Update: s.Update, Now: clock, Log: log}
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { transmission.Run(ctx, sink) })
 	}
 	return listener.Run(ctx)
 }
+
+// nodeName is the name of a probe in the consoles.
+func nodeName(id string) string { return "probe-" + id[:8] }
 
 // save is the only way to persist results. The queue is not fed in local
 // mode, where nobody would ever empty it: a snapshot makes up for it later.

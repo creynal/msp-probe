@@ -12,8 +12,6 @@ import (
 	"io"
 	"maps"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -26,15 +24,18 @@ import (
 	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/retention"
 	"github.com/creynal/msp-probe/internal/store"
-	"github.com/creynal/msp-probe/internal/tailnet"
 )
 
-const statusUsage = `Usage: probe status [--json] [--config <file>]
+const statusUsage = `Usage: probe status [--json | --first-contact] [--config <file>]
 
 Shows the health of the service, the coverage and the age of the data,
 read-only. Exit code 0 if everything is healthy, 4 if a problem is reported.
 A probe without a problem that waits for its approval in the API only shows
 this, with its customer and site. --json always gives everything.
+
+--first-contact is for the end of an installation: it waits for the first
+connection to the private network, at most 90 s, and only says what a person
+must approve. Exit code 4 if the probe cannot connect without a correction.
 Default configuration: ` + defaultConfigPath + `
 `
 
@@ -94,19 +95,33 @@ type syncStatus struct {
 	waiting bool          // for a person, see the cause of the collector
 
 	customer, site string // to be approved
-	tailnet        bool   // the device may wait for its approval in the tailnet
 }
 
 func runStatus(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("status", flag.ContinueOnError)
 	path := flags.String("config", defaultConfigPath, "")
 	asJSON := flags.Bool("json", false, "")
+	first := flags.Bool("first-contact", false, "")
 	if code, done := parseFlags(flags, args, statusUsage, stdout, stderr); done {
 		return code
 	}
 	cfg, err := config.Load(*path)
 	if err != nil {
 		return configError(stderr, *path, err)
+	}
+	if *first {
+		if *asJSON {
+			return usageError(stderr, "status: --json and --first-contact are mutually exclusive")
+		}
+		text, code, err := firstContact(cfg, func() (*status, error) { return readStatus(context.Background(), cfg) })
+		if err != nil {
+			fmt.Fprintf(stderr, "probe: status unavailable: %v\n", err)
+			return exitFailure
+		}
+		if written := output(stdout, stderr, text); written != exitOK {
+			return written
+		}
+		return code
 	}
 	s, err := readStatus(context.Background(), cfg)
 	if err != nil {
@@ -128,6 +143,48 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	return exitDegraded
+}
+
+const (
+	contactTimeout = 90 * time.Second
+	// The console of the MSP is next to the API, on another port.
+	consolePort = "8443"
+)
+
+// firstContact waits for the first result of the transmission and tells the
+// technician what remains to be done, nothing else.
+func firstContact(cfg config.Config, read func() (*status, error)) (text string, code int, err error) {
+	const ok = "Installation OK\n"
+	if cfg.Mode != config.ModeSync {
+		return ok, exitOK, nil
+	}
+	for end := time.Now().Add(contactTimeout); ; time.Sleep(time.Second) {
+		s, err := read()
+		if err != nil {
+			return "", exitFailure, err
+		}
+		var c health.Collector
+		if i := slices.IndexFunc(s.Collectors, func(c health.Collector) bool { return c.Name == health.Sync }); i >= 0 {
+			c = s.Collectors[i]
+		}
+		known := c.State == health.Pending && c.Cause == "" && c.LastSuccess != nil // before a restart
+		if c.State == health.Pending && c.Cause == "" && !known && time.Now().Before(end) {
+			continue
+		}
+		name := nodeName(s.ProbeUUID)
+		approve := fmt.Sprintf("lease approve the probe %s in the MSP console : https://%s:%s\n", name, cfg.Sync.Host, consolePort)
+		switch {
+		case c.State == health.Healthy || known:
+			return ok, exitOK, nil
+		case c.State == health.Denied && c.Cause == health.CauseApproval:
+			return ok + "\nPlease approve the probe " + name + " in the Tailscale console\nNext, p" + approve, exitOK, nil
+		case c.State == health.Pending && c.Cause == health.CauseApproval:
+			return ok + "\nP" + approve, exitOK, nil
+		case c.State == health.Denied:
+			return fmt.Sprintf("Installed, but the probe cannot connect: %s.\nCorrect the cause, for example with a new Tailscale key, then run the installation again.\n", cmp.Or(c.Message, c.Cause)), exitDegraded, nil
+		}
+		return ok + fmt.Sprintf("\nWarning: %s. The probe tries again by itself. To follow it: sudo probe status\n", cmp.Or(c.Message, c.Cause, "no first contact yet")), exitOK, nil
+	}
 }
 
 func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
@@ -282,10 +339,6 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 		c := s.Collectors[len(s.Collectors)-1]
 		s.Sync.customer, s.Sync.site = cfg.Sync.Customer, cfg.Sync.Site
 		s.Sync.Last, s.Sync.waiting = c.LastSuccess, c.State == health.Pending && c.Cause == health.CauseApproval
-		// Before the first attempt, a key not used yet announces an enrolment.
-		_, err := os.Stat(filepath.Join(cfg.Storage.StateDir, tailnet.KeyFile))
-		s.Sync.tailnet = c.State == health.Denied && c.Cause == health.CauseApproval ||
-			c.State == health.Pending && err == nil && !tailnet.Enrolled(cfg.Storage.StateDir)
 	}
 }
 
@@ -509,15 +562,8 @@ func (s *status) text() string {
 	default:
 		line("Sync: last success %s ago, %d events pending", age(s.GeneratedAt, *s.Sync.Last), q.Pending)
 	}
-	if s.Sync.tailnet {
-		b.WriteString("\n" + tailnetReminder)
-	}
 	return b.String()
 }
-
-const tailnetReminder = `Do not forget to approve the device in the tailnet!
-https://login.tailscale.com/admin/machines
-`
 
 func age(now, then time.Time) string {
 	d := now.Sub(then).Truncate(time.Second)

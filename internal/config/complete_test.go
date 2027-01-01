@@ -177,7 +177,7 @@ func TestCompleteQuestions(t *testing.T) {
 	}
 	// Enter accepts the default, and a wrong slug is corrected.
 	text, settings, err := Complete(nil, Request{Given: map[string]string{"sync.customer": "acme"}, Detect: lan,
-		Ask: answer("", "https://ingest.example.test", " ingest.example.test ", "Siège  Général", "", "", "", "192.168.7.9", "")})
+		Ask: answer("", "https://ingest.example.test", " ingest.example.test ", "Siège  Général", "", "", "", "192.168.7.9")})
 	cfg, parseErr := Parse(text)
 	if err != nil || parseErr != nil {
 		t.Fatalf("%v, %v, questions %q", err, parseErr, asked)
@@ -185,10 +185,10 @@ func TestCompleteQuestions(t *testing.T) {
 	if cfg.Sync != (Sync{Host: "ingest.example.test", Customer: "acme", Site: "siege-general"}) || cfg.Inventory.Exclusions[0].String() != "192.168.7.9/32" {
 		t.Errorf("%+v", cfg)
 	}
-	if len(asked) != 9 || !strings.Contains(asked[0], "[sync]") || !strings.Contains(asked[2], "Not valid") || !strings.Contains(asked[4], "[siege-general]") || !strings.Contains(asked[5], "[enp3s0]") || !strings.Contains(asked[6], "[192.168.7.0/24]") {
+	if len(asked) != 8 || !strings.Contains(asked[0], "[sync]") || !strings.Contains(asked[2], "Not valid") || !strings.Contains(asked[4], "[siege-general]") || !strings.Contains(asked[5], "[enp3s0]") || !strings.Contains(asked[6], "[192.168.7.0/24]") {
 		t.Errorf("questions = %q", asked)
 	}
-	if s := sources(settings); s["sync.site"] != "siege-general < answer" || s["inventory.interfaces"] != "enp3s0 < detected" {
+	if s := sources(settings); s["sync.site"] != "siege-general < answer" || s["inventory.interfaces"] != "enp3s0 < detected" || s["storage.max_megabytes"] != "500 < default" {
 		t.Errorf("settings = %v", s)
 	}
 	// Everything answered was recorded: nothing left to ask.

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/creynal/msp-probe/internal/config"
@@ -18,7 +19,6 @@ import (
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/measure"
 	"github.com/creynal/msp-probe/internal/store"
-	"github.com/creynal/msp-probe/internal/tailnet"
 )
 
 func TestStatusLinks(t *testing.T) {
@@ -279,46 +279,58 @@ func TestWaitingForApproval(t *testing.T) {
 	}
 }
 
-// The reminder is for a device that a person may still have to approve.
-func TestTailnetReminder(t *testing.T) {
-	now := time.Now()
+func TestFirstContact(t *testing.T) {
+	const (
+		tailscale = "Please approve the probe probe-1a2b3c4d in the Tailscale console\n"
+		msp       = "lease approve the probe probe-1a2b3c4d in the MSP console : https://ingest.example.test:8443\n"
+	)
+	cfg := config.Config{Mode: config.ModeSync, Sync: config.Sync{Host: "ingest.example.test"}}
 	for _, tt := range []struct {
-		name          string
-		mode          string
-		key, enrolled bool
-		sync          health.Collector
-		want          bool
+		name string
+		mode string
+		sync health.Collector
+		code int
+		want string
 	}{
-		{"just installed", config.ModeSync, true, false, health.Collector{}, true},
-		{"waiting in the console", config.ModeSync, true, false, health.Collector{State: health.Denied, Cause: health.CauseApproval}, true},
-		{"approval withdrawn", config.ModeSync, false, true, health.Collector{State: health.Denied, Cause: health.CauseApproval}, true},
-		{"key refused", config.ModeSync, true, false, health.Collector{State: health.Denied, Cause: health.CauseCredentials}, false},
-		{"no key", config.ModeSync, false, false, health.Collector{}, false},
-		{"enrolled", config.ModeSync, false, true, health.Collector{}, false},
-		{"waiting in the API", config.ModeSync, false, true, health.Collector{State: health.Pending, Cause: health.CauseApproval}, false},
-		{"local", config.ModeLocal, true, false, health.Collector{}, false},
+		{"Tailscale", config.ModeSync, health.Collector{State: health.Denied, Cause: health.CauseApproval}, exitOK, "Installation OK\n\n" + tailscale + "Next, p" + msp},
+		{"API", config.ModeSync, health.Collector{State: health.Pending, Cause: health.CauseApproval}, exitOK, "Installation OK\n\nP" + msp},
+		{"approved", config.ModeSync, health.Collector{State: health.Healthy}, exitOK, "Installation OK\n"},
+		{"local", config.ModeLocal, health.Collector{}, exitOK, "Installation OK\n"},
+		{"no Internet", config.ModeSync, health.Collector{State: health.Unreachable, Cause: health.CauseTimeout, Message: "no answer"}, exitOK, "Installation OK\n\nWarning: no answer. The probe tries again by itself. To follow it: sudo probe status\n"},
+		{"nothing yet", config.ModeSync, health.Collector{}, exitOK, "Installation OK\n\nWarning: no first contact yet. The probe tries again by itself. To follow it: sudo probe status\n"},
+		{"key refused", config.ModeSync, health.Collector{State: health.Denied, Cause: health.CauseCredentials, Message: "enrollment key refused"}, exitDegraded, "Installed, but the probe cannot connect: enrollment key refused.\nCorrect the cause, for example with a new Tailscale key, then run the installation again.\n"},
 	} {
-		dir := t.TempDir()
-		if err := os.Mkdir(filepath.Join(dir, "tsnet"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		for name, present := range map[string]bool{tailnet.KeyFile: tt.key, "tsnet/enrolled": tt.enrolled} {
-			if present {
-				if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
-					t.Fatal(err)
+		synctest.Test(t, func(t *testing.T) {
+			cfg := cfg
+			cfg.Mode = tt.mode
+			reads, start := 0, time.Now()
+			text, code, err := firstContact(cfg, func() (*status, error) {
+				s := &status{ProbeUUID: "1a2b3c4d-0000-4000-8000-000000000000", Collectors: []health.Collector{{Name: "capture:eth0", State: health.Healthy}}}
+				c := health.Collector{State: health.Pending}
+				if reads++; reads > 3 && tt.sync.State != "" {
+					c = tt.sync // not known at once
 				}
+				c.Name = health.Sync
+				s.Collectors = append(s.Collectors, c)
+				return s, nil
+			})
+			if err != nil || code != tt.code || text != tt.want {
+				t.Errorf("%s: code %d, %v\n%s\nwant %d\n%s", tt.name, code, err, text, tt.code, tt.want)
 			}
-		}
-		known := map[string]health.Collector{}
-		if tt.sync.State != "" {
-			tt.sync.Name, tt.sync.Since = health.Sync, now
-			known[health.Sync] = tt.sync
-		}
-		s := &status{GeneratedAt: now, Running: true, Service: &health.Service{StartedAt: now.Add(-time.Minute), Heartbeat: now}}
-		s.judgeCollectors(config.Config{Mode: tt.mode, Storage: config.Storage{StateDir: dir}}, known)
-		s.Healthy = len(s.Problems) == 0
-		if got := strings.HasSuffix(s.text(), "\n"+tailnetReminder); got != tt.want {
-			t.Errorf("%s: reminder %v, want %v in\n%s", tt.name, got, tt.want, s.text())
-		}
+			if d := time.Since(start); d > contactTimeout+2*time.Second || tt.name == "nothing yet" && d < contactTimeout {
+				t.Errorf("%s: waited %s", tt.name, d)
+			}
+		})
+	}
+}
+
+// An upgraded probe waits for its slot: its approvals are known.
+func TestFirstContactAfterUpgrade(t *testing.T) {
+	now := time.Now()
+	text, code, err := firstContact(config.Config{Mode: config.ModeSync}, func() (*status, error) {
+		return &status{ProbeUUID: "1a2b3c4d", Collectors: []health.Collector{{Name: health.Sync, State: health.Pending, LastSuccess: &now}}}, nil
+	})
+	if text != "Installation OK\n" || code != exitOK || err != nil || time.Since(now) > time.Second {
+		t.Errorf("%q, code %d, %v after %s", text, code, err, time.Since(now))
 	}
 }

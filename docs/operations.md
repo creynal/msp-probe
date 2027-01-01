@@ -41,7 +41,7 @@ The log is in journald: `journalctl -u probe.service`.
 
 ## Installation script
 
-`install.sh` checks the machine, obtains the archive, verifies its checksum, installs or upgrades, starts the service and waits for a heartbeat. Running it again changes nothing if everything is already in place.
+`install.sh` checks the machine, obtains the archive, verifies its checksum, installs or upgrades, starts the service, waits for a heartbeat, then for the first connection to the private network. Running it again changes nothing if everything is already in place.
 
 For a technician, in a terminal:
 
@@ -80,7 +80,16 @@ PROBE_AUTH_KEY=<key> ./install.sh --unattended --archive probe-1.0.0.tar.gz \
 | 0 | Succeeded, even if the probe still waits for its approval |
 | 1 | Upgrade failed, previous version in service |
 | 2 | Refused, nothing installed. In a terminal, an upgrade may already be done: only the new settings are then refused |
-| 3 | Action required on the machine |
+| 3 | Action required on the machine, for example a refused enrollment key |
+
+At the end, the script only shows `Installation OK` and what a person must still approve, in this order:
+
+```
+Please approve the probe probe-1a2b3c4d in the Tailscale console
+Next, please approve the probe probe-1a2b3c4d in the MSP console : https://ingest.example.ts.net:8443
+```
+
+With a pre-approved key, only the MSP console remains. If nothing answers within 90 s, a warning gives the cause, with code 0: the probe tries again by itself. **The address of the MSP console is that of the API, on port 8443**: it is not checked, and the browser of the technician must have access to this tailnet. The probe itself never connects to it. `probe status --first-contact` gives the same text again.
 
 The checksum in the script detects a damaged archive, not a compromised GitHub account. The RMM therefore uses a copy verified as described in "Archive".
 
