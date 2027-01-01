@@ -17,6 +17,10 @@ import (
 const (
 	keepHistory = 7 * 24 * time.Hour
 	keepDevices = 30 * 24 * time.Hour
+	// keepPrivate is for the devices known only by private MAC addresses,
+	// which often change. Longer than most absences: a phone that comes back
+	// later is announced as new.
+	keepPrivate = 14 * 24 * time.Hour
 	// keepDetails is the age after which pending measures lose precision, and
 	// local copies are erased, when space is short.
 	keepDetails = 24 * time.Hour

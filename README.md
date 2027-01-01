@@ -299,7 +299,8 @@ The size of the state directory is bounded by `storage.max_megabytes`, of which 
 
 - local measurements and events rejected by the API, after 7 days;
 - old values of a name, service or address replaced for more than 7 days;
-- devices absent for 30 days, only if the probe really listened for 5 of the last 7 days. If they come back, they are new. A computer still present in the directory is not forgotten.
+- a private MAC replaced by another one on the same device, after 14 days;
+- devices absent for 30 days, or 14 days if they are known only by private MAC addresses, only if the probe really listened for 5 of the last 7 days. If they come back, they are new. A computer still present in the directory is not forgotten.
 
 An event waiting to be sent never expires.
 
@@ -323,8 +324,8 @@ Identity events (new device, merge) are never erased before they are acknowledge
 
 `probe inventory --table` summarizes it: name, type, vendor, model, IP, MAC and last observation. Recent devices come first, then stale ones, sorted by address. The exact state is only in the JSON. A single IP is shown, preferably IPv4 and not taken over by another device, and a single MAC, the last one seen. Names that are too long are cut and their control characters removed. This format is meant for reading and may change: a script must use `--json`.
 
-- **Matching**: a device is recognized by a strong identifier (for example an AD GUID), otherwise by its MAC address. An IP or a name is never enough. Two known devices are merged only if an observation carrying a strong identifier links them.
-- **`private`**: local MAC address, often random. After rotation, the device appears as new.
+- **Matching**: a device is recognized by a strong identifier (for example an AD GUID), otherwise by its MAC address. An IP or a name is never enough. Two known devices are merged only if an observation carrying a strong identifier links them, or if a private MAC visibly replaced another one (next point).
+- **`private`**: local MAC address, often random. After rotation, the device appears as new. It is merged with the former entry after 30 min if everything agrees: both known only by private MACs, same precise name and at least two services in common announced by the device, same IPv4 address taken within an hour, former MAC silent since, no contradictory model or system, and no other device with this name. A generic name (`iPhone`, `iPad-2`) is never enough. In doubt both entries stay, and the old one is forgotten after 14 days of absence.
 - **`shared`**: network card seen on several devices, for example a docking station. An observation based on the MAC alone goes to the last device identified on it and may therefore be wrongly attributed.
 - **`reassigned`**: the IP has since been used by another device. **`conflict`**: used by another one in the same period.
 - **`attributes`**: the most reliable value, then the most recent, with source, confidence (`low`, `medium`, `high`), rule and date. Contradictory values are in `conflicts`. An absent attribute is unknown.

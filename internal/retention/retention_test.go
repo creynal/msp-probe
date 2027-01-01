@@ -218,6 +218,53 @@ func TestForget(t *testing.T) {
 		})
 	}
 
+	// A private address often changes: what it leaves behind goes sooner.
+	const private, public = "02:11:22:00:00:01", "00:11:22:00:00:01"
+	for name, tt := range map[string]struct {
+		macs     []string
+		account  bool
+		age      time.Duration
+		listened time.Duration
+		want     int
+	}{
+		"private, 13 days":               {[]string{private}, false, 13 * day, 10 * day, 1},
+		"private, 15 days":               {[]string{private}, false, 15 * day, 10 * day, 0},
+		"private, after a long stop":     {[]string{private}, false, 15 * day, day, 1},
+		"two private ones, 15 days":      {[]string{private, "06:11:22:00:00:01"}, false, 15 * day, 10 * day, 0},
+		"public, 15 days":                {[]string{public}, false, 15 * day, 10 * day, 1},
+		"private and public, 15 days":    {[]string{private, public}, false, 15 * day, 10 * day, 1},
+		"private and public, 31 days":    {[]string{private, public}, false, 31 * day, 10 * day, 0},
+		"private and directory, 15 days": {[]string{private}, true, 15 * day, 10 * day, 1},
+		"private and directory, 31 days": {[]string{private}, true, 31 * day, 10 * day, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.update(func(tx *sql.Tx) error {
+				_, err := inventory.Apply(t.Context(), tx, inventory.Observation{Source: "arp", Kind: inventory.Presence,
+					ObservedAt: start, Segment: "eth0", MAC: tt.macs[0]})
+				return err
+			})
+			for _, mac := range tt.macs[1:] {
+				scope := "eth0"
+				if mac == public {
+					scope = ""
+				}
+				f.exec("INSERT INTO device_identifiers (device_id, kind, scope, value, first_seen, last_seen) VALUES (1, 'mac', ?, ?, ?3, ?3)",
+					scope, mac, start.UnixMilli())
+			}
+			f.now = start.Add(tt.age)
+			if tt.account {
+				f.exec("INSERT INTO device_identifiers (device_id, kind, scope, value, first_seen, last_seen) VALUES (1, 'ext:ad_object_guid', '', 'x', 0, 0)")
+				f.exec("INSERT INTO collectors (name, state, cause, since, last_success) VALUES ('directory', 'healthy', '', 0, ?)", f.now.Add(-time.Hour).UnixMilli())
+			}
+			f.listened("eth0", f.now.Add(-tt.listened), f.now)
+			f.purge()
+			if n := f.count("devices"); n != tt.want {
+				t.Errorf("%d devices, want %d", n, tt.want)
+			}
+		})
+	}
+
 	t.Run("merged", func(t *testing.T) {
 		f := newFixture(t)
 		f.seen(start, 1, "192.168.1.10", "")
@@ -230,6 +277,28 @@ func TestForget(t *testing.T) {
 			t.Errorf("%d devices", n)
 		}
 	})
+}
+
+// Changes of private address do not pile up on a device.
+func TestFormerPrivateMAC(t *testing.T) {
+	f := newFixture(t)
+	f.now = start.Add(20 * day)
+	f.exec("INSERT INTO devices (id, uuid, first_seen, last_seen) VALUES (1, 'a', ?, ?)", start.UnixMilli(), f.now.UnixMilli())
+	for _, c := range []struct {
+		scope, mac string
+		last       time.Time
+	}{
+		{"eth0", "02:11:22:00:00:01", start},               // erased
+		{"eth0", "02:11:22:00:00:02", start.Add(10 * day)}, // recent enough
+		{"eth0", "02:11:22:00:00:03", f.now},
+		{"", "00:11:22:00:00:04", start}, // public
+	} {
+		f.exec("INSERT INTO device_identifiers (device_id, kind, scope, value, first_seen, last_seen) VALUES (1, 'mac', ?, ?, 0, ?)", c.scope, c.mac, c.last.UnixMilli())
+	}
+	f.purge()
+	if f.count("device_identifiers") != 3 || f.count("device_identifiers WHERE value = '02:11:22:00:00:01'") != 0 {
+		t.Errorf("%d cards left", f.count("device_identifiers"))
+	}
 }
 
 func TestLevels(t *testing.T) {

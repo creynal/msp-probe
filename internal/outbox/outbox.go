@@ -191,11 +191,11 @@ func (w writer) merged() error {
 		row  int64
 		data DeviceMerged
 	}
-	list, err := collect(w, `SELECT d.id, d.uuid, k.uuid FROM device_sync s
+	list, err := collect(w, `SELECT d.id, d.uuid, k.uuid, coalesce(d.merge_rule, '') FROM device_sync s
 		JOIN devices d ON d.id = s.device_id JOIN devices k ON k.id = d.merged_into ORDER BY d.id`,
 		func(rows *sql.Rows) (p pair, err error) {
 			var gone, kept string
-			if err := rows.Scan(&p.row, &gone, &kept); err != nil {
+			if err := rows.Scan(&p.row, &gone, &kept, &p.data.Rule); err != nil {
 				return p, err
 			}
 			if p.data.Device, err = uuid.Parse(gone); err != nil {

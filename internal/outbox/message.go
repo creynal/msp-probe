@@ -130,6 +130,7 @@ type DeviceNew struct {
 type DeviceMerged struct {
 	Device uuid.UUID `json:"device"` // no longer used
 	Into   uuid.UUID `json:"into"`
+	Rule   string    `json:"rule,omitempty"` // absent for a merge made by an older version
 }
 
 // Health is the state of the probe itself.

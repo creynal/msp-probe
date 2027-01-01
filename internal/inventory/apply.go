@@ -43,8 +43,9 @@ func (o Observation) macIdentifier() (identifier, bool) {
 // Apply records an observation inside the caller's transaction.
 //
 // Strong identifiers win over the MAC address. Two known devices are merged
-// only when an observation carrying a strong identifier links them and
-// nothing contradicts it. IP addresses and names never select a device.
+// when an observation carrying a strong identifier links them and nothing
+// contradicts it, or when a private MAC address visibly replaced another one,
+// see rotated. An IP address or a name alone never selects a device.
 func Apply(ctx context.Context, tx *sql.Tx, raw Observation) (Result, error) {
 	o, err := raw.normalize()
 	if err != nil {
@@ -56,6 +57,9 @@ func Apply(ctx context.Context, tx *sql.Tx, raw Observation) (Result, error) {
 		return Result{}, err
 	}
 	if err := a.record(device); err != nil {
+		return Result{}, err
+	}
+	if device, err = a.rotated(device); err != nil {
 		return Result{}, err
 	}
 	var text string
@@ -168,7 +172,7 @@ func (a applier) link(device, found int64) (int64, error) {
 	if err != nil || len(ids) > 0 {
 		return device, err
 	}
-	return a.merge(device, found)
+	return a.merge(device, found, MergeIdentifier)
 }
 
 // accepts reports whether the observation contradicts no strong identifier.
@@ -205,7 +209,7 @@ func (a applier) externalIDs(device int64) (map[string]string, error) {
 
 // merge keeps the oldest device. The other row remains as a redirection so
 // that its UUID, possibly already transmitted, stays explainable.
-func (a applier) merge(x, y int64) (int64, error) {
+func (a applier) merge(x, y int64, rule string) (int64, error) {
 	kept, gone := min(x, y), max(x, y)
 	for _, step := range []struct {
 		query string
@@ -232,7 +236,8 @@ func (a applier) merge(x, y int64) (int64, error) {
 			last_seen     = coalesce(max(devices.last_seen, g.last_seen), devices.last_seen, g.last_seen),
 			documented_at = coalesce(max(devices.documented_at, g.documented_at), devices.documented_at, g.documented_at)
 			FROM devices AS g WHERE devices.id = ? AND g.id = ?`, []any{kept, gone}},
-		{"UPDATE devices SET merged_into = ? WHERE id = ? OR merged_into = ?", []any{kept, gone, gone}},
+		{"UPDATE devices SET merged_into = ? WHERE merged_into = ?", []any{kept, gone}},
+		{"UPDATE devices SET merged_into = ?, merge_rule = ? WHERE id = ?", []any{kept, rule, gone}},
 	} {
 		if err := a.exec(step.query, step.args...); err != nil {
 			return 0, err

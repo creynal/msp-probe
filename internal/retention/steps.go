@@ -71,6 +71,10 @@ func expired() []step {
 				WHERE i.kind = 'ip' AND i.last_seen < d.last_seen - ?1 AND i.last_seen < ?2`+limited, keepHistory.Milliseconds(), w.before(keepHistory))
 			return n == chunk, err
 		}},
+		// A private MAC address replaced for long by another card does not
+		// come back: without this, each change would lengthen the list.
+		erase("device_identifiers", "id", `AS i WHERE kind = 'mac' AND scope <> '' AND last_seen < ?1 AND EXISTS (SELECT 1 FROM device_identifiers n
+			WHERE n.device_id = i.device_id AND n.kind = 'mac' AND n.last_seen > i.last_seen)`, "", false, keepPrivate),
 		{false, (*work).forget},
 	}
 }
@@ -83,6 +87,8 @@ const listenedEnough = 5 * 24 * time.Hour
 // forget erases the devices absent for long. The next whole inventory tells
 // the API, which decides what to archive. A device with a strong identifier
 // stays, except a computer that a working directory no longer mentions.
+// Only private MAC addresses have a scope: a device without any identifier
+// outside a scope, except its IP addresses, goes sooner.
 func (w *work) forget() (bool, error) {
 	if _, err := w.exec("CREATE TEMP TABLE IF NOT EXISTS gone (id INTEGER PRIMARY KEY)"); err != nil {
 		return false, err
@@ -94,7 +100,8 @@ func (w *work) forget() (bool, error) {
 	n, err := w.exec(`WITH heard AS (SELECT segment, sum(ended_at - max(started_at, ?2)) >= ?3 AS enough
 			FROM listened WHERE ended_at > ?2 AND started_at <= ?4 GROUP BY segment)
 		INSERT INTO temp.gone SELECT id FROM devices d WHERE merged_into IS NULL
-			AND max(coalesce(last_seen, 0), coalesce(documented_at, 0)) < ?1
+			AND max(coalesce(last_seen, 0), coalesce(documented_at, 0)) < iif(
+				EXISTS (SELECT 1 FROM device_identifiers i WHERE i.device_id = d.id AND i.kind <> 'ip' AND i.scope = ''), ?1, ?5)
 			AND NOT EXISTS (SELECT 1 FROM device_identifiers i WHERE i.device_id = d.id AND i.kind NOT IN ('mac', 'ip')
 				AND NOT (i.kind = 'ext:`+inventory.IDDirectory+`' AND EXISTS (SELECT 1 FROM collectors
 					WHERE name = '`+health.Directory+`' AND state = '`+string(health.Healthy)+`' AND last_success BETWEEN ?2 AND ?4)))
@@ -102,7 +109,7 @@ func (w *work) forget() (bool, error) {
 			AND NOT EXISTS (SELECT 1 FROM device_identifiers i WHERE i.device_id = d.id AND i.kind = 'ip'
 				AND i.scope NOT IN (SELECT segment FROM heard))
 			AND NOT EXISTS (SELECT 1 FROM events e JOIN sync_state s WHERE e.device_id = d.id AND e.id > s.last_event)
-		LIMIT `+itoa(size), w.before(keepDevices), w.before(keepHistory), listenedEnough.Milliseconds(), w.now.UnixMilli())
+		LIMIT `+itoa(size), w.before(keepDevices), w.before(keepHistory), listenedEnough.Milliseconds(), w.now.UnixMilli(), w.before(keepPrivate))
 	if err != nil || n == 0 {
 		return false, err
 	}

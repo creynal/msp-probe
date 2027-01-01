@@ -1084,3 +1084,32 @@ Some devices remain unknown after listening, ARP and the names. Choices of the m
 All the parts of `make check` passed, `-race` included, run separately with `cmd/probe` split in three. Both targets compiled. Each of the five decoders fuzzed for 30 s. Deliberate errors introduced in a copy were detected. On a copy of the database of the test probe, with simulated connections: migration done, 10 devices out of 59 contacted in the first round.
 
 **Limits**: no real device was contacted, and neither was an EDR. The rules on web pages come from what is known of the manufacturers, not from answers observed here. SMB and RDP were only tried against simulated answers. ARM64 compiled, not run. An older program refuses the migrated database: a rollback requires the backup.
+
+## Private MAC addresses forgotten sooner (2027-01-01)
+
+The API team reported many stale rows on the test site: 16 of the 25 had a private MAC. Choice of the maintainer: 14 days instead of 30 for these devices. The API team had suggested 7: a phone absent for a week would then come back as new.
+
+- Applies to a device whose only identifiers, apart from its IP addresses, are private MACs. A public MAC or a directory account keeps the previous rule. The probe must still have listened for 5 of the last 7 days.
+- No change to the format of the contract: these devices leave the full inventory sooner, and one that comes back after that has a new UUID and a new `device_new`.
+
+`make -j2 -k check`: passed, `-race` tests included. The new cases failed before the change.
+
+**Limits**: no effect yet on the test site, whose database is 3 days old. Not installed on a probe.
+
+## Merge after a change of private MAC (2027-01-01)
+
+On the test site, a device that is probably part of the box took a new private MAC at each of the four network restarts of the day, hence five entries. The API team left the decision to the probe.
+
+- New rule `private_mac_rotation`, strict because a merge cannot be undone. Criteria in the README. The wait of 30 min is longer than the interval between two writes, so that a former MAC still active is noticed.
+- Entries already left by such changes are merged one after the other, if each followed the previous one.
+- New optional field `rule` in `device_merged`, and new column `merge_rule` (migration). The oldest entry is kept, as before.
+- A former private MAC leaves the device after 14 days. Otherwise the list of cards would grow at each change.
+- Left out: merge without the same address. It would have brought together two Macs of different models. Most Apple devices of the site got another address with their new MAC and stay separate.
+- Left out for now: UPnP and AirPlay identifiers, whose stability is not known, and the DHCP client identifier, often derived from the MAC.
+- `conflict` is unchanged.
+
+`make -j2 -k check`: passed, `-race` tests included. The tests of the merge failed before the change. Both targets compiled.
+
+On a copy of the database of the test probe, with a simulated confirmation of each private MAC: 59 devices become 55, and the four merges concern only this device.
+
+**Limits**: **do not deploy before the go-ahead of the API team**, which accepts `rule` but does not store it yet. Not installed on a probe. Two different devices that meet all the criteria would be merged for good. An older program refuses the migrated database: a rollback requires the backup.

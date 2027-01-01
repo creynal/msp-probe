@@ -479,6 +479,9 @@ func TestMergedDevices(t *testing.T) {
 	link.ExternalIDs = entry.ExternalIDs
 	p.save(link)
 	p.wantTypes("device_merged device_changed")
+	if e := p.next().Events[0]; !strings.Contains(string(e.Data), `"rule":"strong_identifier"`) {
+		t.Errorf("merge = %s", e.Data)
+	}
 	p.send(r)
 	p.check(r)
 

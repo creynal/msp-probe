@@ -1,6 +1,6 @@
 # Ingestion contract, version 1
 
-Revision of 2026-12-31. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
+Revision of 2027-01-01. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
 
 The client is `internal/syncer`. A reference receiver and a fake HTTPS server are used by the tests: `internal/ingesttest`. The receiver knows a single site, refuses unknown JSON fields on purpose, to reveal a field missing from this document, and does not remember former streams. On these points, this document prevails.
 
@@ -67,7 +67,7 @@ A `503` records no event: the data waits on the probe. **A `503` has `Retry-Afte
 |---|---|---|
 | `device_changed` | Full state of a device, which replaces the previous one | On each change |
 | `device_new` | First presence of a device on the LAN | Once per device |
-| `device_merged` | `device` and `into` were the same device | On the merge |
+| `device_merged` | `device` and `into` are considered the same device, for the reason given by `rule` | On the merge |
 | `link_window` | Measurements of a link over a period, see [measurements.md](measurements.md) | Every hour per link, and as soon as its verdict changes. Nothing outside its hours |
 | `snmp_sample` | Read of a configured SNMP device, see [measurements.md](measurements.md#snmp-samples) | Every 5 min per device, by default |
 | `throughput` | Optional throughput test, see [measurements.md](measurements.md#observed-application-throughput) | Once a day per target, by default |
@@ -136,7 +136,7 @@ A device already known locally when sync is enabled arrives through the full inv
       "seq": 43,
       "type": "device_merged",
       "at": "2026-01-02T08:04:40Z",
-      "data": {"device": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "into": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}
+      "data": {"device": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "into": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "rule": "private_mac_rotation"}
     },
     {
       "id": "44444444-4444-4444-8444-444444444444",
@@ -294,6 +294,20 @@ A device already known locally when sync is enabled arrives through the full inv
 
 - `mbit_s` describes a download, not the capacity of the link. **Absent if unknown, never zero**: `cause` says why.
 - Fields, ends and causes: see [measurements.md](measurements.md#observed-application-throughput).
+
+### Merge
+
+- `device` is the entry that disappears, `into` the one that stays: always the one that the probe created first. After a change of private MAC, `device` is therefore the new entry and `into` the former one, which keeps its UUID.
+- `rule`, optional string, says why:
+
+| `rule` | Meaning |
+|---|---|
+| `strong_identifier` | An observation carrying a strong identifier, such as `ad_object_guid`, linked both entries |
+| `private_mac_rotation` | **Deduced, not proven**: a private MAC replaced another one, with the same precise name, at least two announced services in common and the same IPv4 address, taken within an hour after the former MAC fell silent |
+| Absent | Merge made by a version of the probe without this field: `strong_identifier` |
+
+- A later version may add values: treat an unknown one as a deduced merge.
+- A merge is final: the probe never cancels one. The former private MAC stays in `interfaces` until it has been absent for 14 days.
 
 ### State of a device
 

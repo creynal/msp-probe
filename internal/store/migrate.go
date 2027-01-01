@@ -201,6 +201,9 @@ var migrations = []string{
 		outcome   TEXT    NOT NULL,
 		PRIMARY KEY (device_id, protocol)
 	) STRICT;`,
+
+	// Why the device was merged; absent for a merge made before.
+	`ALTER TABLE devices ADD COLUMN merge_rule TEXT;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

@@ -54,7 +54,7 @@ Limits: 8 MiB and 5,000 leases. An invalid line is rejected and reported without
 - **Conflict**: the most reliable value wins, then the most recent. The others stay in `conflicts`. An assignment heard on the LAN after the export therefore prevails over it.
 - **Private MAC**: kept only if the probe has seen it on a single segment.
 - **AD directory**: a name from the lease is not used to link a device to its AD account.
-- **Absence**: a lease that disappeared from the file erases nothing. A device that nothing mentions any more is forgotten after 30 days, according to the retention rules.
+- **Absence**: a lease that disappeared from the file erases nothing. A device that nothing mentions any more is forgotten after 30 days, or 14 days with only a private MAC, according to the retention rules.
 - **Writes**: an unchanged lease is rewritten only once every 6 h.
 - **API**: the name and the card are sent, not `dhcp_lease`.
 
