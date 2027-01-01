@@ -57,6 +57,9 @@ type status struct {
 	SNMP       []sampleStatus     `json:"snmp"`
 	Throughput []downloadStatus   `json:"throughput"`
 
+	// Identification counts the last contact with each service, by outcome.
+	Identification map[string]int `json:"identification,omitempty"`
+
 	Devices         map[inventory.State]int `json:"devices"`
 	NewLastDay      int                     `json:"new_devices_24h"`
 	LastObservation *time.Time              `json:"last_observation"`
@@ -251,6 +254,11 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 			}
 			s.Throughput = append(s.Throughput, status)
 		}
+		if cfg.Identification.Active() {
+			if s.Identification, err = inventory.CountAttempts(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if s.Sync.Queue, err = outbox.Count(ctx, tx); err != nil {
 			return err
 		}
@@ -329,6 +337,7 @@ func (s *status) judgeCollectors(cfg config.Config, known map[string]health.Coll
 	add(health.ReverseDNS, cfg.ReverseDNS.Server.IsValid())
 	add(health.Directory, cfg.Directory.Enabled())
 	add(health.DHCPWindows, cfg.DHCPWindows.Enabled())
+	add(health.Identification, cfg.Identification.Active())
 	for _, t := range cfg.SNMP {
 		add(health.SNMPPrefix+t.Name, true)
 	}
@@ -433,7 +442,7 @@ func label(collector string) string {
 	}
 	return map[string]string{
 		health.KnownDevices: "known device checks", health.Discovery: "discovery", health.ReverseDNS: "reverse DNS",
-		health.Directory: "AD directory", health.DHCPWindows: "Windows DHCP leases", health.Sync: "sync",
+		health.Directory: "AD directory", health.DHCPWindows: "Windows DHCP leases", health.Identification: "identification", health.Sync: "sync",
 	}[collector]
 }
 
@@ -547,6 +556,13 @@ func (s *status) text() string {
 			detail += ", served from a cache"
 		}
 		line("  %s (%s): %s%s, %s ago", t.Name, v.Path, result, detail, age(s.GeneratedAt, v.At))
+	}
+	if len(s.Identification) > 0 {
+		var parts []string
+		for _, outcome := range slices.Sorted(maps.Keys(s.Identification)) {
+			parts = append(parts, fmt.Sprintf("%d %s", s.Identification[outcome], outcome))
+		}
+		line("Services contacted, last results: %s", strings.Join(parts, ", "))
 	}
 	line("Devices: %d recent, %d stale, %d known from another source, %d undetermined",
 		s.Devices[inventory.StateRecent], s.Devices[inventory.StateStale], s.Devices[inventory.StateExternal], s.Devices[inventory.StateUndetermined])

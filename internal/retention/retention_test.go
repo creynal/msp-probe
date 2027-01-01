@@ -157,11 +157,15 @@ func TestForget(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			f.seen(start, 1, "192.168.1.10", "gone")
+			f.update(func(tx *sql.Tx) error {
+				_, err := tx.Exec("INSERT INTO identification_attempts SELECT id, 'ssh', 0, 'closed' FROM devices")
+				return err
+			})
 			f.now = start.Add(tt.age)
 			f.seen(f.now, 2, "192.168.1.20", "present")
 			tt.listen(f)
 			f.purge()
-			if n := f.count("devices"); n != tt.want || f.count("events") != tt.want || f.count("observations") != tt.want {
+			if n := f.count("devices"); n != tt.want || f.count("events") != tt.want || f.count("observations") != tt.want || f.count("identification_attempts") != tt.want-1 {
 				t.Errorf("%d devices left, want %d", n, tt.want)
 			}
 		})

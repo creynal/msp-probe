@@ -72,7 +72,7 @@ Sources → observations → matching → SQLite transaction with the send queue
 ## Security
 
 - Sending only if configured, to verified destinations, within the defined segments, exclusions and budgets. Strictly passive mode must remain possible. Never answer in place of another device.
-- No port scan, vulnerability search, credential testing or EDR evasion. SNMP: never SET nor community guessing; v2c only if enabled for the target.
+- No port sweep, vulnerability search, credential testing or EDR evasion. One exception to the absence of contact with the services of the devices: `[identification]`, off by default, with a closed list of ports, one short connection at a time and no credentials, only to devices already in the inventory that remain unknown or incomplete. It stays slow and declares itself; it never hides. SNMP: never SET nor community guessing; v2c only if enabled for the target.
 - Network data is not trusted: bounded sizes, and never follow an SSDP URL, a redirect, an LDAP referral or an announced target.
 - Never disable TLS validation, including for LDAPS.
 - Service under a non-root account, with `CAP_NET_RAW` only. No application port listening, no advertised route, exit node, SSH, Serve or Funnel. Tailscale policy: `tag:probe` to `tag:ingest` on TCP 443 only. Never apply it automatically to a production tailnet.

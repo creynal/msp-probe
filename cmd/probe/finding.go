@@ -30,15 +30,16 @@ const (
 
 // Codes of the visibility limits.
 const (
-	limitVLAN        = "captured_vlans_only"
-	limitPassive     = "unseen_exchanges"
-	limitNoDiscovery = "no_discovery"
-	limitUnchecked   = "segment_unchecked"
-	limitARP         = "arp_ipv4_only"
-	limitNoDNS       = "no_reverse_dns"
-	limitDirectory   = "directory_not_presence"
-	limitLeases      = "lease_not_presence"
-	limitClearText   = "snmp_clear_text"
-	limitThroughput  = "throughput_not_capacity"
-	limitHours       = "measured_hours"
+	limitVLAN           = "captured_vlans_only"
+	limitPassive        = "unseen_exchanges"
+	limitNoDiscovery    = "no_discovery"
+	limitUnchecked      = "segment_unchecked"
+	limitARP            = "arp_ipv4_only"
+	limitNoDNS          = "no_reverse_dns"
+	limitDirectory      = "directory_not_presence"
+	limitLeases         = "lease_not_presence"
+	limitIdentification = "identification_contacts"
+	limitClearText      = "snmp_clear_text"
+	limitThroughput     = "throughput_not_capacity"
+	limitHours          = "measured_hours"
 )

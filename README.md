@@ -72,6 +72,7 @@ Start from [examples/box-only.toml](examples/box-only.toml). Any unknown key is 
 | `reverse_dns.every` | no | Duration from `1h` to `168h` before a name is asked for again, default `24h` |
 | `[directory]` | no | Reads Active Directory, see "Directory" |
 | `[dhcp_windows]` | no | Imports leases, see "Windows DHCP leases" |
+| `[identification]` | no | Contacts the services of unknown devices, see "Identification" |
 | `[[snmp]]` | no | Network devices to read, see "SNMP" |
 | `timezone` | with `hours` or `days` | Time zone of these keys, for example `"Europe/Paris"`, at the top of the file. Required because many machines are set to UTC |
 | `[[links]]` | no | Up to 50 targets to measure, see "Link measurements" |
@@ -87,7 +88,7 @@ Limits: a site whose LAN uses public addresses, IPv4 or global IPv6, cannot decl
 `probe run` stays in the foreground until SIGTERM or SIGINT and writes its log to standard error, without any device name or address.
 
 - **Rights**: Linux and `CAP_NET_RAW`, without being root. Without this capability, the command stops with code 1.
-- **Passive by default**: nothing is sent without a `[verification]`, `[reverse_dns]`, `[directory]`, `[[snmp]]`, `[[links]]` or `[[throughput]]` section. The network card accepts all multicast, which NDP requires, but is not put in promiscuous mode. A filter in the kernel discards all other traffic.
+- **Passive by default**: nothing is sent without a `[verification]`, `[reverse_dns]`, `[directory]`, `[identification]`, `[[snmp]]`, `[[links]]` or `[[throughput]]` section. The network card accepts all multicast, which NDP requires, but is not put in promiscuous mode. A filter in the kernel discards all other traffic.
 - **Interfaces**: only those in `inventory.interfaces`, Ethernet or Wi-Fi. A missing or down interface is retried every 5 s without affecting the others.
 - **VLAN**: tagged frames are ignored. A VLAN is observed through its own interface, prepared by the administrator.
 - **Writes**: a new device is recorded within 10 s. A known device is confirmed at most every 5 min, or more often if `recent_after` is below 15 min. `last_seen` may therefore lag by as much. The last observations are recorded on shutdown.
@@ -115,6 +116,38 @@ Optional, see [examples/verification.toml](examples/verification.toml). Validate
 - **Reverse DNS**: one question at a time, only to the configured server, for the addresses observed in the segments. The resulting name has low confidence, because a record may be outdated. A DNS failure is reported in the log, retried every 5 min and does not affect listening.
 
 Limits: IPv6 is not actively checked. A router or repeater that answers ARP for other machines (proxy ARP) will be given their addresses, especially during a discovery.
+
+## Identification
+
+Optional, see [examples/identification.toml](examples/identification.toml). When listening is not enough, the probe asks the devices that remain unknown or incomplete what their usual services say of themselves.
+
+**No method guarantees that an EDR stays silent.** Before enabling it, follow [docs/operations.md](docs/operations.md#enabling-identification): agreement of the security team, address of the probe declared, trial on a pilot site. The probe makes little noise, but it does not hide.
+
+| Key | Required | Rule |
+|---|---|---|
+| `identification.enabled` | yes | `true` to enable it. Without it, no service is contacted |
+| `identification.ssh`, `ipp`, `http` | no | `true` by default. Ports 22, 631 and 80 |
+| `identification.smb`, `rdp` | no | `false` by default: closely watched by the EDR. Ports 445 and 3389 |
+| `identification.after` | no | Duration from `1h` to `168h`, default `24h`: observation by the other methods first |
+| `identification.every` | no | Duration from `24h` to `720h`, default `168h`, before the same service of a device is contacted again, whatever its answer |
+| `identification.hours`, `days` | no | As for the links, with `timezone` |
+
+| Service | Exchange | Kept |
+|---|---|---|
+| SSH | Identification lines only | `ssh_banner` |
+| IPP | `Get-Printer-Attributes`, two attributes | Type, model, vendor. Nothing for a printer shared by CUPS |
+| HTTP | One `GET /`, without following a redirect or a link | `http_server`, `http_title`, `http_realm`, without a serial number |
+| SMB | Negotiation, then the challenge that precedes authentication | Name of the machine, `smb_build`. The name of the domain is not kept |
+| RDP | Negotiation only, without TLS or a session | `rdp_security` |
+
+- **No account is ever presented**, not even an anonymous or default one. The probe names itself to SSH and HTTP (`msp_probe_inventory`, `msp-probe-inventory`).
+- **Who**: devices present now, whose type is unknown, workstations and servers without an OS, and others without a model. Never a smartphone, a tablet or an Apple device. Exclusions apply.
+- **Where**: IPv4 in a declared segment and in the network of the interface, never through a router.
+- **Pace**: one connection at a time, at least 12 s between two, and at least 10 min between two services of the same device. It stops as soon as the device is identified. Contacts are remembered across restarts.
+- **Attribution**: an answer is dropped if the address changed hands meanwhile. It does not count as presence on the LAN.
+- **Traces**: each contact may leave a line in the log of the device, for example an SSH connection closed before authentication.
+
+Limits: the Windows firewall often blocks SMB and RDP, and RDP teaches little. HTTPS is not read, because the certificates of devices cannot be validated. Port 9100 is never contacted: some printers print what they receive there.
 
 ## Directory
 
@@ -351,6 +384,13 @@ The rules are applied on reading: a new version (`rules_version`) also reclassif
 | `_matter` | IoT | low |
 | NetBIOS announcement of a Windows domain controller | Server, Windows OS, `domain_controller` role | medium |
 | NetBIOS announcement of a Windows server | Server, Windows OS | medium |
+| SSH banner or HTTP server naming Ubuntu, Debian, Raspbian, FreeBSD or Windows | OS, without type | medium |
+| SSH banner of MikroTik or Cisco | Vendor, without type | medium |
+| HTTP: `HP HTTP Server; HP …` | Printer, HP, model | low |
+| HTTP: server of Hikvision, title `Reolink`, `FRITZ!Box` or `Synology …` | Camera, router or storage, and vendor | low |
+| HTTP: title `RouterOS …` | Vendor MikroTik, without type | low |
+| SMB: build of Windows | Windows OS and version. Workstation or server only if the build belongs to one of them | medium |
+| RDP with NLA | Windows OS, without type | low |
 | SNMP: FortiGate, VMware ESXi, Windows or Windows Server product identifier | Firewall, hypervisor, workstation or server | medium |
 | SNMP: page counter of a printer, or battery and source of a UPS | Printer, UPS | high |
 | SNMP: link layer only | Switch | low |

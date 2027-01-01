@@ -223,6 +223,10 @@ func (a applier) merge(x, y int64) (int64, error) {
 			SELECT ?, type, instance, source, properties, first_observed, last_observed FROM device_services WHERE device_id = ? ORDER BY id
 			` + upsertService, []any{kept, gone}},
 		{"DELETE FROM device_services WHERE device_id = ?", []any{gone}},
+		{`INSERT INTO identification_attempts (device_id, protocol, at, outcome)
+			SELECT ?, protocol, at, outcome FROM identification_attempts WHERE device_id = ?
+			` + upsertAttempt, []any{kept, gone}},
+		{"DELETE FROM identification_attempts WHERE device_id = ?", []any{gone}},
 		{`UPDATE devices SET
 			first_seen    = coalesce(min(devices.first_seen, g.first_seen), devices.first_seen, g.first_seen),
 			last_seen     = coalesce(max(devices.last_seen, g.last_seen), devices.last_seen, g.last_seen),
@@ -254,6 +258,9 @@ const (
 			excluded.properties, properties),
 		first_observed = min(first_observed, excluded.first_observed),
 		last_observed  = max(last_observed, excluded.last_observed)`
+	upsertAttempt = `ON CONFLICT (device_id, protocol) DO UPDATE SET
+		outcome = iif(excluded.at >= at, excluded.outcome, outcome),
+		at      = max(at, excluded.at)`
 )
 
 func (a applier) record(device int64) error {
@@ -293,6 +300,15 @@ func (a applier) record(device int64) error {
 			VALUES (?, ?, ?, ?, ?, ?, ?) `+upsertService,
 			device, s.Type, s.Instance, a.o.Source, string(properties), now, now); err != nil {
 			return err
+		}
+	}
+	if t := a.o.Attempt; t != (Attempt{}) {
+		if err := a.exec("INSERT INTO identification_attempts (device_id, protocol, at, outcome) VALUES (?, ?, ?, ?) "+upsertAttempt,
+			device, t.Protocol, now, t.Outcome); err != nil {
+			return err
+		}
+		if a.o.Kind == Documentary && len(a.o.Attributes)+len(a.o.Services) == 0 {
+			return nil // a service that does not answer says nothing of the device
 		}
 	}
 	if a.o.Kind == Documentary {

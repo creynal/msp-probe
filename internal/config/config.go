@@ -60,18 +60,19 @@ const (
 
 // Config is the validated content of the configuration file.
 type Config struct {
-	Mode         string       `toml:"mode"`
-	Timezone     string       `toml:"timezone"` // of the hours and days, e.g. "Europe/Paris"
-	Storage      Storage      `toml:"storage"`
-	Inventory    Inventory    `toml:"inventory"`
-	Verification Verification `toml:"verification"`
-	ReverseDNS   ReverseDNS   `toml:"reverse_dns"`
-	Directory    Directory    `toml:"directory"`
-	DHCPWindows  DHCPWindows  `toml:"dhcp_windows"`
-	SNMP         []SNMP       `toml:"snmp"`
-	Links        []Link       `toml:"links"`
-	Throughput   []Throughput `toml:"throughput"`
-	Sync         Sync         `toml:"sync"`
+	Mode           string         `toml:"mode"`
+	Timezone       string         `toml:"timezone"` // of the hours and days, e.g. "Europe/Paris"
+	Storage        Storage        `toml:"storage"`
+	Inventory      Inventory      `toml:"inventory"`
+	Verification   Verification   `toml:"verification"`
+	ReverseDNS     ReverseDNS     `toml:"reverse_dns"`
+	Directory      Directory      `toml:"directory"`
+	DHCPWindows    DHCPWindows    `toml:"dhcp_windows"`
+	Identification Identification `toml:"identification"`
+	SNMP           []SNMP         `toml:"snmp"`
+	Links          []Link         `toml:"links"`
+	Throughput     []Throughput   `toml:"throughput"`
+	Sync           Sync           `toml:"sync"`
 }
 
 // Sync designates the private API and the place of the probe. Without a
@@ -238,9 +239,10 @@ func Parse(data []byte) (Config, error) {
 		Verification: Verification{
 			DiscoveryEvery: Duration{defaultDiscoveryEvery}, PerSecond: defaultPerSecond,
 		},
-		ReverseDNS:  ReverseDNS{Every: Duration{defaultReverseEvery}},
-		Directory:   Directory{Every: Duration{defaultDirectoryEvery}},
-		DHCPWindows: DHCPWindows{MaxAge: Duration{defaultLeaseAge}},
+		ReverseDNS:     ReverseDNS{Every: Duration{defaultReverseEvery}},
+		Directory:      Directory{Every: Duration{defaultDirectoryEvery}},
+		DHCPWindows:    DHCPWindows{MaxAge: Duration{defaultLeaseAge}},
+		Identification: defaultIdentification(),
 	}
 	if err := toml.NewDecoder(bytes.NewReader(data)).DisallowUnknownFields().Decode(&cfg); err != nil {
 		return Config{}, describe(err)
@@ -384,6 +386,7 @@ func (c Config) validate() error {
 	if c.DHCPWindows.Enabled() {
 		errs = append(errs, c.DHCPWindows.validate()...)
 	}
+	errs = append(errs, c.Identification.validate()...)
 	if err := c.validateTimezone(); err != nil {
 		errs = append(errs, err)
 	}

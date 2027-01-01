@@ -34,6 +34,13 @@ func (s Scope) allows(ip netip.Addr) bool {
 	return slices.ContainsFunc(s.Segments, in) && !slices.ContainsFunc(s.Exclusions, in)
 }
 
+// Source returns the local address from which the probe may contact ip, which
+// must be in scope and reachable without a router.
+func (s Scope) Source(ip netip.Addr, own []netip.Prefix) (netip.Addr, bool) {
+	source, ok := sourceFor(ip, own)
+	return source, ok && s.allows(ip)
+}
+
 // Verifier sends ARP requests. ARP never crosses a router, and a host
 // answers it even when its firewall blocks ICMP. The answers are seen by
 // the listener like any other frame.
@@ -164,8 +171,8 @@ func (v *Verifier) ask(ctx context.Context, budget <-chan time.Time, name string
 	}
 	defer out.Close()
 	for ip := range targets {
-		source, ok := sourceFor(ip, own)
-		if !ok || !v.allows(ip) {
+		source, ok := v.Source(ip, own)
+		if !ok {
 			continue
 		}
 		select {

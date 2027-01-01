@@ -192,6 +192,15 @@ var migrations = []string{
 	// there were queued one by one.
 	`ALTER TABLE link_metrics ADD COLUMN queued INTEGER NOT NULL DEFAULT 1;
 	CREATE INDEX link_metrics_waiting ON link_metrics (link, id) WHERE queued = 0;`,
+
+	// The last contact with each service of a device, whatever the answer.
+	`CREATE TABLE identification_attempts (
+		device_id INTEGER NOT NULL REFERENCES devices (id),
+		protocol  TEXT    NOT NULL,
+		at        INTEGER NOT NULL,
+		outcome   TEXT    NOT NULL,
+		PRIMARY KEY (device_id, protocol)
+	) STRICT;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

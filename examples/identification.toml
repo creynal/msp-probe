@@ -1,0 +1,39 @@
+# Site where the probe also asks unknown or incomplete devices what their usual
+# services say of themselves. Disabled without "enabled = true".
+#
+# Before enabling it: agreement of the security team, address of the probe
+# declared in the EDR and the SIEM, and a trial on a pilot site.
+
+mode = "local"
+
+# Only needed with "hours" or "days".
+# timezone = "Europe/Paris"
+
+[inventory]
+interfaces = ["eth0"]
+segments = ["192.168.1.0/24"]
+
+# Never contacted: fragile devices, medical or industrial equipment.
+exclusions = ["192.168.1.250"]
+
+[identification]
+enabled = true
+
+# One short connection each, without any account. The ports are fixed.
+# ssh = true    # 22, default
+# ipp = true    # 631, default
+# http = true   # 80, default
+
+# Closely watched by the EDR: only with the explicit agreement of the security
+# team.
+# smb = false   # 445, default
+# rdp = false   # 3389, default
+
+# Observation by the other methods before a device is contacted.
+# after = "24h"
+
+# Before the same service of the same device is contacted again.
+# every = "168h"
+
+# hours = "09:00-18:00"
+# days = ["mon", "tue", "wed", "thu", "fri"]

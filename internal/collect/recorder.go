@@ -49,7 +49,7 @@ func (r *recorder) add(o inventory.Observation) {
 
 // factKey identifies an observation regardless of its date.
 func factKey(o inventory.Observation) string {
-	if len(o.ExternalIDs)+len(o.Attributes)+len(o.Services) == 0 {
+	if len(o.ExternalIDs)+len(o.Attributes)+len(o.Services) == 0 && o.Attempt == (inventory.Attempt{}) {
 		// The bulk of the traffic, on every frame: worth a shorter way.
 		b := append(strconv.AppendInt(make([]byte, 0, 128), int64(o.Kind), 10), ' ')
 		for _, s := range []string{o.Source, o.Segment, o.MAC} {

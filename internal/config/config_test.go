@@ -32,12 +32,13 @@ func TestParseMinimalAppliesDefaults(t *testing.T) {
 			Segments:    []Prefix{{netip.MustParsePrefix("192.168.1.0/24")}},
 			RecentAfter: Duration{15 * time.Minute},
 		},
-		Verification: Verification{DiscoveryEvery: Duration{24 * time.Hour}, PerSecond: 5},
-		ReverseDNS:   ReverseDNS{Every: Duration{24 * time.Hour}},
-		Directory:    Directory{Every: Duration{6 * time.Hour}},
-		DHCPWindows:  DHCPWindows{MaxAge: Duration{24 * time.Hour}},
+		Verification:   Verification{DiscoveryEvery: Duration{24 * time.Hour}, PerSecond: 5},
+		ReverseDNS:     ReverseDNS{Every: Duration{24 * time.Hour}},
+		Directory:      Directory{Every: Duration{6 * time.Hour}},
+		DHCPWindows:    DHCPWindows{MaxAge: Duration{24 * time.Hour}},
+		Identification: defaultIdentification(),
 	}
-	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() || got.DHCPWindows.Enabled() || len(got.Throughput) > 0 {
+	if got.Verification.Enabled() || got.ReverseDNS.Server.IsValid() || got.Directory.Enabled() || got.DHCPWindows.Enabled() || got.Identification.Active() || len(got.Throughput) > 0 {
 		t.Error("the minimal configuration may send traffic")
 	}
 	if !reflect.DeepEqual(got, want) {

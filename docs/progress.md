@@ -1068,3 +1068,19 @@ On the test probe, 25 devices out of 57 had no type, and a TP-Link Archer router
 `make -j4 -k check`: passed, `-race` tests included. The replays change only by `rules_version`. Inventory of the test probe read again with the new rules, read-only: 8 more devices have a type, Archer corrected, no other known device changed.
 
 **Limits**: each rule rests on one or two devices of a single site. The maintainer confirmed the Reolink and Mammotion devices, not the others. The running test probe was not updated. ARM64 analyzed by `go vet`, not built.
+
+## Identification by the services of the devices (2027-01-01)
+
+Some devices remain unknown after listening, ARP and the names. Choices of the maintainer: an optional module, used after the other methods; SSH, IPP and HTTP on and SMB and RDP off once it is enabled; unknown and incomplete devices.
+
+- New section `[identification]`, off without `enabled = true`. New package `internal/identify`, without a new dependency. The rule of `CLAUDE.md` on port scans has changed accordingly.
+- The goal is little noise, not evasion: steady pace, ordinary connections, the probe names itself. No method guarantees that an EDR stays silent.
+- No account is presented. For SMB, the exchange stops at the challenge: a test checks that the message that authenticates is never sent.
+- A contact is carried by an ordinary observation, hence the same transaction, and kept in `identification_attempts` (migration) so that a restart does not contact everything again.
+- An answer is kept only if the address still belongs to the same device 12 s later, once the observations are saved.
+- Left out: HTTPS (certificates that cannot be validated), port 9100 (may print), SMBv1.
+- `RulesVersion` becomes 10.
+
+All the parts of `make check` passed, `-race` included, run separately with `cmd/probe` split in three. Both targets compiled. Each of the five decoders fuzzed for 30 s. Deliberate errors introduced in a copy were detected. On a copy of the database of the test probe, with simulated connections: migration done, 10 devices out of 59 contacted in the first round.
+
+**Limits**: no real device was contacted, and neither was an EDR. The rules on web pages come from what is known of the manufacturers, not from answers observed here. SMB and RDP were only tried against simulated answers. ARM64 compiled, not run. An older program refuses the migrated database: a rollback requires the backup.

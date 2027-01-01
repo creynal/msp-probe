@@ -249,6 +249,7 @@ Always start with `sudo probe status`: problems are listed under `Status: degrad
 | `interface …: down`, or `capture …: unreachable` | Check the cable and the switch port |
 | `no frame received for …` | Cable, wrong VLAN, or wrong interface |
 | `invisible, no device seen recently` | The declared network is not that of the port |
+| Devices remain `unknown` | Normal without an announcement. `[identification]` may help, **only after** the [procedure](operations.md#enabling-identification) with the security team |
 | Devices are missing | Another VLAN, isolated Wi-Fi, or silent device with a fixed address. Wait 24 h, then see ARP discovery in [verification.toml](../examples/verification.toml), **with the agreement of the security team** |
 | A phone appears several times | Normal: it changes its MAC address to protect privacy |
 

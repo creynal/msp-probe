@@ -135,6 +135,18 @@ The enrollment key is then delivered as described in [tailnet.md](tailnet.md). T
 probe check-config --config new.toml && probe install --config new.toml && systemctl restart probe.service
 ```
 
+## Enabling identification
+
+`[identification]` contacts the services of the devices, see the [README](../README.md#identification). SSH, IPP and HTTP are on once it is enabled, SMB and RDP are not. An EDR, a firewall or an identity monitoring tool may report these connections.
+
+1. Obtain the agreement of the customer and of the security team, in writing, with the list of protocols.
+2. Give the probe a fixed address, and declare it in the EDR and the SIEM as an inventory tool. Do not disable a protection.
+3. Exclude fragile devices with `inventory.exclusions`: medical, industrial, old printers.
+4. Enable it on a pilot site with SSH, IPP and HTTP only. After a week, review the alerts with the security team.
+5. Add `smb = true` only with their explicit agreement, after a trial on a protected workstation. Then `rdp = true` if it is really useful.
+
+`probe status` counts the contacts by result: `answered`, `closed`, `silent`, `invalid` (another protocol), `moved` (address taken over by another device), `failed` (problem of this machine), `interrupted`. A closed port is not a failure. To stop everything: `enabled = false`, then restart the service.
+
 ## Upgrade
 
 [deploy/probe-rmm.sh](../deploy/probe-rmm.sh) is to be delivered by the RMM with the new binary, both taken from the archive:
@@ -199,7 +211,7 @@ The role of a file is its configuration key: `sync.client_key`, `directory.passw
 
 | `code` of a limit | `subject` |
 |---|---|
-| `captured_vlans_only`, `unseen_exchanges`, `no_discovery`, `arp_ipv4_only`, `no_reverse_dns`, `directory_not_presence`, `lease_not_presence` | |
+| `captured_vlans_only`, `unseen_exchanges`, `no_discovery`, `arp_ipv4_only`, `no_reverse_dns`, `directory_not_presence`, `lease_not_presence`, `identification_contacts` | |
 | `segment_unchecked` | Segment |
 | `snmp_clear_text`, `throughput_not_capacity` | Target |
 | `measured_hours` | Collector, `link:<name>` or `throughput:<name>` |

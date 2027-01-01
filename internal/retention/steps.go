@@ -109,7 +109,7 @@ func (w *work) forget() (bool, error) {
 	if _, err := w.exec("INSERT OR IGNORE INTO temp.gone SELECT id FROM devices WHERE merged_into IN (SELECT id FROM temp.gone)"); err != nil {
 		return false, err
 	}
-	for _, table := range []string{"device_identifiers", "observations", "device_services", "events", "device_sync"} {
+	for _, table := range []string{"device_identifiers", "observations", "device_services", "identification_attempts", "events", "device_sync"} {
 		if _, err := w.exec("DELETE FROM " + table + " WHERE device_id IN (SELECT id FROM temp.gone)"); err != nil {
 			return false, err
 		}

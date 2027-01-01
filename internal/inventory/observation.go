@@ -77,6 +77,13 @@ const (
 	AttrNeighborIPs = "neighbor_addresses"
 	AttrSwitchPort  = "switch_port" // configured name of the switch, then port
 	AttrVLAN        = "vlan"
+	// What the services of a device say of themselves when asked.
+	AttrSSHBanner   = "ssh_banner"
+	AttrHTTPServer  = "http_server"
+	AttrHTTPTitle   = "http_title"
+	AttrHTTPRealm   = "http_realm"
+	AttrSMBBuild    = "smb_build"    // version of Windows, e.g. "10.0.22631"
+	AttrRDPSecurity = "rdp_security" // the one chosen by the server
 )
 
 var knownAttributes = map[string]bool{
@@ -84,6 +91,7 @@ var knownAttributes = map[string]bool{
 	AttrModel: true, AttrOS: true, AttrOSVersion: true, AttrSerial: true,
 	AttrSNMPDescription: true, AttrSNMPObject: true, AttrSNMPServices: true, AttrSNMPProfile: true,
 	AttrNeighborIPs: true, AttrSwitchPort: true, AttrVLAN: true,
+	AttrSSHBanner: true, AttrHTTPServer: true, AttrHTTPTitle: true, AttrHTTPRealm: true, AttrSMBBuild: true, AttrRDPSecurity: true,
 	AttrDHCPVendorClass: true, AttrDHCPParameters: true, AttrDHCPLease: true,
 	AttrNetBIOSServer: true, AttrLLDPCapabilities: true, AttrLLDPDescription: true, AttrManagementIP: true,
 }
@@ -103,7 +111,12 @@ type Observation struct {
 	ExternalIDs []ExternalID
 	Attributes  []Attribute
 	Services    []Service
+	Attempt     Attempt // optional
 }
+
+// Attempt tells that the probe contacted a service of the device. It is kept
+// so that a restart does not contact everything again.
+type Attempt struct{ Protocol, Outcome string }
 
 // IDDirectory is the kind of the identifier given by Active Directory.
 const IDDirectory = "ad_object_guid"
@@ -146,6 +159,7 @@ func (s Service) Validate() error {
 
 var (
 	serviceType = regexp.MustCompile(`^(_[a-z0-9_-]{1,62}\._(tcp|udp)|` + UPnPPrefix + `[A-Za-z0-9_-]{1,64})$`)
+	attemptWord = regexp.MustCompile(`^[a-z]{1,16}$`)
 	propertyKey = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
 )
 
@@ -224,6 +238,9 @@ func (o Observation) normalize() (Observation, error) {
 		if a.Name == AttrType && !knownTypes[a.Value] {
 			return o, fmt.Errorf("unknown device type %q", a.Value)
 		}
+	}
+	if a := o.Attempt; a != (Attempt{}) && (!attemptWord.MatchString(a.Protocol) || !attemptWord.MatchString(a.Outcome)) {
+		return o, errors.New("invalid attempt")
 	}
 	for _, s := range o.Services {
 		if err := s.Validate(); err != nil {

@@ -29,6 +29,7 @@ import (
 	"github.com/creynal/msp-probe/internal/config"
 	"github.com/creynal/msp-probe/internal/directory"
 	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/identify"
 	"github.com/creynal/msp-probe/internal/inventory"
 	"github.com/creynal/msp-probe/internal/leases"
 	"github.com/creynal/msp-probe/internal/measure"
@@ -88,8 +89,8 @@ Validates the configuration strictly, without network access or changes.
 const runUsage = `Usage: probe run [--config <file>]
 
 Observes the configured interfaces until SIGTERM or SIGINT. Sends nothing
-without a [verification], [reverse_dns], [directory], [[snmp]], [[links]] or
-[[throughput]] section.
+without a [verification], [reverse_dns], [directory], [identification],
+[[snmp]], [[links]] or [[throughput]] section.
 Requires Linux and the CAP_NET_RAW capability, without being root.
 Default configuration: ` + defaultConfigPath + `
 `
@@ -247,6 +248,28 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		}
 		listener.Tasks = append(listener.Tasks, collector.Run)
 	}
+	if i := cfg.Identification; i.Active() {
+		collector := identify.Collector{
+			Scope: scope, Protocols: i.Protocols(), After: i.After.Duration, Every: i.Every.Duration,
+			RecentAfter: cfg.Inventory.RecentAfter.Duration, Active: cfg.Active(i.Calendar),
+			Load: func(ctx context.Context) (list []identify.Candidate, err error) {
+				err = s.Update(ctx, func(tx *sql.Tx) error {
+					list, err = candidates(ctx, tx, cfg, clock())
+					return err
+				})
+				return list, err
+			},
+			Holds: func(ctx context.Context, segment, mac string, ip netip.Addr) (ok bool, err error) {
+				err = s.Update(ctx, func(tx *sql.Tx) error {
+					ok, err = inventory.Holds(ctx, tx, segment, mac, ip)
+					return err
+				})
+				return ok, err
+			},
+			Addresses: capture.Addresses, Dial: identify.Dial, Now: clock, Log: log,
+		}
+		listener.Tasks = append(listener.Tasks, collector.Run)
+	}
 	excluded := func(ip netip.Addr) bool {
 		return slices.ContainsFunc(cfg.Inventory.Exclusions, func(t config.Target) bool { return t.Contains(ip) })
 	}
@@ -304,6 +327,23 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { transmission.Run(ctx, sink) })
 	}
 	return listener.Run(ctx)
+}
+
+// candidates lists the devices, with the last contacts of their services.
+func candidates(ctx context.Context, tx *sql.Tx, cfg config.Config, now time.Time) ([]identify.Candidate, error) {
+	devices, err := devicesAt(ctx, tx, cfg, now)
+	if err != nil {
+		return nil, err
+	}
+	attempts, err := inventory.Attempts(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]identify.Candidate, len(devices))
+	for i, d := range devices {
+		list[i] = identify.Candidate{Device: d, Attempts: attempts[d.UUID]}
+	}
+	return list, nil
 }
 
 // nodeName is the name of a probe in the consoles.

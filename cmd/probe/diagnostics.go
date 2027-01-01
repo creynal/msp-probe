@@ -259,6 +259,13 @@ func limits(cfg config.Config) []finding {
 	if cfg.DHCPWindows.Enabled() {
 		add(limitLeases, "", "A Windows DHCP lease proves no presence. A client without a MAC address, or with a private MAC never seen on the LAN, is ignored.")
 	}
+	if i := cfg.Identification; i.Active() {
+		message := "Identification contacts services (" + strings.Join(i.Protocols(), ", ") + ") of the devices: an EDR may report it. A firewall on a device hides them."
+		if !i.Always() {
+			message += " Only " + i.Calendar.String() + " (" + cfg.Timezone + ")."
+		}
+		add(limitIdentification, "", message)
+	}
 	for _, s := range cfg.SNMP {
 		if s.Version == config.SNMPVersion2c {
 			add(limitClearText, s.Name, "SNMPv2c ("+s.Name+"): the community travels in clear text on the network.")

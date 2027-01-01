@@ -167,7 +167,7 @@ func TestMigrateCauses(t *testing.T) {
 	s := mustOpen(t, dir, testClock)
 	if _, err := s.db.Exec(`ALTER TABLE collectors DROP COLUMN message;
 		INSERT INTO collectors (name, state, cause, since) VALUES ('directory', 'denied', 'account refused', 1), ('link:a', 'unreachable', 'interface', 1);
-		DROP INDEX link_metrics_waiting; ALTER TABLE link_metrics DROP COLUMN queued;
+		DROP TABLE identification_attempts; DROP INDEX link_metrics_waiting; ALTER TABLE link_metrics DROP COLUMN queued;
 		PRAGMA user_version = 9`); err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestMigrateCauses(t *testing.T) {
 func TestMigrateWindows(t *testing.T) {
 	t.Parallel()
 	s := mustOpen(t, t.TempDir()+"/s", testClock)
-	if _, err := s.db.Exec(`DROP INDEX link_metrics_waiting; ALTER TABLE link_metrics DROP COLUMN queued;
+	if _, err := s.db.Exec(`DROP TABLE identification_attempts; DROP INDEX link_metrics_waiting; ALTER TABLE link_metrics DROP COLUMN queued;
 		INSERT INTO link_metrics (link, path, protocol, target, started_at, ended_at, complete, planned, received, expired, failed, causes)
 			VALUES ('a', 'lan', 'icmp', 'x', 0, 1, 1, 1, 1, 0, 0, '{}');
 		PRAGMA user_version = 10`); err != nil {

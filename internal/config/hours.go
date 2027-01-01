@@ -9,7 +9,7 @@ import (
 	_ "time/tzdata" // a minimal system has no time zones
 )
 
-// Calendar tells when a target is measured: always if it is empty.
+// Calendar tells when a target is measured or contacted: always if it is empty.
 type Calendar struct {
 	Hours Hours    `toml:"hours"`
 	Days  []string `toml:"days"` // see weekDays
@@ -102,7 +102,7 @@ func (c Config) Active(calendar Calendar) func(time.Time) bool {
 
 func (c Calendar) validate() error {
 	if c.Days != nil && len(c.Days) == 0 {
-		return errors.New("days: empty, remove it to measure every day")
+		return errors.New("days: empty, remove it for every day")
 	}
 	for i, d := range c.Days {
 		if !slices.Contains(weekDays, d) {
@@ -118,7 +118,8 @@ func (c Calendar) validate() error {
 func (c Config) validateTimezone() error {
 	if c.Timezone == "" {
 		limited := slices.ContainsFunc(c.Links, func(l Link) bool { return !l.Always() }) ||
-			slices.ContainsFunc(c.Throughput, func(t Throughput) bool { return !t.Always() })
+			slices.ContainsFunc(c.Throughput, func(t Throughput) bool { return !t.Always() }) ||
+			!c.Identification.Always()
 		if limited {
 			return errors.New("timezone: required by hours and days, example: \"Europe/Paris\"")
 		}

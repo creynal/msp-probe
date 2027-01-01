@@ -32,6 +32,7 @@ const (
 	ReverseDNS       = "reverse_dns"
 	Directory        = "directory"
 	DHCPWindows      = "dhcp_windows"
+	Identification   = "identification"
 	Sync             = "sync" // transmission to the API
 	SNMPPrefix       = "snmp:"
 	ThroughputPrefix = "throughput:"

@@ -270,7 +270,7 @@ A device already known locally when sync is enabled arrives through the full inv
 | `not_found` | Item unknown to the server: `base_dn`, API absent from the private network |
 | `empty`, `incomplete`, `outdated` | Nothing usable, a part is missing, data too old |
 | `not_enrolled`, `approval`, `revoked` | Probe not enrolled, waiting for approval (in Tailscale, or in the API if `state` is `pending`), Tailscale identity revoked or expired |
-| `schedule` | With the state `disabled`: link outside its configured hours. The silence is expected, this is not a failure |
+| `schedule` | With the state `disabled`: link or `identification` outside its configured hours. The silence is expected, this is not a failure |
 | `local` | Other problem of the probe or its machine |
 
 **A published code never changes meaning, but new codes may appear.** When faced with an unknown code, the receiver relies on `state`. The readable detail is not sent, because it may contain paths or addresses of the site: `probe status` shows it locally.
@@ -301,6 +301,7 @@ A device already known locally when sync is enabled arrives through the full inv
 - `addresses`: addresses used in the 24 h before `last_seen` and not taken over by another device.
 - `segment` of an interface: present only for a private MAC.
 - `serial_number`, `switch_port`, `vlan` and `neighbor_addresses` (comma-separated addresses) come from devices read through SNMP. `neighbor_addresses` is what a router remembered: do not confuse it with `addresses`, observed on the LAN.
+- `ssh_banner`, `http_server`, `http_title`, `http_realm`, `smb_build` and `rdp_security` come from the optional [identification](../README.md#identification), with the sources `ssh`, `ipp`, `http`, `smb` and `rdp`. They are texts chosen by the device, of 120 bytes at most: untrusted, and to be escaped before display.
 - `truncated`: a list exceeded its limit (16 interfaces or addresses, 32 services). The rest is omitted.
 - Service instance names are not sent, because they often contain a person's name. The name announced by a device is sent, and may also contain one.
 - `services` contains DNS-SD types (`_ipp._tcp`) and UPnP device types (`upnp:InternetGatewayDevice`). Accept unknown types and attributes: a later version of the probe may add some.

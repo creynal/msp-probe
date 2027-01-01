@@ -94,6 +94,7 @@ The ability of the API to handle the load is validated in its own project.
 | Real Windows AD, Windows DHCP server with PowerShell 5.1, SNMP switch, printer and UPS | A lab site |
 | P17 protocols sent by real devices | Passive listening on an authorized LAN |
 | Effect of active checks on the EDR | The security team |
+| Identification by the services: answers of real devices, and effect on the EDR, first without then with SMB and RDP | A pilot site, then a workstation protected by the EDR, with the security team |
 | Ingestion contract | The API team, see [ingestion.md](ingestion.md) |
 | Probe recognized by its Tailscale identity, without a certificate or token | `lab-p14.sh` again, in the test tailnet |
 | `install.sh`: enrollment up to the first send, second run, upgrade (download, installation and start done) | A published release and a disposable VM |

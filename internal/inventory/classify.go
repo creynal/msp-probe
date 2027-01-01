@@ -10,7 +10,7 @@ import (
 
 // RulesVersion changes with every change to the classification rules.
 // Deductions are computed on reading, so new rules apply to known devices.
-const RulesVersion = 9
+const RulesVersion = 10
 
 // Device types. A workstation is a desktop or a laptop.
 const (
@@ -78,6 +78,7 @@ func deduce(attributes map[string]Value, roles []Evidence, services []SeenServic
 		d.add(e, AttrType, TypePower, High, "snmp-ups")
 	}
 	d.fromSNMP(attributes[AttrSNMPObject].Evidence, attributes[AttrSNMPServices].Value)
+	d.fromAnswers(attributes)
 	d.fromRoles(roles)
 	d.fromPrinting(services)
 	d.fromHome(services)
@@ -271,6 +272,77 @@ func (d deductions) fromSNMP(object Evidence, services string) {
 // media servers and renderers.
 var upnpTypes = map[string]string{
 	"InternetGatewayDevice": TypeRouter, "Printer": TypePrinter, "DigitalSecurityCamera": TypeCamera, "ZonePlayer": TypeIoT,
+}
+
+// systems are named by the SSH and HTTP servers that they distribute.
+var systems = []struct{ mark, os string }{
+	{"ubuntu", "Ubuntu"}, {"raspbian", "Raspbian"}, {"debian", "Debian"}, {"freebsd", "FreeBSD"},
+	{"openssh_for_windows", "Windows"}, {"microsoft-iis/", "Windows"}, {"microsoft-httpapi/", "Windows"},
+}
+
+// webPages recognizes what a manufacturer writes in the home page of its
+// devices, or in the name of their server.
+var webPages = []struct {
+	attribute    string
+	text         *regexp.Regexp // its group, if any, is the model
+	kind, vendor string
+	rule         string
+}{
+	{AttrHTTPServer, regexp.MustCompile(`^HP HTTP Server; (HP [^;]+?)(?: - \w+)?(?:;|$)`), TypePrinter, "HP", "http-hp-printer"},
+	{AttrHTTPServer, regexp.MustCompile(`^(?:DNVRS-Webs|App-webs/?)$`), TypeCamera, "Hikvision", "http-hikvision"},
+	{AttrHTTPTitle, regexp.MustCompile(`^Reolink$`), TypeCamera, "Reolink", "http-reolink"},
+	{AttrHTTPTitle, regexp.MustCompile(`^FRITZ!Box(?: [0-9]{4}\w*)?$`), TypeRouter, "AVM", "http-fritzbox"},
+	{AttrHTTPTitle, regexp.MustCompile(`\bSynology (?:DiskStation|RackStation|NAS)\b`), TypeStorage, "Synology", "http-synology"},
+	// The same system runs on routers, switches and access points.
+	{AttrHTTPTitle, regexp.MustCompile(`^RouterOS\b`), "", "MikroTik", "http-mikrotik"},
+}
+
+// windowsBuilds are those of a single family. Others, such as 17763 or
+// 26100, are shared by a client and a server.
+var windowsBuilds = map[string]string{
+	"10.0.19043": TypeWorkstation, "10.0.19044": TypeWorkstation, "10.0.19045": TypeWorkstation,
+	"10.0.22000": TypeWorkstation, "10.0.22621": TypeWorkstation, "10.0.22631": TypeWorkstation, "10.0.26200": TypeWorkstation,
+	"10.0.20348": TypeServer, "10.0.25398": TypeServer,
+}
+
+// fromAnswers uses what the services of the device said when asked.
+func (d deductions) fromAnswers(attributes map[string]Value) {
+	banner := attributes[AttrSSHBanner].Evidence
+	for _, e := range []Evidence{banner, attributes[AttrHTTPServer].Evidence} {
+		for _, s := range systems {
+			if strings.Contains(strings.ToLower(e.Value), s.mark) {
+				d.add(e, AttrOS, s.os, Medium, e.Source+"-system")
+				break
+			}
+		}
+	}
+	switch {
+	case strings.HasPrefix(banner.Value, "SSH-2.0-ROSSSH"):
+		d.add(banner, AttrVendor, "MikroTik", Medium, "ssh-mikrotik")
+	case strings.HasPrefix(banner.Value, "SSH-2.0-Cisco-"), strings.HasPrefix(banner.Value, "SSH-1.99-Cisco-"):
+		d.add(banner, AttrVendor, "Cisco", Medium, "ssh-cisco")
+	}
+	for _, p := range webPages {
+		e := attributes[p.attribute].Evidence
+		m := p.text.FindStringSubmatch(e.Value)
+		if m == nil {
+			continue
+		}
+		d.add(e, AttrType, p.kind, Low, p.rule)
+		d.add(e, AttrVendor, p.vendor, Low, p.rule)
+		if len(m) > 1 {
+			d.add(e, AttrModel, m[1], Low, p.rule)
+		}
+	}
+	if e := attributes[AttrSMBBuild].Evidence; e.Value != "" {
+		d.add(e, AttrOS, "Windows", Medium, "smb-build")
+		d.add(e, AttrOSVersion, e.Value, Medium, "smb-build")
+		d.add(e, AttrType, windowsBuilds[e.Value], Medium, "smb-build")
+	}
+	// Linux servers offer TLS too, and a few of them NLA.
+	if e := attributes[AttrRDPSecurity].Evidence; e.Value == "nla" {
+		d.add(e, AttrOS, "Windows", Low, "rdp-nla")
+	}
 }
 
 func (d deductions) fromRoles(roles []Evidence) {

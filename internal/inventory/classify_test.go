@@ -42,6 +42,7 @@ func TestClassification(t *testing.T) {
 	service := func(kind string, properties props) Observation { return offering(seen(1, macA), kind, properties) }
 	options := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrDHCPParameters, value, Medium) }
 	named := func(value string) Observation { return seen(1, macA).attr("dhcp", AttrName, value, Medium) }
+	answer := func(source, name, value string) Observation { return seen(1, macA).attr(source, name, value, Medium) }
 	role := func(source, value string) Observation { return seen(1, macA).attr(source, AttrRole, value, Medium) }
 
 	domain := func(value string) Observation { return seen(1, macA).attr("ldap", AttrOS, value, High) }
@@ -227,6 +228,26 @@ func TestClassification(t *testing.T) {
 		{name: "station", kind: TypeUnknown, facts: []Observation{lldp("station", "ACME")}},
 		{name: "upnp gateway", kind: TypeRouter, by: "ssdp-device", confidence: Low, facts: []Observation{service("upnp:InternetGatewayDevice", nil)}},
 		{name: "upnp media renderer may be a computer", kind: TypeUnknown, facts: []Observation{service("upnp:MediaRenderer", nil)}},
+
+		{name: "debian by ssh", kind: TypeUnknown, os: "Debian", facts: []Observation{answer("ssh", AttrSSHBanner, "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3")}},
+		{name: "windows by ssh", kind: TypeUnknown, os: "Windows", facts: []Observation{answer("ssh", AttrSSHBanner, "SSH-2.0-OpenSSH_for_Windows_9.5")}},
+		{name: "embedded ssh", kind: TypeUnknown, facts: []Observation{answer("ssh", AttrSSHBanner, "SSH-2.0-dropbear_2022.83")}},
+		{name: "mikrotik by ssh", kind: TypeUnknown, vendor: "MikroTik", facts: []Observation{answer("ssh", AttrSSHBanner, "SSH-2.0-ROSSSH")}},
+		{name: "hp printer by http", kind: TypePrinter, vendor: "HP", model: "HP LaserJet Pro M404dn", by: "http-hp-printer", confidence: Low,
+			facts: []Observation{answer("http", AttrHTTPServer, "HP HTTP Server; HP LaserJet Pro M404dn - W1A53A;")}},
+		{name: "reolink by http", kind: TypeCamera, vendor: "Reolink", by: "http-reolink", confidence: Low,
+			facts: []Observation{answer("http", AttrHTTPTitle, "Reolink")}},
+		{name: "article about a camera", kind: TypeUnknown, facts: []Observation{answer("http", AttrHTTPTitle, "My Reolink notes")}},
+		{name: "synology by http", kind: TypeStorage, vendor: "Synology", by: "http-synology", confidence: Low,
+			facts: []Observation{answer("http", AttrHTTPTitle, "nas - Synology DiskStation")}},
+		{name: "iis", kind: TypeUnknown, os: "Windows", facts: []Observation{answer("http", AttrHTTPServer, "Microsoft-IIS/10.0")}},
+		{name: "windows 11 by smb", kind: TypeWorkstation, os: "Windows", by: "smb-build", confidence: Medium,
+			facts: []Observation{answer("smb", AttrSMBBuild, "10.0.22631")}},
+		{name: "windows server by smb", kind: TypeServer, os: "Windows", by: "smb-build", confidence: Medium,
+			facts: []Observation{answer("smb", AttrSMBBuild, "10.0.20348")}},
+		{name: "build shared by a client and a server", kind: TypeUnknown, os: "Windows", facts: []Observation{answer("smb", AttrSMBBuild, "10.0.26100")}},
+		{name: "rdp with nla", kind: TypeUnknown, os: "Windows", facts: []Observation{answer("rdp", AttrRDPSecurity, "nla")}},
+		{name: "rdp may be linux", kind: TypeUnknown, facts: []Observation{answer("rdp", AttrRDPSecurity, "tls")}},
 
 		{name: "snmp switch", kind: TypeSwitch, vendor: "Cisco", by: "snmp-link-layer", confidence: Low, facts: []Observation{managed("1.3.6.1.4.1.9.1.1208", "2")}},
 		{name: "snmp routing switch or router", kind: TypeUnknown, vendor: "HP", facts: []Observation{managed("1.3.6.1.4.1.11.2.3.7.11.1", "6")}},
