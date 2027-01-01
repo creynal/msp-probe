@@ -98,6 +98,10 @@ func TestExpired(t *testing.T) {
 			{Link: "old", Aggregate: measure.Aggregate{Start: start, End: start.Add(measure.Window)}},
 			{Link: "new", Aggregate: measure.Aggregate{Start: start.Add(3 * day), End: start.Add(3*day + measure.Window)}}})
 	})
+	f.update(func(tx *sql.Tx) error { return measure.KeepLocal(t.Context(), tx) })
+	f.update(func(tx *sql.Tx) error { // not queued yet: the service was stopped for long
+		return measure.Save(t.Context(), tx, []measure.Record{{Link: "waiting", Aggregate: measure.Aggregate{Start: start, End: start.Add(measure.Window)}}})
+	})
 	f.update(func(tx *sql.Tx) error {
 		return measure.SaveSamples(t.Context(), tx, []measure.Sample{{Target: "sw", At: start}, {Target: "sw", At: start.Add(3 * day)}})
 	})
@@ -108,7 +112,7 @@ func TestExpired(t *testing.T) {
 
 	f.now = start.Add(6 * day)
 	f.purge()
-	if n := f.count("observations"); n != 3 || f.count("link_metrics") != 2 || f.count("snmp_metrics") != 2 || f.count("throughput_metrics") != 2 || f.count("outbox") != 2 {
+	if n := f.count("observations"); n != 3 || f.count("link_metrics") != 3 || f.count("snmp_metrics") != 2 || f.count("throughput_metrics") != 2 || f.count("outbox") != 2 {
 		t.Errorf("erased before seven days: %d observations", n)
 	}
 	f.now = start.Add(9 * day)
@@ -118,7 +122,8 @@ func TestExpired(t *testing.T) {
 		"observations WHERE value = 'old name'":           0,
 		"device_identifiers WHERE kind = 'ip'":            2,
 		"device_identifiers WHERE value = '192.168.1.10'": 0,
-		"link_metrics":                                    1,
+		"link_metrics":                                    2,
+		"link_metrics WHERE link = 'old'":                 0,
 		"snmp_metrics":                                    1,
 		"throughput_metrics":                              1,
 		"outbox":                                          1, // never an event still waiting

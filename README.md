@@ -73,6 +73,7 @@ Start from [examples/box-only.toml](examples/box-only.toml). Any unknown key is 
 | `[directory]` | no | Reads Active Directory, see "Directory" |
 | `[dhcp_windows]` | no | Imports leases, see "Windows DHCP leases" |
 | `[[snmp]]` | no | Network devices to read, see "SNMP" |
+| `timezone` | with `hours` or `days` | Time zone of these keys, for example `"Europe/Paris"`, at the top of the file. Required because many machines are set to UTC |
 | `[[links]]` | no | Up to 50 targets to measure, see "Link measurements" |
 | `[[throughput]]` | no | Throughput tests, see "Throughput" |
 | `[sync]` | if `mode = "sync"` | See "Sending results". Rejected in `local` mode |
@@ -194,12 +195,16 @@ Optional, see [examples/links.toml](examples/links.toml). Each `[[links]]` secti
 | `target` | yes | IP address, or `https://` URL without account or parameter |
 | `query` | for `dns` | Name to ask for (A record). It must exist |
 | `interface` | no | The only interface allowed for this measurement. If absent, the routes of the machine |
-| `every` | no | `icmp`: `30s`, minimum `5s`. `dns`: `1m`, minimum `10s`. `https`: `1m`, minimum `30s`. Maximum `5m` |
+| `every` | no | `icmp`: `30s`, minimum `5s`. `dns`: `1m`, minimum `10s`. `https`: `1m`, minimum `30s`. Maximum `1h` |
 | `timeout` | no | `icmp`: `2s`, `dns`: `3s`, `https`: `10s`. From `100ms` to `30s`, below `every` |
+| `hours` | no | Period of the day, for example `"07:30-19:00"`. Multiples of 5 min, at least 15 min. `"22:00-06:00"` goes past midnight and belongs to the day when it begins. If absent, all day |
+| `days` | no | List among `mon`, `tue`, `wed`, `thu`, `fri`, `sat`, `sun`. If absent, every day |
 
 - **VPN set up on the machine**: fill in `interface`. If the tunnel goes down, the measurement is reported as impossible instead of going through the Internet. If the VPN is set up by the box or the firewall, the probe cannot check the actual path.
 - **Refused destinations**: loopback, multicast, broadcast address of a segment, `inventory.exclusions` and Tailscale addresses. An HTTPS name is checked again on each resolution.
 - **HTTPS**: certificate validated with the authorities of the system. An internal authority must therefore be installed there. Redirects and proxies are not followed, and the content is not read.
+- **Outside `hours` and `days`**, nothing is sent to the target, and a failure is not seen. The link is reported as `disabled`, which is not a problem.
+- **Sent to the API**: one result per hour and per link as long as its verdict does not change, and at once when it does. The results of 5 min stay on the probe for 7 days.
 - **`probe status`** shows the last period of each link. A failing target does not change the exit code: the probe works, and that is its result. A measurement that cannot be sent gives code 4.
 
 ## Throughput
@@ -213,9 +218,11 @@ Optional and **disabled by default**, see [examples/throughput.toml](examples/th
 | `every` | no | Duration from `1h` to `168h`, default `24h` |
 | `max_megabytes` | no | From 1 to 1000 (millions of bytes) per test, default 50 |
 | `max_duration` | no | Duration from `1s` to `1m`, default `10s` |
+| `hours`, `days` | no | When a test may begin, as in `[[links]]` |
 
 - **At most four targets, one test at a time.** `probe diagnostics` shows the maximum volume per day.
-- **First test** between 5 min and 1 h 05 after the start, at a random time. A restart does not bring the next test forward. The time of day cannot be chosen.
+- **First test** between 5 min and 1 h 05 after the start, at a random time. A restart does not bring the next test forward.
+- **With `hours` or `days`**, a test due outside waits for the next opening, then a random time of up to one hour, within the period. A test begun just before the end may go past it by `max_duration`.
 - **File**: at least `max_megabytes`, on a server you control and that preferably supports ranges (`Range`).
 - **During a test**, the response times of the links may increase: this is the effect of the download.
 - **Slow link**: the test stops at `max_duration`. At 10 Mbit/s, it receives about 12 MB in 10 s.

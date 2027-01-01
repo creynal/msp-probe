@@ -61,11 +61,23 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 			due[i] = d.At.Add(t.Every)
 		}
 	}
+	// postpone chooses a moment after the next opening, not the same for all
+	// the sites.
+	postpone := func(t DownloadTarget, now time.Time) time.Time {
+		start, length := opening(t.Active, now)
+		if length == 0 {
+			return now.Add(t.Every)
+		}
+		return start.Add(random(length))
+	}
 	for {
 		next := 0
 		for i, t := range r.Targets {
-			if due[i].Sub(r.Now()) > t.Every+firstDelay+firstSpread { // the clock went back
-				due[i] = r.Now().Add(t.Every)
+			if now := r.Now(); due[i].Sub(now) > t.Every+firstDelay+firstSpread {
+				// The clock went back, unless the opening is that far.
+				if start, _ := opening(t.Active, now); due[i].Sub(start) > firstSpread {
+					due[i] = now.Add(t.Every)
+				}
 			}
 			if due[i].Before(due[next]) {
 				next = i
@@ -81,6 +93,10 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 		}
 		t := r.Targets[next]
 		at := r.Now().UTC()
+		if t.Active != nil && !t.Active(at) {
+			due[next] = postpone(t, at)
+			continue
+		}
 		d := r.Test(ctx, t)
 		d.At = at
 		sink.Download(d) // even when interrupted: it used the link
@@ -108,4 +124,24 @@ func (r *Downloader) Run(ctx context.Context, sink DownloadSink) {
 		}
 		sink.Report(name, state, health.Fault(d.Cause, notSentText(d.Cause)))
 	}
+}
+
+// opening returns the first active instant from now on, and how long it
+// lasts, up to firstSpread. The length is zero if there is none.
+func opening(active func(time.Time) bool, now time.Time) (start time.Time, length time.Duration) {
+	if active == nil {
+		return now, firstSpread
+	}
+	// A weekly period may not exist on the day of a time change.
+	const step, farthest = 5 * time.Minute, 15 * 24 * time.Hour
+	start = now
+	for !active(start) {
+		if start = start.Truncate(step).Add(step); start.Sub(now) > farthest {
+			return now, 0
+		}
+	}
+	for end := start; length < firstSpread && active(end); length = end.Sub(start) {
+		end = end.Truncate(step).Add(step)
+	}
+	return start, min(length, firstSpread)
 }

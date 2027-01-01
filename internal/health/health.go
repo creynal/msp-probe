@@ -19,7 +19,7 @@ const (
 	Partial     State = "partial"     // some of the work failed
 	Unreachable State = "unreachable" // interface or server not available
 	Denied      State = "denied"      // missing right or refused account
-	Disabled    State = "disabled"    // not configured
+	Disabled    State = "disabled"    // not configured, or outside its hours
 	Pending     State = "pending"     // configured, no result yet, or waiting for a person
 )
 

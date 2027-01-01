@@ -202,6 +202,7 @@ The role of a file is its configuration key: `sync.client_key`, `directory.passw
 | `captured_vlans_only`, `unseen_exchanges`, `no_discovery`, `arp_ipv4_only`, `no_reverse_dns`, `directory_not_presence`, `lease_not_presence` | |
 | `segment_unchecked` | Segment |
 | `snmp_clear_text`, `throughput_not_capacity` | Target |
+| `measured_hours` | Collector, `link:<name>` or `throughput:<name>` |
 
 ## Disk space
 

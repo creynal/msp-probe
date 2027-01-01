@@ -15,6 +15,10 @@ protocol = "icmp"
 target = "192.168.1.1"
 every = "30s"      # default for icmp
 timeout = "2s"     # default for icmp
+# Optional: only when people work. Requires, at the top of this file:
+# timezone = "Europe/Paris"
+# hours = "07:30-19:00"
+# days = ["mon", "tue", "wed", "thu", "fri"]
 
 # The DNS service of the box: it may fail while ping still answers.
 [[links]]

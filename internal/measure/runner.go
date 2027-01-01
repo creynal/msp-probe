@@ -29,6 +29,8 @@ type Link struct {
 	Interface string // the only one allowed, or "" to follow the routes
 	Every     time.Duration
 	Timeout   time.Duration // shorter than Every
+	// Active tells when to measure, in steps of five minutes; nil: always.
+	Active func(time.Time) bool
 }
 
 // Sink receives the results. It never blocks.
@@ -76,6 +78,8 @@ func (r *Runner) watch(ctx context.Context, l Link, sink Sink) {
 	// The present instant is included, as in the count of planned probes.
 	upcoming := func() time.Time { return schedule.Next(r.Now().Add(-time.Millisecond)) }
 	series := NewSeries(schedule, l.Timeout+maxLate+time.Second, now())
+	series.active = l.Active
+	active := func(t time.Time) bool { return l.Active == nil || l.Active(t) }
 	emit := func(list []Aggregate) {
 		for _, a := range list {
 			sink.Measure(Record{Link: l.Name, Path: l.Path, Protocol: l.Protocol, Target: l.Target, Aggregate: a})
@@ -84,8 +88,22 @@ func (r *Runner) watch(ctx context.Context, l Link, sink Sink) {
 	defer func() { emit(series.Close(now())) }()
 
 	blocked := "" // cause already logged
+	paused := false
 	planned := upcoming()
 	for {
+		at := r.Now()
+		if planned.Before(at) {
+			at = planned // a probe about to begin, slightly late
+		}
+		if active(at) == paused {
+			paused = !paused
+			if paused {
+				blocked = ""
+				sink.Report(health.LinkPrefix+l.Name, health.Disabled, health.Fault(health.CauseSchedule, "outside its hours"))
+			} else {
+				sink.Report(health.LinkPrefix+l.Name, health.Pending, nil) // until the next probe
+			}
+		}
 		wait := planned.Sub(r.Now())
 		if wait > l.Every || wait < -maxLate { // clock change, or stuck process
 			planned = upcoming()
@@ -98,6 +116,10 @@ func (r *Runner) watch(ctx context.Context, l Link, sink Sink) {
 				return
 			case <-time.After(min(wait, checkEvery)):
 			}
+			continue
+		}
+		if !active(planned) {
+			planned = schedule.Next(planned)
 			continue
 		}
 		p := series.Begin(planned, now())

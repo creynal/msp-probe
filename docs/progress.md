@@ -1041,3 +1041,17 @@ The API wants to report abrupt stops. Found on a real probe after a real power c
 `make -j2 -k check`: passed, `-race` tests included. The tests of the stops failed before the change, that of `restarted` too, in a copy. Both targets compiled.
 
 **Limits**: not installed on a real probe, labs not run. A device that restarted and already runs longer than before the stop of the probe is not reported. A stop is still not saved if the disk refuses any write, or if a collector does not end within the 30 s of systemd.
+
+## Hours, intervals and grouping of the link results (2027-01-01)
+
+The maintainer wants to choose when each link is measured, and to send less to the API. Choices of the maintainer: one result per hour unless the verdict changes, hours and days per link, no measurement at all outside.
+
+- New keys `hours` and `days` in `[[links]]` and `[[throughput]]`, with a required `timezone`: many machines are set to UTC. Time zones are compiled into the program (`time/tzdata`).
+- `every` of a link goes up to `1h` instead of `5m`.
+- Outside its hours, a link is `disabled` with the new cause `schedule`: the API knows that the silence is expected.
+- The windows of 5 min wait in `link_metrics` (new column `queued`, migration) and are grouped in the transaction that feeds the queue. A power cut does not lose the current hour. `merged` becomes ordinary in the events, whose format does not change.
+- With 10 stable links: about 240 `link_window` a day instead of 2,880. The number of requests does not change, because `health` still leaves every 5 min.
+
+`make -j2 -k check`: passed, `-race` tests included. Both targets compiled. `TestQuota` now uses unstable links: with stable ones, the queue no longer fills the database.
+
+**Limits**: not yet run on a real probe, labs not run again. The API team must accept a `link_window` that arrives an hour after the previous one. An older program refuses the migrated database: a rollback requires the backup.

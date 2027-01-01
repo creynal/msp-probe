@@ -61,6 +61,7 @@ const (
 // Config is the validated content of the configuration file.
 type Config struct {
 	Mode         string       `toml:"mode"`
+	Timezone     string       `toml:"timezone"` // of the hours and days, e.g. "Europe/Paris"
 	Storage      Storage      `toml:"storage"`
 	Inventory    Inventory    `toml:"inventory"`
 	Verification Verification `toml:"verification"`
@@ -382,6 +383,9 @@ func (c Config) validate() error {
 	}
 	if c.DHCPWindows.Enabled() {
 		errs = append(errs, c.DHCPWindows.validate()...)
+	}
+	if err := c.validateTimezone(); err != nil {
+		errs = append(errs, err)
 	}
 	errs = append(errs, c.validateSNMP()...)
 	errs = append(errs, c.validateThroughput()...)

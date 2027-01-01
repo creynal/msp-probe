@@ -25,6 +25,8 @@ type DownloadTarget struct {
 	Every       time.Duration
 	MaxBytes    int64
 	MaxDuration time.Duration // of the transfer, once the answer has begun
+	// Active tells when a test may begin, in steps of five minutes; nil: always.
+	Active func(time.Time) bool
 }
 
 // Ends of a transfer. They are stored: never rename one.

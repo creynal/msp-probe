@@ -162,6 +162,20 @@ protocol = "icmp"
 target = "192.168.1.1"
 ```
 
+To measure less often, or only when people work, add `every`, `hours` and `days` to the block, and `timezone` at the top of the file, before the first `[section]`:
+
+```toml
+timezone = "Europe/Paris"
+
+[[links]]
+# ...
+every = "1m"
+hours = "07:30-19:00"
+days = ["mon", "tue", "wed", "thu", "fri"]
+```
+
+Outside these hours, a failure is not seen. `probe status` then shows `outside its hours`.
+
 `path` is `lan`, `inter_vlan`, `vpn` or `internet`. Only target what belongs to the customer or the MSP, or is authorized. The [throughput test](../examples/throughput.toml) uses the customer's link: enable it only with their agreement.
 
 ## Everyday tasks

@@ -264,7 +264,15 @@ func limits(cfg config.Config) []finding {
 			add(limitClearText, s.Name, "SNMPv2c ("+s.Name+"): the community travels in clear text on the network.")
 		}
 	}
+	for _, l := range cfg.Links {
+		if !l.Always() {
+			add(limitHours, health.LinkPrefix+l.Name, fmt.Sprintf("Link %s: measured only %s (%s). A failure outside these hours is not seen.", l.Name, l.Calendar, cfg.Timezone))
+		}
+	}
 	for _, t := range cfg.Throughput {
+		if !t.Always() {
+			add(limitHours, health.ThroughputPrefix+t.Name, fmt.Sprintf("Throughput %s: tested only %s (%s).", t.Name, t.Calendar, cfg.Timezone))
+		}
 		add(limitThroughput, t.Name, fmt.Sprintf("Throughput (%s): up to %d MB received per day. It describes a download, not the capacity of the link.", t.Name, t.DailyMegabytes()))
 	}
 	return list

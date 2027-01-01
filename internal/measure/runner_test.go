@@ -170,7 +170,6 @@ func TestSaveAndLatest(t *testing.T) {
 		record("full", 5, ok(10), failed, ok(30), expired, unsent),
 		record("single", 0, ok(7)),
 		record("silent", 0, expired),
-		record("empty", 0),
 		record("clock set back", -60, ok(1)), // the last one saved
 	}
 	var got map[string]Record
@@ -178,7 +177,8 @@ func TestSaveAndLatest(t *testing.T) {
 		if err := Save(t.Context(), tx, []Record{record("full", 0, ok(1)), record("clock set back", 0, expired)}); err != nil {
 			return err
 		}
-		if err := Save(t.Context(), tx, last); err != nil {
+		// Without a planned probe, a window says nothing.
+		if err := Save(t.Context(), tx, append(last, record("empty", 0), record("full", 10))); err != nil {
 			return err
 		}
 		got, err = Latest(t.Context(), tx)

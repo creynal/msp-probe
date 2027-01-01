@@ -68,7 +68,7 @@ A `503` records no event: the data waits on the probe. **A `503` has `Retry-Afte
 | `device_changed` | Full state of a device, which replaces the previous one | On each change |
 | `device_new` | First presence of a device on the LAN | Once per device |
 | `device_merged` | `device` and `into` were the same device | On the merge |
-| `link_window` | Measurements of a link over a period, see [measurements.md](measurements.md) | Every 5 min per link |
+| `link_window` | Measurements of a link over a period, see [measurements.md](measurements.md) | Every hour per link, and as soon as its verdict changes. Nothing outside its hours |
 | `snmp_sample` | Read of a configured SNMP device, see [measurements.md](measurements.md#snmp-samples) | Every 5 min per device, by default |
 | `throughput` | Optional throughput test, see [measurements.md](measurements.md#observed-application-throughput) | Once a day per target, by default |
 | `health` | State of the probe and its collectors | Every 5 min and on shutdown |
@@ -270,13 +270,15 @@ A device already known locally when sync is enabled arrives through the full inv
 | `not_found` | Item unknown to the server: `base_dn`, API absent from the private network |
 | `empty`, `incomplete`, `outdated` | Nothing usable, a part is missing, data too old |
 | `not_enrolled`, `approval`, `revoked` | Probe not enrolled, waiting for approval (in Tailscale, or in the API if `state` is `pending`), Tailscale identity revoked or expired |
+| `schedule` | With the state `disabled`: link outside its configured hours. The silence is expected, this is not a failure |
 | `local` | Other problem of the probe or its machine |
 
 **A published code never changes meaning, but new codes may appear.** When faced with an unknown code, the receiver relies on `state`. The readable detail is not sent, because it may contain paths or addresses of the site: `probe status` shows it locally.
 
 ### Grouped measurements and storage
 
-- A `link_window` that has `merged` groups this number of successive periods, for lack of space on the probe. Counters, minimum and maximum are exact. `median_ns` is the median of the medians, `p95_ns` the highest of the p95 values, and `variation_ns` is absent.
+- A `link_window` that has `merged` groups this number of successive periods of 5 min. This is the ordinary case for a stable link, see [measurements.md](measurements.md#grouping-before-sending), and also happens for lack of space on the probe. Counters, minimum and maximum are exact. `median_ns` is the median of the medians, `p95_ns` the highest of the p95 values, and `variation_ns` is absent.
+- **Do not conclude from the absence of `link_window` before more than an hour**, nor while the collector `link:<name>` is `disabled`.
 - **It replaces the periods of the same link, path, protocol and target between `start` and `end`**: some may have been received without the acknowledgment reaching the probe.
 - `storage.losses` counts what the probe has sacrificed since its installation: `link_window`, `snmp_sample`, `throughput`, `health`, `device_state` (followed by a full inventory), `local_measure`, `observation`, `precision`. `level` is `normal`, `high` or `critical`.
 
@@ -403,4 +405,4 @@ Measured with synthetic data, more regular and therefore better compressed than 
 | Ordinary batch: health and 10 links | 5.6 KB | 0.9 KB |
 | Full inventory of 1,000 devices, 10 pages | 512 KB | 35 KB |
 
-For 1,000 well-spread probes: 3 to 4 requests per second on average. After an API failure, each probe drains its queue in successive batches. One day of failure represents about 3,200 events per probe with 10 links, or 7 batches, therefore 7,000 requests for 1,000 probes. The API can spread this recovery with `429` and `Retry-After`.
+For 1,000 well-spread probes: 3 to 4 requests per second on average. After an API failure, each probe drains its queue in successive batches. One day of failure represents about 530 events per probe with 10 stable links, or 2 batches, therefore 2,000 requests for 1,000 probes. At worst, if each link changes verdict every 5 min: about 3,200 events, or 7 batches. The API can spread this recovery with `429` and `Retry-After`.

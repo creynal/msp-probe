@@ -33,6 +33,7 @@ type site struct {
 	free     int64
 	run, now time.Time
 	largest  int64 // files of the state directory
+	unstable bool  // the links change verdict all the time: nothing to group
 }
 
 func newSite(t *testing.T, maxBytes int64) *site {
@@ -90,8 +91,12 @@ func (p *site) period(i int) {
 	for n := range 10 * perSave {
 		l, end := n%10, p.now.Add(time.Duration(n/10+1-perSave)*measure.Window)
 		rtt := time.Duration(i%50+l+1) * time.Millisecond
+		lost := 0
+		if p.unstable {
+			lost = n / 10 % 2
+		}
 		links = append(links, measure.Record{Link: fmt.Sprintf("link-%d", l), Path: "lan", Protocol: measure.ICMP, Target: "192.168.1.1", Aggregate: measure.Aggregate{
-			Start: end.Add(-measure.Window), End: end, Complete: true, Planned: 10, Sent: 10, Received: 10, Verdict: measure.VerdictOK,
+			Start: end.Add(-measure.Window), End: end, Complete: true, Planned: 10, Received: 10 - lost, Expired: lost,
 			RTT: &measure.RTT{Min: rtt, Median: rtt, P95: rtt, Max: rtt}}})
 	}
 	list := []inventory.Observation{arpFrom(p.now, "00:11:22:00:00:01", "192.168.1.1")}
@@ -183,8 +188,13 @@ func TestWeekWithoutAPI(t *testing.T) {
 	}
 	r := ingesttest.New(p.s.Probe().UUID)
 	batches := p.send(r)
-	if len(r.Links) != 10*perSave*week || len(r.New) != 1+week/24 {
-		t.Errorf("%d windows of %d, %d novelties of %d", len(r.Links), 10*perSave*week, len(r.New), 1+week/24)
+	windows := 0
+	for _, w := range r.Links {
+		windows += max(1, w.Merged)
+	}
+	// The first window of each link alone, then one event per hour.
+	if windows != 10*perSave*week || len(r.Links) != 10*(1+7*24) || len(r.New) != 1+week/24 {
+		t.Errorf("%d windows of %d in %d events, %d novelties of %d", windows, 10*perSave*week, len(r.Links), len(r.New), 1+week/24)
 	}
 	p.same(r)
 	t.Logf("%d batches, %.1f MB on disk", batches, float64(p.largest)/1e6)
@@ -195,6 +205,7 @@ func TestQuota(t *testing.T) {
 	t.Parallel()
 	const quota = 20e6 // 4 of them for the database
 	p := newSite(t, quota)
+	p.unstable = true
 	for i := range week {
 		p.period(i)
 	}

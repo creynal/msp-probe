@@ -29,9 +29,21 @@ Limits: `resolution` counts as a failure of the HTTPS link, even if only the res
 ## Windows
 
 - A window lasts 5 min and starts at a multiple of 5 min in UTC. Daylight saving changes therefore have no effect.
+- With `every` above 5 min, some windows have no scheduled measurement. They are never sent alone.
+- **Outside `hours` and `days`**, there is neither measurement nor window. Since these periods are multiples of 5 min, a window is entirely inside or outside. They follow the local time of `timezone`, including daylight saving changes: an hour that happens twice is measured twice.
 - `complete` is `false` if the window is partial: start, shutdown or clock jump. `start` and `end` then give the period actually covered.
 - A measurement belongs to the window of its scheduled time, even if the answer arrives after the end.
 - **Clock corrected by more than 2 s**, or machine suspended: the current window stops at the last known instant and another starts at the new time. After the clock is set back, two windows may therefore cover the same UTC time. Below 2 s, the correction is ignored.
+
+## Grouping before sending
+
+The probe keeps every window in `link_metrics`, but groups them for the API, per link and per hour in UTC:
+
+- **Same verdict**: one event at the end of the hour, with `merged` if it groups several windows.
+- **Verdict different from that of the previous window**: what was waiting is sent, then the new window alone, with the next batch. The start and the end of a failure are therefore known without waiting for the end of the hour.
+- **Gap, clock change, other target**: the group stops there. It is sent at the end of its hour at the latest, or after the next start.
+
+In a group, counters, minimum and maximum are exact. `median_ns` is the median of the medians, `p95_ns` the highest of the p95 values, and `variation_ns` is absent. A loss rate that varies without the verdict changing, for example `partial` all along, is only known as an average over the group.
 
 ## Counters
 

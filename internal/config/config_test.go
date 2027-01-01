@@ -152,7 +152,7 @@ func TestParseRejects(t *testing.T) {
 		{"https host", link("a", "internet", "https", "https://exa$mple/", ""), "host name"},
 		{"icmp too often", link("a", "lan", "icmp", "192.168.1.1", `every = "4s"`), "every"},
 		{"https too often", link("a", "internet", "https", "https://example.com/", `every = "29s"`), "every"},
-		{"link too rare", link("a", "lan", "icmp", "192.168.1.1", `every = "6m"`), "every"},
+		{"link too rare", link("a", "lan", "icmp", "192.168.1.1", `every = "61m"`), "every"},
 		{"timeout too long", link("a", "lan", "icmp", "192.168.1.1", "every = \"10s\"\ntimeout = \"10s\""), "timeout"},
 		{"timeout negative", link("a", "lan", "icmp", "192.168.1.1", `timeout = "-1s"`), "timeout"},
 		{"link interface", link("a", "lan", "icmp", "192.168.1.1", `interface = "lo"`), "lo"},
@@ -433,7 +433,7 @@ func TestThroughput(t *testing.T) {
 	const section = "[[throughput]]\nname = \"a\"\npath = \"internet\"\ntarget = \"https://files.test/a\"\n"
 	cfg, err := Parse([]byte(minimal + section))
 	want := Throughput{Name: "a", Path: "internet", Target: "https://files.test/a", Every: Duration{24 * time.Hour}, MaxMegabytes: 50, MaxDuration: Duration{10 * time.Second}}
-	if err != nil || len(cfg.Throughput) != 1 || cfg.Throughput[0] != want {
+	if err != nil || len(cfg.Throughput) != 1 || !reflect.DeepEqual(cfg.Throughput[0], want) {
 		t.Fatalf("%+v, %v", cfg.Throughput, err)
 	}
 	for every, want := range map[time.Duration]int{time.Hour: 1200, 7 * time.Hour: 200, 24 * time.Hour: 50, 168 * time.Hour: 50} {

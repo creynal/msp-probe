@@ -187,6 +187,11 @@ var migrations = []string{
 	`ALTER TABLE collectors ADD COLUMN message TEXT NOT NULL DEFAULT '';
 	UPDATE collectors SET message = cause, cause = ''
 		WHERE name NOT LIKE 'link:%' AND name NOT LIKE 'throughput:%';`,
+
+	// Windows are grouped before they are queued for the API. Those already
+	// there were queued one by one.
+	`ALTER TABLE link_metrics ADD COLUMN queued INTEGER NOT NULL DEFAULT 1;
+	CREATE INDEX link_metrics_waiting ON link_metrics (link, id) WHERE queued = 0;`,
 }
 
 // migrate brings the schema up to date. Each migration and its version

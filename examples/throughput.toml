@@ -15,3 +15,6 @@ target = "https://speed.example.com/100MB.bin"
 every = "24h"         # default
 max_megabytes = 50    # default
 max_duration = "10s"  # default
+# Optional. Requires timezone = "Europe/Paris" at the top of this file.
+# hours = "12:00-14:00"
+# days = ["mon", "tue", "wed", "thu", "fri"]

@@ -22,13 +22,14 @@ type Link struct {
 	Interface string   `toml:"interface"` // empty: follow the routes of the host
 	Every     Duration `toml:"every"`
 	Timeout   Duration `toml:"timeout"`
+	Calendar
 }
 
 const (
 	pathLAN = "lan"
 
 	maxLinks     = 50
-	maxLinkEvery = 5 * time.Minute // at least one probe in each window
+	maxLinkEvery = time.Hour // at least one probe in each period sent
 	minTimeout   = 100 * time.Millisecond
 	maxTimeout   = 30 * time.Second
 )
@@ -129,6 +130,9 @@ func (c Config) validateLinks() []error {
 		}
 		if d := l.Every.Duration; d < limits.minEvery || d > maxLinkEvery {
 			fail("every: %s out of range, expected %s to %s", d, limits.minEvery, maxLinkEvery)
+		}
+		if err := l.Calendar.validate(); err != nil {
+			fail("%w", err)
 		}
 		if d := l.Timeout.Duration; d < minTimeout || d > maxTimeout || d >= l.Every.Duration {
 			fail("timeout: %s out of range, expected %s to %s, and less than every", d, minTimeout, maxTimeout)

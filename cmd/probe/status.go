@@ -81,6 +81,8 @@ type coverage struct {
 type linkStatus struct {
 	Name string          `json:"name"`
 	Last *measure.Record `json:"last_window"` // absent before the first one
+	// Paused outside the configured hours.
+	Paused bool `json:"paused"`
 }
 
 type sampleStatus struct {
@@ -220,7 +222,7 @@ func readStatus(ctx context.Context, cfg config.Config) (*status, error) {
 			return err
 		}
 		for _, l := range links(cfg) {
-			status := linkStatus{Name: l.Name}
+			status := linkStatus{Name: l.Name, Paused: l.Active != nil && !l.Active(s.GeneratedAt)}
 			// The name may have been given to another target since.
 			if r, ok := latest[l.Name]; ok && r.Target == l.Target && r.Protocol == l.Protocol {
 				status.Last = &r
@@ -506,8 +508,12 @@ func (s *status) text() string {
 		line("Links, last measured period:")
 	}
 	for _, l := range s.Links {
+		paused := ""
+		if l.Paused {
+			paused = ", outside its hours"
+		}
 		if l.Last == nil {
-			line("  %s: no result yet", l.Name)
+			line("  %s: no result yet%s", l.Name, paused)
 			continue
 		}
 		detail := ""
@@ -517,8 +523,8 @@ func (s *status) text() string {
 		for _, c := range slices.Sorted(maps.Keys(l.Last.Causes)) {
 			detail += fmt.Sprintf(", %s × %d", c, l.Last.Causes[c])
 		}
-		line("  %s (%s, %s): %s, %d answers out of %d%s, %s ago", l.Name, l.Last.Path, l.Last.Protocol,
-			verdictLabels[l.Last.Verdict], l.Last.Received, l.Last.Sent, detail, age(s.GeneratedAt, l.Last.End))
+		line("  %s (%s, %s): %s, %d answers out of %d%s, %s ago%s", l.Name, l.Last.Path, l.Last.Protocol,
+			verdictLabels[l.Last.Verdict], l.Last.Received, l.Last.Sent, detail, age(s.GeneratedAt, l.Last.End), paused)
 	}
 	if len(s.Throughput) > 0 {
 		line("Observed application throughput, last test:")

@@ -17,6 +17,7 @@ type Throughput struct {
 	Every        Duration `toml:"every"`
 	MaxMegabytes int      `toml:"max_megabytes"` // of 10^6 bytes
 	MaxDuration  Duration `toml:"max_duration"`
+	Calendar
 }
 
 const (
@@ -80,6 +81,9 @@ func (c Config) validateThroughput() (errs []error) {
 		}
 		if d := t.Every.Duration; d < minThroughputEvery || d > maxThroughputEvery {
 			fail("every: %s out of range, expected %s to %s", d, minThroughputEvery, maxThroughputEvery)
+		}
+		if err := t.Calendar.validate(); err != nil {
+			fail("%w", err)
 		}
 		if n := t.MaxMegabytes; n < 1 || n > maxDownload {
 			fail("max_megabytes: %d out of range, expected 1 to %d", n, maxDownload)

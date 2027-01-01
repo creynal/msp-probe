@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -65,7 +66,7 @@ func TestDownloadTargets(t *testing.T) {
 	cfg.Throughput[0].Interface = "wg0"
 	want := measure.DownloadTarget{Name: "internet", Path: "internet", URL: "https://speed.example.com/100MB.bin", Interface: "wg0",
 		Every: 24 * time.Hour, MaxBytes: 50_000_000, MaxDuration: 10 * time.Second}
-	if got := downloads(cfg); len(got) != 1 || got[0] != want {
+	if got := downloads(cfg); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 		t.Errorf("targets = %+v", got)
 	}
 	if text := messages(limits(cfg)); !strings.Contains(text, "Throughput (internet): up to 50 MB received per day") {

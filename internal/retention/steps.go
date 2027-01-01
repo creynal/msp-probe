@@ -54,7 +54,7 @@ func erase(table, key, selection, loss string, sacrifice bool, age time.Duration
 // expired is always erased: nothing is lost that the retention promised.
 func expired() []step {
 	return []step{
-		erase("link_metrics", "id", "WHERE ended_at < ?1", "", false, keepHistory),
+		erase("link_metrics", "id", "WHERE ended_at < ?1 AND queued = 1", "", false, keepHistory),
 		erase("snmp_metrics", "id", "WHERE at < ?1", "", false, keepHistory),
 		erase("throughput_metrics", "id", "WHERE at < ?1", "", false, keepHistory),
 		erase("outbox", "seq", "WHERE rejected IS NOT NULL AND at < ?1", "", false, keepHistory),
@@ -131,7 +131,7 @@ func sacrifices() []step {
 	return []step{
 		// Copies of what is in the queue, or local history.
 		erase("snmp_metrics", "id", "WHERE at < ?1", health.LossLocalMeasure, true, keepDetails),
-		erase("link_metrics", "id", "WHERE ended_at < ?1", health.LossLocalMeasure, true, keepDetails),
+		erase("link_metrics", "id", "WHERE ended_at < ?1 AND queued = 1", health.LossLocalMeasure, true, keepDetails),
 		compact(),
 		// Only the latest state counts for the API.
 		erase("outbox", "seq", of(outbox.TypeDeviceChanged)+" AND at < ?1 AND seq NOT IN (SELECT max(seq) FROM outbox "+

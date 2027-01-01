@@ -48,6 +48,8 @@ const clockStep = 2 * time.Second
 type Series struct {
 	schedule Schedule
 	grace    time.Duration // longest time between a planned instant and its result
+	// active tells which windows to keep, nil for all. It never changes inside one.
+	active func(time.Time) bool
 
 	mu      sync.Mutex
 	last    Instant
@@ -129,6 +131,9 @@ func (s *Series) take(ready func(*window) bool) []Aggregate {
 	for _, w := range s.sealed {
 		if !ready(w) {
 			waiting = append(waiting, w)
+			continue
+		}
+		if s.active != nil && !s.active(w.start) {
 			continue
 		}
 		results := make([]Result, len(w.results))

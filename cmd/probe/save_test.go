@@ -31,7 +31,7 @@ func TestSaveFeedsTheQueue(t *testing.T) {
 		if err := s.Update(t.Context(), func(tx *sql.Tx) error {
 			return save(t.Context(), tx, cfg, collect.Batch{
 				Observations: []inventory.Observation{arpFrom(now, "00:11:22:00:00:0a", "192.168.1.10")},
-				Links:        []measure.Record{{Link: "box"}},
+				Links:        []measure.Record{{Link: "box", Aggregate: measure.Aggregate{Planned: 1}}},
 				Samples:      []measure.Sample{{Target: "sw", At: now}},
 				Downloads:    []measure.Download{{Target: "a", At: now}},
 				Health:       health.Snapshot{Service: health.Service{StartedAt: now, Heartbeat: now}},

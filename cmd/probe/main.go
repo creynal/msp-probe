@@ -352,9 +352,9 @@ func save(ctx context.Context, tx *sql.Tx, cfg config.Config, batch collect.Batc
 		return err
 	}
 	if cfg.Mode == config.ModeLocal {
-		return nil
+		return measure.KeepLocal(ctx, tx)
 	}
-	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Links: batch.Links, Samples: batch.Samples, Downloads: batch.Downloads, Health: batch.Health, Storage: storage,
+	return outbox.Record(ctx, tx, outbox.Change{Touched: touched, Samples: batch.Samples, Downloads: batch.Downloads, Health: batch.Health, Storage: storage,
 		RecentAfter: cfg.Inventory.RecentAfter.Duration, Reduced: reduced})
 }
 
@@ -410,7 +410,7 @@ func links(cfg config.Config) []measure.Link {
 		}
 		out = append(out, measure.Link{
 			Name: l.Name, Path: l.Path, Protocol: measure.Protocol(l.Protocol), Target: l.Target, Query: l.Query,
-			Interface: l.Interface, Every: l.Every.Duration, Timeout: l.Timeout.Duration,
+			Interface: l.Interface, Every: l.Every.Duration, Timeout: l.Timeout.Duration, Active: cfg.Active(l.Calendar),
 		})
 	}
 	return out
@@ -420,7 +420,7 @@ func downloads(cfg config.Config) []measure.DownloadTarget {
 	var out []measure.DownloadTarget
 	for _, t := range cfg.Throughput {
 		out = append(out, measure.DownloadTarget{Name: t.Name, Path: t.Path, URL: t.Target, Interface: t.Interface,
-			Every: t.Every.Duration, MaxBytes: int64(t.MaxMegabytes) * 1e6, MaxDuration: t.MaxDuration.Duration})
+			Every: t.Every.Duration, MaxBytes: int64(t.MaxMegabytes) * 1e6, MaxDuration: t.MaxDuration.Duration, Active: cfg.Active(t.Calendar)})
 	}
 	return out
 }

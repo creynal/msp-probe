@@ -34,7 +34,8 @@ const (
 	CauseNotEnrolled = "not_enrolled"
 	CauseApproval    = "approval"
 	CauseRevoked     = "revoked"
-	CauseLocal       = "local" // any other local problem
+	CauseSchedule    = "schedule" // outside the configured hours, not a failure
+	CauseLocal       = "local"    // any other local problem
 )
 
 type fault struct{ code, message string }

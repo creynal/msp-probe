@@ -167,6 +167,7 @@ func TestMigrateCauses(t *testing.T) {
 	s := mustOpen(t, dir, testClock)
 	if _, err := s.db.Exec(`ALTER TABLE collectors DROP COLUMN message;
 		INSERT INTO collectors (name, state, cause, since) VALUES ('directory', 'denied', 'account refused', 1), ('link:a', 'unreachable', 'interface', 1);
+		DROP INDEX link_metrics_waiting; ALTER TABLE link_metrics DROP COLUMN queued;
 		PRAGMA user_version = 9`); err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +178,24 @@ func TestMigrateCauses(t *testing.T) {
 		if err := s.db.QueryRow("SELECT cause, message FROM collectors WHERE name = ?", name).Scan(&got[0], &got[1]); err != nil || got != want {
 			t.Errorf("%s: %q, %v, want %q", name, got, err, want)
 		}
+	}
+}
+
+// The windows saved by a former version were already queued.
+func TestMigrateWindows(t *testing.T) {
+	t.Parallel()
+	s := mustOpen(t, t.TempDir()+"/s", testClock)
+	if _, err := s.db.Exec(`DROP INDEX link_metrics_waiting; ALTER TABLE link_metrics DROP COLUMN queued;
+		INSERT INTO link_metrics (link, path, protocol, target, started_at, ended_at, complete, planned, received, expired, failed, causes)
+			VALUES ('a', 'lan', 'icmp', 'x', 0, 1, 1, 1, 1, 0, 0, '{}');
+		PRAGMA user_version = 10`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context(), s.db, migrations); err != nil {
+		t.Fatal(err)
+	}
+	if n := queryInt(t, s.db, "SELECT count(*) FROM link_metrics WHERE queued = 1"); n != 1 {
+		t.Errorf("%d windows kept as queued, want 1", n)
 	}
 }
 

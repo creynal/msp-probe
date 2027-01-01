@@ -62,7 +62,7 @@ func (p *probe) update(fn func(tx *sql.Tx) error) {
 
 // write does what the service does with a batch.
 func (p *probe) write(tx *sql.Tx, links []measure.Record, stopped bool, list ...inventory.Observation) error {
-	c := outbox.Change{Links: links, RecentAfter: recentAfter, Health: health.Snapshot{
+	c := outbox.Change{RecentAfter: recentAfter, Health: health.Snapshot{
 		Service: health.Service{Version: "test", StartedAt: p.run, Heartbeat: p.now},
 		// The message is for the technician: it may name files of the site.
 		Collectors: []health.Collector{{Name: health.Directory, State: health.Denied, Cause: health.CauseFile, Message: "/etc/probe/site-secret: missing", Since: p.run}},

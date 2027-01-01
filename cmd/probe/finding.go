@@ -40,4 +40,5 @@ const (
 	limitLeases      = "lease_not_presence"
 	limitClearText   = "snmp_clear_text"
 	limitThroughput  = "throughput_not_capacity"
+	limitHours       = "measured_hours"
 )
