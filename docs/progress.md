@@ -1094,7 +1094,7 @@ The API team reported many stale rows on the test site: 16 of the 25 had a priva
 
 `make -j2 -k check`: passed, `-race` tests included. The new cases failed before the change.
 
-**Limits**: no effect yet on the test site, whose database is 3 days old. Not installed on a probe.
+**Limits**: no effect yet on the test site, whose database is 3 days old. Installed there with 0.1.0-rc8, see below.
 
 ## Merge after a change of private MAC (2027-01-01)
 
@@ -1112,4 +1112,6 @@ On the test site, a device that is probably part of the box took a new private M
 
 On a copy of the database of the test probe, with a simulated confirmation of each private MAC: 59 devices become 55, and the four merges concern only this device.
 
-**Limits**: **do not deploy before the go-ahead of the API team**, which accepts `rule` but does not store it yet. Not installed on a probe. Two different devices that meet all the criteria would be merged for good. An older program refuses the migrated database: a rollback requires the backup.
+The API team gave its go-ahead and stores `rule` since 2027-01-01 18:08 UTC. Version 0.1.0-rc8 installed by the maintainer on the test probe at 18:18 UTC: migration done, 59 devices became 55 in less than two minutes, the four expected merges were sent and none was rejected.
+
+**Limits**: one probe only, AMD64, observed for a few minutes. Forgetting after 14 days not observed yet on a real probe. Two different devices that meet all the criteria would be merged for good. An older program refuses the migrated database: a rollback requires the backup.
