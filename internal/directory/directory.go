@@ -182,7 +182,7 @@ func (r *run) report(read bool) {
 
 // publish hands over every computer. None is present on that account.
 func (r *run) publish(ctx context.Context) {
-	at := r.Now().UTC()
+	at := r.Now()
 	for _, c := range r.fresh {
 		r.sink.Emit(c.observation(at))
 		select {
@@ -272,7 +272,7 @@ func (r *run) match(ctx context.Context) error {
 		}
 		r.matches[k] = match{guid: c.GUID, confirmed: true, next: now.Add(recheck)}
 		// The reading, not this link, dates what the directory says.
-		o := c.observation(r.Now().UTC())
+		o := c.observation(r.Now())
 		o.Segment, o.MAC, o.Attributes = k.segment, k.mac, nil
 		r.sink.Emit(o)
 	}

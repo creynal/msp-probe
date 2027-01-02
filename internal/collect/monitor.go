@@ -41,6 +41,7 @@ type monitor struct {
 	samples    backlog[measure.Sample]
 	downloads  backlog[measure.Download]
 	changed    bool // something worth saving soon
+	held       bool // the clock may be wrong: see release
 }
 
 func newMonitor(now func() time.Time, gap time.Duration) *monitor {
@@ -50,7 +51,7 @@ func newMonitor(now func() time.Time, gap time.Duration) *monitor {
 
 // Report implements part of Sink.
 func (m *monitor) Report(name string, state health.State, err error) {
-	at := m.now().UTC()
+	now := m.now()
 	cause, message := health.CodeOf(err), ""
 	if err == nil {
 		state = health.Healthy
@@ -62,6 +63,7 @@ func (m *monitor) Report(name string, state health.State, err error) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	at := m.date(now)
 	c := m.collectors[name]
 	if c == nil {
 		c = &health.Collector{Name: name}
@@ -153,13 +155,23 @@ func (m *monitor) measured() ([]measure.Record, []measure.Sample, []measure.Down
 	}
 }
 
+// date keeps the monotonic clock only while it is needed to date again. The
+// lock must be held.
+func (m *monitor) date(t time.Time) time.Time {
+	if m.held {
+		return t
+	}
+	return t.UTC()
+}
+
 // heard records that a frame arrived. An open interface is not enough: an
 // unplugged cable raises no error, and the silence of the devices would
 // then be mistaken for their absence.
 func (m *monitor) heard(segment string) {
-	at := m.now().UTC().Round(0) // wall clock: a correction starts a new period
+	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	at := m.date(now) // wall clock: a correction starts a new period
 	if c := m.collectors[health.CapturePrefix+segment]; c != nil {
 		c.LastSuccess = &at
 	}
@@ -181,7 +193,17 @@ func (m *monitor) snapshot() ([]health.Collector, []health.Listened, func()) {
 	defer m.mu.Unlock()
 	var collectors []health.Collector
 	for _, name := range slices.Sorted(maps.Keys(m.collectors)) {
-		collectors = append(collectors, *m.collectors[name])
+		c := *m.collectors[name]
+		c.Since = c.Since.UTC()
+		if c.LastSuccess != nil {
+			at := c.LastSuccess.UTC()
+			c.LastSuccess = &at
+		}
+		collectors = append(collectors, c)
+	}
+	if m.held {
+		m.changed = false
+		return collectors, nil, func() {}
 	}
 	listened := slices.Clone(m.closed)
 	for _, segment := range slices.Sorted(maps.Keys(m.current)) {

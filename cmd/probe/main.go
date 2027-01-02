@@ -207,7 +207,7 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 	}
 	listener := collect.Listener{
 		Interfaces: cfg.Inventory.Interfaces, RecentAfter: cfg.Inventory.RecentAfter.Duration,
-		Open: open, Now: clock, Log: log, Version: version, MachineUptime: uptime,
+		Open: open, Now: clock, Log: log, Version: version, MachineUptime: uptime, ClockSet: health.ClockSet,
 		Write: func(ctx context.Context, batch collect.Batch) error {
 			return keeper.Save(ctx, func(tx *sql.Tx, storage health.Storage) error { return save(ctx, tx, cfg, batch, storage) })
 		},

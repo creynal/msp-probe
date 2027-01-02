@@ -289,7 +289,7 @@ func order(d inventory.Device) []string {
 // contact opens one connection and emits the result. An error is a problem of
 // this machine, not of the device.
 func (r *run) contact(ctx context.Context, t target) (outcome string, err error) {
-	at := r.Now().UTC()
+	at := r.Now()
 	r.attempts[service{t.mac, t.protocol}] = at
 	attributes, err := r.exchange(ctx, t)
 	outcome = outcomeOf(err)

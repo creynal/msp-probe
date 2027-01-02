@@ -41,8 +41,11 @@ type Listener struct {
 	// MachineUptime is that of the machine when the service started, in
 	// seconds. Nil if unknown.
 	MachineUptime *int64
-	Now           func() time.Time
-	Log           *slog.Logger
+	// ClockSet tells that the system has set the time since it started. Nil
+	// or false if unknown.
+	ClockSet func() bool
+	Now      func() time.Time
+	Log      *slog.Logger
 	// Tasks are optional active collectors. They must return once their
 	// context ends; emit never blocks.
 	Tasks []func(ctx context.Context, sink Sink)
@@ -78,8 +81,9 @@ type session struct {
 // could not be written. An unavailable interface is retried and does not
 // affect the others.
 func (l *Listener) Run(ctx context.Context) error {
-	s := &session{Listener: l, queue: make(chan inventory.Observation, queueSize), started: l.Now().UTC(),
+	s := &session{Listener: l, queue: make(chan inventory.Observation, queueSize), started: l.Now(),
 		monitor: newMonitor(l.Now, l.refresh())}
+	s.held = l.MachineUptime != nil && *l.MachineUptime < int64(bootedWithin/time.Second)
 	handles := make([]capture.Handle, len(l.Interfaces))
 	failures := make([]error, len(l.Interfaces))
 	for i, name := range l.Interfaces {
@@ -160,7 +164,7 @@ func (s *session) read(ctx context.Context, name string, h capture.Handle) error
 			count()
 			return err
 		}
-		now := s.Now().UTC()
+		now := s.Now()
 		if !now.Before(nextCount) {
 			count()
 			nextCount = now.Add(reportEvery)
@@ -194,9 +198,18 @@ func (s *session) Emit(o inventory.Observation) {
 func (s *session) record(ctx context.Context) error {
 	r := newRecorder(s.refresh(), maxFacts)
 	var saved time.Time
+	held := s.held
 	flush := func(ctx context.Context, all bool) error {
 		now := s.Now()
-		list, done := r.due(now, all)
+		if held && (all || !s.hold(now)) {
+			s.release(r, now)
+			held = false
+		}
+		var list []inventory.Observation
+		done := func() {}
+		if !held {
+			list, done = r.due(now, all)
+		}
 		if !all && len(list) == 0 && !s.pending() && now.Sub(saved) < HeartbeatEvery {
 			return nil
 		}
@@ -217,6 +230,9 @@ func (s *session) record(ctx context.Context) error {
 		select {
 		case o, open := <-s.queue:
 			if open {
+				if !held {
+					o.ObservedAt = o.ObservedAt.UTC()
+				}
 				r.add(o)
 				continue
 			}
@@ -285,7 +301,7 @@ func (s *session) saveStop(ctx context.Context) error {
 
 func (s *session) service(now time.Time) health.Service {
 	return health.Service{
-		Version: s.Version, StartedAt: s.started, MachineUptime: s.MachineUptime, Heartbeat: now,
+		Version: s.Version, StartedAt: s.started.UTC(), MachineUptime: s.MachineUptime, Heartbeat: now,
 		Frames: s.frames.Load(), Rejected: s.rejected.Load(), Lost: s.lost(),
 	}
 }

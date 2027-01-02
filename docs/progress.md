@@ -1150,3 +1150,18 @@ The API team confirmed on the same day that it receives `public_ip`: the first r
 Documentation only: `make check` not run.
 
 **Limits**: one hour, one machine, about 3 frames/s, no active function enabled. A Raspberry Pi 3, not the Raspberry Pi 4 of the targets. Upgrade, rollback and 24 h not tried.
+
+## Late clock at the start (2027-01-02)
+
+Seen on the Raspberry Pi 3, see above: the first observations carried the time of the last stop. After a long stop, the dates of first sighting would be wrong, and so would the comparisons of `private_mac_rotation`.
+
+- The observations and the listening periods of the first minutes wait in memory, then are dated again with the monotonic clock. Conditions in the README. The heartbeat is still written during the wait.
+- A date read from a file, such as a Windows DHCP lease, is not changed.
+- Left out: making systemd wait for the time, because the service might never start on a site without Internet. Asking the kernel is not possible either, the isolation of the service forbids it: the probe looks at the file left by `systemd-timesyncd`.
+- No migration, no change to the contract or to the rules.
+
+The new tests failed before the change: corrected clock, offline, stop during the wait, time already set, old machine.
+
+All the parts of `make check` passed, `-race` included, run separately. Both targets compiled. ARM64 not run.
+
+**Limits**: simulated clock, not tried on the Raspberry Pi. A time set after the 5 min corrects nothing already written. SNMP readings and throughput tests made before the correction keep their date: only the observations are dated again. For the optional sources (SNMP, DNS, directory, identification), the correction itself has no dedicated test.

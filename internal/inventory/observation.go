@@ -104,8 +104,8 @@ const maxValueBytes = 255
 type Observation struct {
 	Source      string
 	Kind        Kind
-	ObservedAt  time.Time
-	Segment     string // where MAC and IP addresses are meaningful, e.g. "eth0"
+	ObservedAt  time.Time // as read from the clock, without UTC: see collect.redate
+	Segment     string    // where MAC and IP addresses are meaningful, e.g. "eth0"
 	MAC         string
 	IPs         []netip.Addr // current addresses, presence only
 	ExternalIDs []ExternalID

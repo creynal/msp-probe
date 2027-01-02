@@ -401,7 +401,7 @@ func first(mac string) uint64 {
 
 func (r *reading) observation() inventory.Observation {
 	// An answer does not prove the presence on a segment.
-	o := inventory.Observation{Source: inventory.SourceSNMP, Kind: inventory.Documentary, ObservedAt: r.at.UTC()}
+	o := inventory.Observation{Source: inventory.SourceSNMP, Kind: inventory.Documentary, ObservedAt: r.at}
 	add := func(name, value string, c inventory.Confidence, rule string) {
 		if inventory.ValidText(value) {
 			o.Attributes = append(o.Attributes, inventory.Attribute{Name: name, Value: value, Confidence: c, Rule: rule})

@@ -103,7 +103,7 @@ func (r *Resolver) round(ctx context.Context, next map[question]time.Time, sink 
 		next[q] = r.Now().Add(r.Every)
 		if name != "" {
 			sink.Emit(inventory.Observation{
-				Source: "dns", Kind: inventory.Documentary, ObservedAt: r.Now().UTC(), Segment: l.Segment, MAC: l.MAC,
+				Source: "dns", Kind: inventory.Documentary, ObservedAt: r.Now(), Segment: l.Segment, MAC: l.MAC,
 				Attributes: []inventory.Attribute{{Name: inventory.AttrName, Value: name, Confidence: inventory.Low, Rule: "dns-ptr"}},
 			})
 		}

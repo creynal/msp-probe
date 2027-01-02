@@ -289,6 +289,7 @@ The `storage.state_dir` directory contains `probe.db` (SQLite in WAL mode, with 
 - A database written by a newer version is refused. A rollback may therefore require restoring the backup of the database.
 - Do not copy `probe.db` alone while the probe is running: the last writes may be in the WAL.
 - A power cut may lose the very last writes, without corrupting the database (`synchronous=NORMAL`, chosen to spare SD cards).
+- **Clock not set yet at boot**: a machine without a battery-backed clock, like most Raspberry Pi, starts with the time of its last stop. If the service starts less than 10 min after the machine, it listens normally but keeps the devices seen in memory until the time is set, 5 min at most, then writes them with corrected dates. With `systemd-timesyncd`, this ends as soon as the time is set. With another time service, a clock that was already right is not recognized, and the wait lasts 5 min. Offline, they are then written with the dates of the machine, possibly wrong. A power cut during this wait loses what it held.
 
 The `outbox` table contains what is waiting to be sent. In `local` mode, it stays empty: nothing would drain it. Enabling sync later will first send a full inventory.
 

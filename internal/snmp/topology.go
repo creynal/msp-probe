@@ -116,7 +116,7 @@ func (t *tables) describe(at time.Time, s surroundings) []inventory.Observation 
 		if d.hidden || s.own[mac] || !usable(mac) || !global(mac) && segment == "" {
 			continue
 		}
-		o := inventory.Observation{Source: inventory.SourceSNMPTables, Kind: inventory.Documentary, ObservedAt: at.UTC(), Segment: segment, MAC: mac}
+		o := inventory.Observation{Source: inventory.SourceSNMPTables, Kind: inventory.Documentary, ObservedAt: at, Segment: segment, MAC: mac}
 		add := func(name, value string, c inventory.Confidence, rule string) {
 			if inventory.ValidText(value) {
 				o.Attributes = append(o.Attributes, inventory.Attribute{Name: name, Value: value, Confidence: c, Rule: rule})
