@@ -21,11 +21,14 @@ import (
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/net/netcheck"
+	"tailscale.com/net/tsaddr"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/opt"
 	"tailscale.com/wgengine/netstack"
 
 	"github.com/creynal/msp-probe/internal/health"
+	"github.com/creynal/msp-probe/internal/outbox"
 	"github.com/creynal/msp-probe/internal/secret"
 	"github.com/creynal/msp-probe/internal/syncer"
 )
@@ -43,6 +46,8 @@ const (
 
 	apiPort = "443"
 	upFor   = 45 * time.Second // shorter than a request
+
+	publicIPFor = 5 * time.Second // then the address is unknown
 )
 
 // Transport connects to the API. The node starts at the first use.
@@ -198,6 +203,62 @@ func (t *Transport) Enroll(ctx context.Context) error {
 	defer t.mu.Unlock()
 	_, err := t.up(ctx)
 	return err
+}
+
+// PublicIP asks the Tailscale relays which address they see now. It returns
+// nil if they do not tell, for example where UDP is blocked, and an error only
+// if the private network is not available.
+func (t *Transport) PublicIP(ctx context.Context) (*outbox.PublicIP, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	starting, cancel := context.WithTimeout(ctx, upFor)
+	defer cancel()
+	if _, err := t.up(starting); err != nil {
+		return nil, err
+	}
+	return publicAddresses(t.netcheck(ctx)), nil
+}
+
+// netcheck returns a new report of the running node, nil if none came in time.
+// An idle node no longer refreshes the last one.
+func (t *Transport) netcheck(ctx context.Context) *netcheck.Report {
+	conn, ok := t.server.Sys().MagicSock.GetOK()
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, publicIPFor)
+	defer cancel()
+	last := conn.GetLastNetcheckReport(ctx)
+	conn.ReSTUN("public-ip")
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(50 * time.Millisecond):
+		}
+		// Another report, and not a later date: the clock may change.
+		if r := conn.GetLastNetcheckReport(ctx); r != last {
+			return r
+		}
+	}
+}
+
+func publicAddresses(r *netcheck.Report) *outbox.PublicIP {
+	if r == nil {
+		return nil
+	}
+	public := func(seen netip.AddrPort) netip.Addr {
+		a := seen.Addr().Unmap()
+		if !a.IsGlobalUnicast() || a.IsPrivate() || tsaddr.CGNATRange().Contains(a) {
+			return netip.Addr{}
+		}
+		return a.WithZone("")
+	}
+	ip := outbox.PublicIP{V4: public(r.GlobalV4), V6: public(r.GlobalV6)}
+	if ip == (outbox.PublicIP{}) {
+		return nil
+	}
+	return &ip
 }
 
 func (t *Transport) start(ctx context.Context, dir, key string) error {

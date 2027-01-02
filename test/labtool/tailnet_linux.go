@@ -167,6 +167,14 @@ func checkTailnet(dir string) (err error) {
 	if err := l.transmit(s, a, server, host); !l.check("probe-a: enrollment and HTTPS ingestion, identified by the tailnet", err) {
 		return errors.New("cannot continue")
 	}
+	var public *outbox.PublicIP
+	for _, r := range server.Requests() {
+		public = r.Batch.PublicIP
+	}
+	l.check("probe-a: public address received by the API", want(public != nil, "absent: is UDP blocked here?"))
+	if public != nil {
+		fmt.Printf("  compare with the box: IPv4 %v, IPv6 %v\n", public.V4, public.V6)
+	}
 	l.check("probe-b: enrollment and connection to the API", try(b, host+":443"))
 	for _, name := range []string{"probe-a", "probe-b"} {
 		_, err := os.Stat(filepath.Join(dir, name, tailnet.KeyFile))
@@ -261,7 +269,7 @@ func (l *lab) transmit(s *store.Store, p *tailnet.Transport, server *ingesttest.
 	shift := time.Duration((offset-now.UnixMilli()%period+period)%period-3000) * time.Millisecond
 	done := make(chan report, 1)
 	go (&syncer.Syncer{
-		Access: syncer.Access{Host: host, Customer: ingesttest.Customer, Site: ingesttest.Site, CAFile: server.File("ca.pem")}, Probe: id, Dial: p.Dial,
+		Access: syncer.Access{Host: host, Customer: ingesttest.Customer, Site: ingesttest.Site, CAFile: server.File("ca.pem")}, Probe: id, Dial: p.Dial, PublicIP: p.PublicIP,
 		Update: s.Update, Now: func() time.Time { return time.Now().Add(shift) }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}).Run(ctx, firstReport(done))
 	select {

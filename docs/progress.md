@@ -1115,3 +1115,16 @@ On a copy of the database of the test probe, with a simulated confirmation of ea
 The API team gave its go-ahead and stores `rule` since 2027-01-01 18:08 UTC. Version 0.1.0-rc8 installed by the maintainer on the test probe at 18:18 UTC: migration done, 59 devices became 55 in less than two minutes, the four expected merges were sent and none was rejected.
 
 **Limits**: one probe only, AMD64, observed for a few minutes. Forgetting after 14 days not observed yet on a real probe. Two different devices that meet all the criteria would be merged for good. An older program refuses the migrated database: a rollback requires the backup.
+
+## Public address declared to the API (2027-01-02)
+
+The API only sees the Tailscale address of a probe and needs the public address of the site. The probe sets the contract.
+
+- New optional field `public_ip` (`v4`, `v6`) in the batch, not an event: it describes the current request, so nothing is stored and there is no migration. It also reaches the API before the approval. `schema_version` stays at 1.
+- Source: the embedded Tailscale node, asked again before each series of batches, 5 s at most. No third-party service, no new flow, no setting.
+- An unknown address never holds the data back, and an old one is never repeated. If the private network is not available, the report is the same as before.
+- Left out: a web service that returns the address (one more destination), and a fallback when UDP is blocked.
+
+`make -j4 -k check`: passed, `-race` tests included. The new tests failed to compile before the change. Both targets and the lab compiled. The STUN exchange was only tested with a relay on the loopback.
+
+**Limits**: no real public address was obtained yet: `lab-p14.sh` now checks it, but was not run. Unknown where UDP is blocked. `MagicSock` is an internal interface of Tailscale: the loopback test must pass again at each update. Install on a probe only once the API is known to accept the field. ARM64 compiled, not run.

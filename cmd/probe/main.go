@@ -315,15 +315,16 @@ func observe(ctx context.Context, cfg config.Config, log *slog.Logger, open func
 	}
 	if cfg.Mode == config.ModeSync {
 		var enroll func(context.Context) error
+		var publicIP func(context.Context) (*outbox.PublicIP, error)
 		if dial == nil {
 			transport := &tailnet.Transport{StateDir: cfg.Storage.StateDir, Hostname: nodeName(s.Probe().UUID.String()), Log: log}
 			defer transport.Close()
-			dial = transport.Dial
+			dial, publicIP = transport.Dial, transport.PublicIP
 			if dir := cfg.Storage.StateDir; tailnet.KeyWaiting(dir) && !tailnet.Enrolled(dir) {
 				enroll = transport.Enroll
 			}
 		}
-		transmission := syncer.Syncer{Access: syncer.Access(cfg.Sync), Probe: s.Probe().UUID, Dial: dial, Enroll: enroll, Update: s.Update, Now: clock, Log: log}
+		transmission := syncer.Syncer{Access: syncer.Access(cfg.Sync), Probe: s.Probe().UUID, Dial: dial, Enroll: enroll, PublicIP: publicIP, Update: s.Update, Now: clock, Log: log}
 		listener.Tasks = append(listener.Tasks, func(ctx context.Context, sink collect.Sink) { transmission.Run(ctx, sink) })
 	}
 	return listener.Run(ctx)

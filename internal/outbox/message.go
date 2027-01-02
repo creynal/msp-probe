@@ -39,7 +39,15 @@ type Batch struct {
 	Site          string    `json:"site"`
 	Stream        uuid.UUID `json:"stream"`
 	SentAt        time.Time `json:"sent_at"`
+	PublicIP      *PublicIP `json:"public_ip,omitempty"` // set when sending, nil if unknown
 	Events        []Event   `json:"events"`
+}
+
+// PublicIP is how the Internet sees the probe when it sends. A zero address
+// is unknown.
+type PublicIP struct {
+	V4 netip.Addr `json:"v4,omitzero"`
+	V6 netip.Addr `json:"v6,omitzero"`
 }
 
 // Event keeps its identifier and number however many times it is sent.

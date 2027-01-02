@@ -48,6 +48,11 @@ type Syncer struct {
 	// slot: a person must approve it.
 	Enroll func(ctx context.Context) error
 
+	// PublicIP asks for the current public address before each series. It
+	// returns nil if the address is unknown, and an error only if the private
+	// network is not available. Optional.
+	PublicIP func(ctx context.Context) (*outbox.PublicIP, error)
+
 	failures     int // in a row
 	refused      *failure
 	refusedWith  [sha256.Size]byte
@@ -160,6 +165,8 @@ func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 	}
 	client := newClient(s.Access.Host, c, s.Dial)
 	defer client.close()
+	var public *outbox.PublicIP
+	asked := s.PublicIP == nil
 	for limit := outbox.MaxEvents; ; {
 		var b outbox.Batch
 		if err := s.Update(ctx, func(tx *sql.Tx) (err error) {
@@ -168,7 +175,13 @@ func (s *Syncer) series(ctx context.Context) (sent bool, err error) {
 		}); err != nil || len(b.Events) == 0 {
 			return sent, err
 		}
-		b.Customer, b.Site = s.Access.Customer, s.Access.Site
+		if !asked {
+			if public, err = s.PublicIP(ctx); err != nil {
+				return sent, client.unreachable(err)
+			}
+			asked, b.SentAt = true, s.Now().UTC() // it may have taken some time
+		}
+		b.Customer, b.Site, b.PublicIP = s.Access.Customer, s.Access.Site, public
 		response, err := client.send(ctx, b)
 		if f, ok := errors.AsType[*failure](err); ok && f.kind == tooLarge && len(b.Events) > 1 {
 			limit = len(b.Events) / 2

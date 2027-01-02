@@ -14,6 +14,8 @@ The probe reaches the ingestion API through an embedded Tailscale node (`tsnet`)
 
 With `mode = "sync"` and a key, the machine contacts the Tailscale servers over HTTPS (coordination and relays) and sends UDP (STUN, WireGuard tunnel). If UDP is blocked, the HTTPS relay is enough. In `local` mode, or without enrollment, nothing is sent.
 
+Before each series of batches, the probe uses the same STUN exchange to ask the relays for its current public address, and declares it to the API: see the [contract](ingestion.md#public-address). It contacts no other service for this. It waits 5 s at most. If UDP is blocked, the address stays unknown and the batch leaves without it.
+
 ## Preparing a tailnet
 
 Use a tailnet reserved for the MSP, and another one for tests.

@@ -276,6 +276,7 @@ Optional and **disabled by default**, see [examples/throughput.toml](examples/th
 - **Access**: the API recognizes a probe by its Tailscale identity. The certificate and the token are only for an API that asks for one.
 - **Secrets**: never in the TOML. Key and token files must be in mode 0600. systemd credentials are accepted. `check-config` checks the paths, not the files, which are read again on each send: a renewal requires no restart.
 - **Pace**: every 5 min, at a moment specific to each probe, except right after the enrollment. During a failure, attempts are spaced out up to about one hour. Details are in [docs/ingestion.md](docs/ingestion.md).
+- **Public address**: the probe asks the Tailscale relays for it just before sending, and declares it to the API. It is neither stored nor logged on the probe. Unknown if the site blocks UDP: the rest is sent all the same.
 - **Shutdown**: the last health state stays in the queue and is sent on the next start.
 
 ## Local state

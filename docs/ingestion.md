@@ -1,6 +1,6 @@
 # Ingestion contract, version 1
 
-Revision of 2027-01-01. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
+Revision of 2027-01-02. The API is developed in a separate project, which holds a copy of this contract: any change is agreed by both teams and made on both sides. The probe initiates every request. The API acknowledges or reports an expected error, and never commands anything.
 
 The client is `internal/syncer`. A reference receiver and a fake HTTPS server are used by the tests: `internal/ingesttest`. The receiver knows a single site, refuses unknown JSON fields on purpose, to reveal a field missing from this document, and does not remember former streams. On these points, this document prevails.
 
@@ -21,6 +21,7 @@ The client is `internal/syncer`. A reference receiver and a fake HTTPS server ar
 | `site` | Slug of the site, unique within the customer, for example `headquarters` |
 | `stream` | Scope of the `seq` numbers, see "Stream" |
 | `sent_at` | Time of sending, UTC |
+| `public_ip` | Optional. Public address of the probe at the time of sending, see "Public address" |
 | `events` | Events, from the oldest to the most recent |
 
 | Event field | Meaning |
@@ -61,6 +62,20 @@ A `503` records no event: the data waits on the probe. **A `503` has `Retry-Afte
 
 **Accepted limit**: the customer is declared by the probe, not proven. A new probe configured with the slugs of another existing customer is only stopped by the person who approves it, and a compromised probe can claim the `probe_uuid` and slugs of another one if it knows them.
 
+## Public address
+
+The connection only shows the Tailscale address of the probe. Before each series of batches, the probe therefore asks the Tailscale relays which address they see, and declares it in the batch: `"public_ip": {"v4": "203.0.113.7", "v6": "2001:db8::7"}`.
+
+- **Optional**: `public_ip`, `v4` and `v6` may each be absent or `null`, which means unknown, for example where the site blocks UDP. The API then keeps the last known value of this family, with its date. The probe never repeats an old value.
+- **Per probe**: attach the address to the `probe_uuid`. A site may have several probes, with different addresses.
+- **Date**: time of reception by the API, because the clock of the probe may be wrong. Record the changes, not one line per batch.
+- **Before the approval**: show the address with the request, as for the slugs. Record it for the site only once the probe is approved.
+- **Batches sent again**: the address describes the request, not its events. Use it even if all the events are already known, but not if the whole batch is refused (`400`, `409`, `413`).
+- **Never a `400` because of this field**: ignore an invalid value and report it in the log of the API. An address that is not public (private, loopback, link-local, `100.64.0.0/10`) or of the wrong family is invalid. A `400` would block everything the probe sends.
+- **Customer data**: never write the address in the logs, even an invalid one. Name only the probe and the reason.
+- **Declared, not proven**: never use it to authenticate a probe, attach it to a customer, match sites or open a firewall automatically. Several sites may share one address (CGNAT).
+- `v4` is the address of the Internet access of the site. `v6` is usually that of the probe itself. Only public addresses are sent. With several Internet accesses or a VPN, this is the exit of the UDP traffic of the probe, which may differ from that of the web.
+
 ## Events
 
 | Type | Content | Sent |
@@ -86,6 +101,7 @@ A device already known locally when sync is enabled arrives through the full inv
   "site": "headquarters",
   "stream": "0b7e4a52-8f0e-4d0e-a1f5-6a7b8c9d0e1f",
   "sent_at": "2026-01-02T08:05:03Z",
+  "public_ip": {"v4": "203.0.113.7", "v6": "2001:db8::7"},
   "events": [
     {
       "id": "11111111-1111-4111-8111-111111111111",
