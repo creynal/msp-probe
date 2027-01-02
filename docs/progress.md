@@ -1131,4 +1131,6 @@ The API only sees the Tailscale address of a probe and needs the public address 
 
 **Released and installed** (2027-01-02): the API team gave its go-ahead. `0.1.0-rc9` published as a pre-release, then installed by the maintainer on the test probe at 07:27 UTC, from rc8. Status healthy, no restart. The first batch was accepted at 07:30:20 UTC, and no event was rejected.
 
-**Limits**: the probe does not log its public address: that the API received it, and that it is the address of the box, remains to be confirmed by the API team. `lab-p14.sh` still not run. One probe only, AMD64, observed for three minutes.
+The API team confirmed on the same day that it receives `public_ip`: the first real public address obtained through the Tailscale relays. The maintainer checked that it is the address of the box. This check is closed in `qualification.md`.
+
+**Limits**: `lab-p14.sh` still not run. One probe only, AMD64, observed for three minutes.
