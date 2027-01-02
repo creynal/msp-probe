@@ -1134,3 +1134,19 @@ The API only sees the Tailscale address of a probe and needs the public address 
 The API team confirmed on the same day that it receives `public_ip`: the first real public address obtained through the Tailscale relays. The maintainer checked that it is the address of the box. This check is closed in `qualification.md`.
 
 **Limits**: `lab-p14.sh` still not run. One probe only, AMD64, observed for three minutes.
+
+## First run on a Raspberry Pi (2027-01-02)
+
+`0.1.0-rc9` installed by the maintainer with `install.sh` on a Raspberry Pi 3 Model B, Debian 13 ARM64, in `sync` mode, over Ethernet. Results read by the maintainer after 1 h 14 min, figures in [qualification.md](qualification.md#deliverables): status healthy, 14,482 real frames and none lost, 40 MB of memory, 0.7% of a core, last send 1 min before.
+
+- Closed in `qualification.md`: real frames on ARM64, real capture with real transport in the same service, and `install.sh` up to the first send.
+- 30 devices seen out of about 50, an estimate of the maintainer: passive listening does not see silent devices, and one hour is short. To be compared after 24 h.
+- The kernel does not offer the `memory` controller: the `MemoryMax=256M` of the unit is not applied there. Noted in `operations.md`. The unit is unchanged.
+- `get_throttled` gave `0x50000`: under-voltage and throttling since the boot, not in progress. The maintainer then changed the power supply: `0x0` 25 min after the new start.
+
+- Reboot after this change: service started by itself, status healthy, 32 devices in the inventory, sending resumed, no loss.
+- Late clock at the start, confirmed by the log: this machine has no battery-backed clock (`RTC time: n/a`). The service started at 14:40:05 by its clock, and the time was only set at 14:41:58, hence 27 min of operation shown on a machine up for 25 min. What was recorded before carries a time too early, by about 2 min here, by more after a longer stop. `internal/measure` already handles a clock jump, the inventory does not. Nothing changed for now.
+
+Documentation only: `make check` not run.
+
+**Limits**: one hour, one machine, about 3 frames/s, no active function enabled. A Raspberry Pi 3, not the Raspberry Pi 4 of the targets. Upgrade, rollback and 24 h not tried.

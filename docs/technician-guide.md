@@ -2,7 +2,7 @@
 
 Install, check and troubleshoot a probe at a customer site. For details: [operations.md](operations.md) (RMM), [tailnet.md](tailnet.md) (private network), [README](../README.md) (all configuration keys).
 
-> **This version is not ready for production.** Pilot sites only. Started only once on ARM64, never tried on a Raspberry Pi, see [qualification.md](qualification.md#open-checks).
+> **This version is not ready for production.** Pilot sites only. Tried for about one hour on a single Raspberry Pi, see [qualification.md](qualification.md#open-checks).
 
 ## In short
 

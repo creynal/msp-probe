@@ -222,7 +222,7 @@ At most 500 MB by default for `/var/lib/probe`, adjustable with `storage.max_meg
 
 ## Service isolation
 
-Account without privileges, `CAP_NET_RAW` as the only capability, read-only file system except `/var/lib/probe`, filtered system calls, at most 256 MB of memory. After a configuration error (code 3), systemd does not restart the service. To adapt the unit: `systemctl edit probe.service`.
+Account without privileges, `CAP_NET_RAW` as the only capability, read-only file system except `/var/lib/probe`, filtered system calls, at most 256 MB of memory. This memory limit has no effect if the kernel does not offer the `memory` controller, as seen on a Raspberry Pi 3: `cat /sys/fs/cgroup/cgroup.controllers` must list it. After a configuration error (code 3), systemd does not restart the service. To adapt the unit: `systemctl edit probe.service`.
 
 ## Uninstallation
 

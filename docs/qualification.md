@@ -1,6 +1,6 @@
 # Qualification of the deliverables
 
-State as of 2026-12-29, at the end of phase P23. **This version is not ready for production**: the open checks at the end of this page require hardware or a decision.
+State as of 2027-01-02. **This version is not ready for production**: the open checks at the end of this page require hardware or a decision.
 
 ## Site matrix
 
@@ -58,7 +58,17 @@ Processor breakdown at 100 frames/s: program wake-ups on each frame (40%, simula
 - **Rollback**: successful to a version with an older database, by restoring the backup.
 - **Memory of the installed service**, `sync` mode without a reachable private network: 38 MB.
 
-**ARM64: started once**, on a virtual machine at AWS with Ubuntu (2026-12-31): installed by `install.sh`, service running, healthy status after 15 s. Capture of real frames, endurance, reboot and upgrade are not verified. Never run on a Raspberry Pi.
+**ARM64**: first started on a virtual machine at AWS with Ubuntu (2026-12-31), installed by `install.sh`. Then run on a **Raspberry Pi 3 Model B**, Debian 13, kernel `6.18.65+rpt-rpi-v8`, with `0.1.0-rc9` installed by `install.sh` in `sync` mode, over Ethernet (2027-01-02). Real frames and sending to the API work in the same service. Measured after 1 h 14 min, passive listening only, about 3 frames/s. 30 devices seen, 25 of them recent, out of about 50 according to the maintainer:
+
+| Measurement | Result |
+|---|---|
+| Memory, peak | 40 MB, 41 MB |
+| Processor, average since the start | 0.7% of a core |
+| Writes | 13.7 MB since the start, first discovery included |
+| Frames | 14,482 received, 0 lost |
+| Service | Healthy, no restart, no warning in the log |
+
+The machine had reported an under-voltage and a throttling since its boot. The maintainer changed the power supply and started it again: 25 min later, no under-voltage, service started by itself, status healthy, inventory kept and sending resumed. Endurance, upgrade and rollback are not verified on ARM64. This is neither the target hardware nor the target load.
 
 ## Security
 
@@ -86,10 +96,9 @@ The ability of the API to handle the load is validated in its own project.
 | Check | What it takes |
 |---|---|
 | 24 h on Raspberry Pi 4 with 1,000 devices, tsnet connected then without tsnet | A Raspberry Pi 4 |
-| ARM64: real frames, reboot, upgrade and rollback (installation and start done) | The same, or a virtual machine for all but the frames |
+| ARM64: upgrade and rollback (installation, start, real frames and reboot done) | The same, or a virtual machine |
 | Real power cut and SD card wear | The same |
-| Real capture and real transport in the same service | A test enrollment key, and `sudo` or a VM connected to the tailnet |
-| Ubuntu and Raspberry Pi OS: installation, upgrade, rollback | Two disposable VMs or machines |
+| Ubuntu and Raspberry Pi OS: upgrade, rollback (installation done on ARM64) | Two disposable VMs or machines |
 | Tailscale identity after an upgrade | An enrolled test node |
 | Real Windows AD, Windows DHCP server with PowerShell 5.1, SNMP switch, printer and UPS | A lab site |
 | P17 protocols sent by real devices | Passive listening on an authorized LAN |
@@ -97,5 +106,5 @@ The ability of the API to handle the load is validated in its own project.
 | Identification by the services: answers of real devices, and effect on the EDR, first without then with SMB and RDP | A pilot site, then a workstation protected by the EDR, with the security team |
 | Ingestion contract | The API team, see [ingestion.md](ingestion.md) |
 | Probe recognized by its Tailscale identity, without a certificate or token | `lab-p14.sh` again, in the test tailnet |
-| `install.sh`: enrollment up to the first send, second run, upgrade (download, installation and start done) | A published release and a disposable VM |
+| `install.sh`: second run, upgrade (download, installation, start, enrollment and first send done) | A published release and a disposable VM |
 | Signature of the archive | The MSP's release tooling |
