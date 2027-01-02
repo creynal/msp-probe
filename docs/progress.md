@@ -1128,3 +1128,7 @@ The API only sees the Tailscale address of a probe and needs the public address 
 `make -j4 -k check`: passed, `-race` tests included. The new tests failed to compile before the change. Both targets and the lab compiled. The STUN exchange was only tested with a relay on the loopback.
 
 **Limits**: no real public address was obtained yet: `lab-p14.sh` now checks it, but was not run. Unknown where UDP is blocked. `MagicSock` is an internal interface of Tailscale: the loopback test must pass again at each update. Install on a probe only once the API is known to accept the field. ARM64 compiled, not run.
+
+**Released and installed** (2027-01-02): the API team gave its go-ahead. `0.1.0-rc9` published as a pre-release, then installed by the maintainer on the test probe at 07:27 UTC, from rc8. Status healthy, no restart. The first batch was accepted at 07:30:20 UTC, and no event was rejected.
+
+**Limits**: the probe does not log its public address: that the API received it, and that it is the address of the box, remains to be confirmed by the API team. `lab-p14.sh` still not run. One probe only, AMD64, observed for three minutes.
